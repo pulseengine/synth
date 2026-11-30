@@ -16,14 +16,14 @@ artifacts:
 
         REFUTING COMMAND, to be RUN BEFORE building on this artifact.
         A refutation is a legitimate outcome, reported with numbers:
-        `ls /Volumes/Work/corpora/wasm-243` and `ls /Volumes/`. With
+        `ls $WORK/corpora/wasm-243` and `ls /Volumes/`. With
         the volume mounted, run every ladder rung as
         docs/status/ACCEPTANCE_LADDER.md defines it with the v0.89.2
         and 0.90.0 binaries and diff the refusals.
 
         MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
         synth 0.90.0 debug build from this tree: LIVE: still
-        unmeasurable. `ls /Volumes/Work/corpora/wasm-243` gives No
+        unmeasurable. `ls $WORK/corpora/wasm-243` gives No
         such file or directory, and /Volumes/ lists only
         com.apple.TimeMachine.localsnapshots, Data, Macintosh HD and
         Recovery, the same state the v0.90 review recorded.
@@ -34,7 +34,7 @@ artifacts:
         analysed, not an open scope.
 
         RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
-        NOT PERFORMED, carried. `ls /Volumes/Work/corpora/wasm-243` gives No
+        NOT PERFORMED, carried. `ls $WORK/corpora/wasm-243` gives No
         such file or directory; /Volumes/ lists only
         com.apple.TimeMachine.localsnapshots, Data, Macintosh HD and Recovery.
         The ladder was not re-run in v0.91, so the modules v0.90 and v0.91

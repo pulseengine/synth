@@ -5,7 +5,7 @@ matching the workspace version), over the **243-module reachable corpus** (131 c
 + 112 components, unique by sha256). **Every rung on every backend is identical to
 the v0.63 measurement** (2026-09-06, `e3a09ac2`): delta 0 everywhere. Corpus
 integrity was re-verified in the same session, with the paths relative to
-`modules/` as the manifest requires: `cd /Volumes/Work/corpora/wasm-243/modules &&
+`modules/` as the manifest requires: `cd $WORK/corpora/wasm-243/modules &&
 shasum -a 256 -c ../MANIFEST.sha256` exited 0 with **243 `: OK` lines** (the
 positive control) and 0 failures. Raw outputs: RQ-88-LADDER10.
 
@@ -19,12 +19,12 @@ positive control) and 0 failures. Raw outputs: RQ-88-LADDER10.
 > accepted **6 / 5 / 5 of the 112 components** on arm / riscv / aarch64; those
 > are EXPECTED to become declines, which lowers the rungs above by up to that
 > many. This is NOT a measured figure: the rungs in this table were NOT
-> re-measured for this change, because `/Volumes/Work/corpora/wasm-243` was not
+> re-measured for this change, because `$WORK/corpora/wasm-243` was not
 > mounted. Re-measurement is pending until it is; until then, cite the table
 > above WITH this note.
 
 > **THE CORPUS IS EXTERNAL TO THIS REPO, AND IT IS REACHABLE.** `corpora/` is not
-> tracked here; the corpus lives at `/Volumes/Work/corpora/wasm-243`, on a work
+> tracked here; the corpus lives at `$WORK/corpora/wasm-243`, on a work
 > volume of the release machine that is not always mounted (mounted 2026-10-20;
 > not mounted 2026-10-22). v0.78–v0.81 recorded the ladder as BLOCKED on a remote
 > host refusing every offered auth method, and v0.82–v0.87 on its

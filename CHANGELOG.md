@@ -2145,7 +2145,7 @@ increment and not the lane.
 ### Three `must` lanes recorded as NOT DELIVERED, with the evidence
 
 **The acceptance ladder (#1432)** still reads v0.63 and the blocker is unchanged:
-the 243-module corpus lives at `/Volumes/Work/corpora/wasm-243` on an unmounted
+the 243-module corpus lives at `$WORK/corpora/wasm-243` on an unmounted
 volume whose host refuses key, password and keyboard-interactive auth, and
 attempting passwords stays declined. Every reach statement in this release is
 scoped to a 2026-09-06 tree, which the file says rather than implies.
@@ -5991,7 +5991,7 @@ A backend that refuses where another silently proceeds is a bug detector.
   absent — so the gate discriminates WHICH fix is present rather than merely
   failing on old bytes.
 - **#1012: synth's rivet trace graph resolves for the first time.** Six externals
-  were declared against `/Volumes/Home/...`, a volume that does not exist; a dead
+  were declared against `$HOME_VOLUME/...`, a volume that does not exist; a dead
   local `path:` takes precedence over the `git:` fallback, so cross-repo links
   never resolved. `rivet validate` went **FAIL (50 errors, 0 broken cross-refs)
   -> PASS, exit 0, 1032 cross-repo backlinks**.

@@ -43,7 +43,7 @@ artifacts:
       check was run BY HAND. Nothing in the repo made it happen.
 
       AND THE SCRATCHPAD REBUILD INJECTED A THIRD DEFECT. The originals died
-      with the /Volumes/Work volume and were rebuilt from memory during v0.71.
+      with the $WORK volume and were rebuilt from memory during v0.71.
       The rebuilt CHECK4 PREDICTED GitHub's default squash subject instead of
       PINNING it — `gh pr merge --squash` takes the PR title only when the
       branch has MORE THAN ONE commit; with exactly one it takes that commit's

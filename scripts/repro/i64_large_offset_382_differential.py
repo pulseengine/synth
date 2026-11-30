@@ -18,7 +18,7 @@ value stored via `offset=5000` is read back through an ABSOLUTE load at
 lowered via #206/#372). Exits nonzero on mismatch so it can gate a release.
 
 Run (rebuild synth first):
-  SYNTH=/Volumes/devcache/wave6-382/debug/synth \
+  SYNTH=$CACHE_VOLUME/wave6-382/debug/synth \
     /tmp/synthvenv/bin/python scripts/repro/i64_large_offset_382_differential.py
 """
 import os

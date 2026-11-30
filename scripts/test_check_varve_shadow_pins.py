@@ -77,23 +77,23 @@ FIXTURE_LOCAL_MULTI = """\
 layer 2026.09.2 sha256:67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025 verified: signature OK, 12 tool(s) match their signed digests
 error: the layer verifies, but 5 of its tool(s) are not what your PATH runs (REQ-SHADOW-001):
 
-`loom` on your PATH is /Users/r/.cargo/bin/loom, not the pinned /Users/r/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/loom.
+`loom` on your PATH is ~/.cargo/bin/loom, not the pinned ~/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/loom.
 Your shell will run the first one; varve dispatches the second, so `varve which` and `varve run` disagree with what you get by typing `loom`.
 Fix: run `varve shim install` and put the shim directory FIRST on PATH (`. "$VARVE_ROOT/env"`, default ~/.varve/env), or remove the earlier entry.
 
-`meld` on your PATH is /Users/r/.cargo/bin/meld, not the pinned /Users/r/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/meld.
+`meld` on your PATH is ~/.cargo/bin/meld, not the pinned ~/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/meld.
 Your shell will run the first one; varve dispatches the second, so `varve which` and `varve run` disagree with what you get by typing `meld`.
 Fix: run `varve shim install` and put the shim directory FIRST on PATH (`. "$VARVE_ROOT/env"`, default ~/.varve/env), or remove the earlier entry.
 
-`rivet` on your PATH is /Users/r/.cargo/bin/rivet, not the pinned /Users/r/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/rivet.
+`rivet` on your PATH is ~/.cargo/bin/rivet, not the pinned ~/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/rivet.
 Your shell will run the first one; varve dispatches the second, so `varve which` and `varve run` disagree with what you get by typing `rivet`.
 Fix: run `varve shim install` and put the shim directory FIRST on PATH (`. "$VARVE_ROOT/env"`, default ~/.varve/env), or remove the earlier entry.
 
-`spar` on your PATH is /Users/r/.cargo/bin/spar, not the pinned /Users/r/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/spar.
+`spar` on your PATH is ~/.cargo/bin/spar, not the pinned ~/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/spar.
 Your shell will run the first one; varve dispatches the second, so `varve which` and `varve run` disagree with what you get by typing `spar`.
 Fix: run `varve shim install` and put the shim directory FIRST on PATH (`. "$VARVE_ROOT/env"`, default ~/.varve/env), or remove the earlier entry.
 
-`synth` on your PATH is /Users/r/.cargo/bin/synth, not the pinned /Users/r/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/synth.
+`synth` on your PATH is ~/.cargo/bin/synth, not the pinned ~/.varve/realms/a8ca9eb8fec663e6/core/sha256-67d585476be898dcd6c7f0e31fb8abe9c6548f708b3cb44804ad61cc5d999025/bin/synth.
 Your shell will run the first one; varve dispatches the second, so `varve which` and `varve run` disagree with what you get by typing `synth`.
 Fix: run `varve shim install` and put the shim directory FIRST on PATH (`. "$VARVE_ROOT/env"`, default ~/.varve/env), or remove the earlier entry.
 """

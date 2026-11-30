@@ -8,7 +8,7 @@ artifacts:
         NO LONGER blocked outside this repository. Planned as blocked on a one-line
         key append so the corpus volume mounts; measured 2026-10-16, the corpus is
         present on the release machine at the ladder's own last-known path,
-        /Volumes/Work/corpora/wasm-243, with 243 of 243 manifest entries OK. The
+        $WORK/corpora/wasm-243, with 243 of 243 manifest entries OK. The
         re-measure was not run in this release and is DEFERRED to the next one.
 
         REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a

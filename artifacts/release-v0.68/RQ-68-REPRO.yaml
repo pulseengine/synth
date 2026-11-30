@@ -114,6 +114,6 @@ artifacts:
         a --min-pairs the corpus cannot meet is red. All three run in CI after
         the gate itself.
 
-        Census harness: /Volumes/Work/planning/lever_census.py. relay's report
+        Census harness: $WORK/planning/lever_census.py. relay's report
         is answered on #1291 with what was measured.
 

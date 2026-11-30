@@ -67,16 +67,16 @@ artifacts:
         offered auth method". That conflates OFFERED with ACCEPTED, and the two imply different
         fixes — a server-configuration change versus an authorisation entry. Re-measured
         2026-10-08 with `ssh -o BatchMode=yes -o PreferredAuthentications=publickey -v
-        mac.fritz.box true`: the name resolves (192.168.178.109), sshd answers, and it OFFERS
+        $RELEASE_HOST true`: the name resolves (to a private LAN address), sshd answers, and it OFFERS
         `publickey,password,keyboard-interactive`. Publickey is ENABLED. What fails is that the
         two keys this release machine holds are not authorised for the account the login uses.
         No sshd change is needed; an `authorized_keys` append is.
 
         WHAT THAT MADE EXECUTABLE, which is the half v0.81 owed and under-delivered. v0.81 named
-        three options but said only "install a key for `mac.fritz.box` that satisfies publickey
+        three options but said only "install a key for `$RELEASE_HOST` that satisfies publickey
         auth" — which key, for which account, appended where, all unnamed, so nobody else could
         run it. Now named: the account is `r` (the login the attempt uses), the file is
-        `~r/.ssh/authorized_keys` on `mac.fritz.box`, and the key is the release machine's
+        `~/.ssh/authorized_keys` on `$RELEASE_HOST`, and the key is the release machine's
         `~/.ssh/id_ed25519.pub`, fingerprint
         `SHA256:zvTyfAFp29N6McgyIZRf8N4bOkpnU84deMxZN140NR4`; a second key,
         `SHA256:67Cc3EHL9UpUVb0ELbB7oKeQrR1swpVFWfD1Zd70i9A`, was also offered and also

@@ -103,7 +103,7 @@ artifacts:
         d4c0b232 with the base binary. 42 are non-zero on both (environmental), 0
         are non-zero only here once the tree is committed (mutation_survey.py ci
         asserts a clean tree and was re-run after the commit). NOT MEASURED: the external 243-module acceptance-ladder
-        corpus (/Volumes/Work/corpora/wasm-243 was not mounted), so how many real
+        corpus ($WORK/corpora/wasm-243 was not mounted), so how many real
         modules the RV32/AArch64 refusal of an unpinned import moves on the ladder
         is unknown. NOT FIXED HERE, recorded: the single-function self-contained
         Cortex-M image reserves one page for EVERY module, defined or imported (its

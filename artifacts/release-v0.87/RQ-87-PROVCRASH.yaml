@@ -39,7 +39,7 @@ artifacts:
         is a legitimate outcome and is reported as one.
 
         HALF 1, THE CRASH, REPRODUCES. `--record docs/reviews/...` raises
-        `ValueError: '...' is not in the subpath of '/Users/r/git/pulseengine/synth'`
+        `ValueError: '...' is not in the subpath of '~/git/pulseengine/synth'`
         from `relative_to` on the raw argument: a traceback, not a diagnostic. The
         absolute path prints its report, which is the positive control. Fixed with
         `Path(a.record).resolve()`, and — more to the point — the form a human runs

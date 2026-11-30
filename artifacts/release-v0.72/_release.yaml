@@ -88,7 +88,7 @@
 #         `loop_conformance_check.py`'s pretag/retro logic is SOUND (ref=HEAD
 #         for pretag, ref=tag for retro). The defect was in the tag script that
 #         CALLS it, and that script exists only in a session scratchpad, which
-#         is why it died with /Volumes/Work and was rebuilt from prose during
+#         is why it died with $WORK and was rebuilt from prose during
 #         v0.71. It now carries FOUR corrections that live nowhere durable:
 #         gate the push on PRETAG and assert RETRO after publishing; assert a
 #         signature EXISTS (`%G?` != N) rather than demanding `G`, which would

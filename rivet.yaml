@@ -75,7 +75,7 @@ externals:
   # when federated resolution was repaired — it had been referenced by
   # traces-to links but never declared, so the refs could not resolve.
   # NOTE (#1012): externals deliberately carry NO `path:` — a declared local
-  # path takes precedence over `git:`, and a dead one (the /Volumes/Home
+  # path takes precedence over `git:`, and a dead one (the $HOME_VOLUME
   # entries removed in #1012) poisons resolution for everyone else: rivet
   # reports "0 broken cross-refs" beside dozens of link errors because it
   # never resolves the graph at all. Sync via `rivet sync` (git fallback).

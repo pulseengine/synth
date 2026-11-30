@@ -11,7 +11,7 @@ artifacts:
       beside a performance comparison.
 
       THE BLOCKER IS UNCHANGED AND IS NOT CORPUS LOSS: the 243-module corpus is UNMOUNTED at
-      `/Volumes/Work/corpora/wasm-243`. `mac.fritz.box` resolves and answers on port 22 but
+      `$WORK/corpora/wasm-243`. `$RELEASE_HOST` resolves and answers on port 22 but
       returns `Permission denied (publickey,password,keyboard-interactive)`. Attempting passwords
       stays DECLINED. The human action that would unblock it is mounting that volume or granting
       key auth on that host; nothing in this repo can.
@@ -29,7 +29,7 @@ artifacts:
       harness.
 
       REFUTING COMMAND: `head -6 docs/status/ACCEPTANCE_LADDER.md` and `test -d
-      /Volumes/Work/corpora/wasm-243`. If the header names a recent release, or the path exists,
+      $WORK/corpora/wasm-243`. If the header names a recent release, or the path exists,
       this premise is dead.
     tags:
       - process
@@ -51,9 +51,9 @@ artifacts:
         `docs/status/ACCEPTANCE_LADDER.md` still reads "Acceptance ladder — v0.63", measured 2026-09-06
         at `e3a09ac2`, and `git tag --list 'v0.*' --sort=creatordate` counts SIXTEEN tags after v0.63.0.
         THE CORPUS IS UNREACHABLE, not lost, and the measurement is more specific than last release:
-        `/Volumes/Work/corpora/wasm-243` does not exist because `/Volumes/Work` IS NOT MOUNTED AT ALL —
+        `$WORK/corpora/wasm-243` does not exist because `$WORK` IS NOT MOUNTED AT ALL —
         the only volumes present are Macintosh HD, Data, Recovery and a Time Machine local snapshot.
-        `mac.fritz.box` resolves and answers on port 22 but returns
+        `$RELEASE_HOST` resolves and answers on port 22 but returns
         `Permission denied (publickey,password,keyboard-interactive)`, and attempting passwords stays
         DECLINED. The human action that would unblock it is mounting that volume or granting key auth on
         that host; nothing in this repo can.

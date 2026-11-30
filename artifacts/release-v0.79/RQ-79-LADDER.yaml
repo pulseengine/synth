@@ -8,7 +8,7 @@ artifacts:
       CARRIED from v0.78 at `disposition: partial`, and the carry is the point: v0.78
       delivered the PROVENANCE half (both the ladder header and
       `partial_census_1017.py --help` now say the 243-module corpus is EXTERNAL to this
-      repo and name its last known path `/Volumes/Work/corpora/wasm-243`) and recorded the
+      repo and name its last known path `$WORK/corpora/wasm-243`) and recorded the
       MEASUREMENT half as blocked. The ladder still reads "v0.63", measured 2026-09-06 at
       `e3a09ac2`.
 
@@ -22,7 +22,7 @@ artifacts:
       without attacking the block is how a deferral becomes a permanent exemption.
 
       THE BLOCK IS AN ACCESS PROBLEM, NOT CORPUS LOSS, and that distinction was v0.78's
-      actual finding: `mac.fritz.box` resolves and answers on port 22 but returned
+      actual finding: `$RELEASE_HOST` resolves and answers on port 22 but returned
       `Permission denied (publickey,password,keyboard-interactive)` on 2026-09-30.
       Attempting passwords was declined rather than tried, and that stays declined.
 
@@ -40,7 +40,7 @@ artifacts:
       harness.
 
       REFUTING COMMAND: `head -6 docs/status/ACCEPTANCE_LADDER.md` and `ls
-      /Volumes/Work/corpora/wasm-243 2>&1 | head -1`. If the header names a recent release
+      $WORK/corpora/wasm-243 2>&1 | head -1`. If the header names a recent release
       the premise is dead; if the path lists, the block is gone and the measurement is
       simply owed.
     tags:
@@ -60,7 +60,7 @@ artifacts:
         NOT DELIVERED, and the blocker is unchanged from v0.78. Reach has now had no live number for
         FIFTEEN releases: `docs/status/ACCEPTANCE_LADDER.md` still reads v0.63, measured 2026-09-06 at
         `e3a09ac2`. The 243-module corpus is UNMOUNTED, not lost — last known at
-        `/Volumes/Work/corpora/wasm-243`; `mac.fritz.box` resolves and answers on port 22 but returns
+        `$WORK/corpora/wasm-243`; `$RELEASE_HOST` resolves and answers on port 22 but returns
         `Permission denied (publickey,password,keyboard-interactive)`, and attempting passwords stayed
         DECLINED. The human action that would unblock it is mounting that volume or granting key auth
         on that host; nothing in this repo can. THE REACH FLOOR IS THEREFORE DELIBERATELY NOT PINNED,

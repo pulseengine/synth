@@ -21,7 +21,7 @@ backend's built-in retry ladder, no flag) over several argument pairs:
 Exits nonzero on any mismatch so it can gate a release.
 
 Run (rebuild synth first):
-  SYNTH=/Volumes/devcache/wave15-581/debug/synth \
+  SYNTH=$CACHE_VOLUME/wave15-581/debug/synth \
     /tmp/synthvenv/bin/python scripts/repro/spill_rung_581_differential.py
 """
 

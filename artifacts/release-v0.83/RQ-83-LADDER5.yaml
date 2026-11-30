@@ -5,7 +5,7 @@ artifacts:
     status: proposed
     title: "The acceptance ladder, or the auth blocker stated as the human action it is"
     description: >
-      The ladder still reads v0.63 with its corpus unmounted. mac.fritz.box refuses every offered key
+      The ladder still reads v0.63 with its corpus unmounted. $RELEASE_HOST refuses every offered key
       and ATTEMPTING PASSWORDS STAYS DECLINED — that is a standing refusal, not an obstacle to work
       around. v0.82 corrected four releases of "refused every offered auth method", which was the WRONG
       FACT: the server offers publickey and the key is not in `authorized_keys`. The blocker is a
@@ -14,7 +14,7 @@ artifacts:
 
       REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
       legitimate outcome, reported with numbers:
-      `ssh -o BatchMode=yes -o ConnectTimeout=5 r@mac.fritz.box true; echo rc=$?` and
+      `ssh -o BatchMode=yes -o ConnectTimeout=5 $RELEASE_HOST true; echo rc=$?` and
       `ssh-add -l` — if rc=0 the append happened and the ladder is measurable; the fingerprints in the
       ladder header must match what `ssh-add -l` prints, or the header is stale.
     tags:
@@ -36,8 +36,8 @@ artifacts:
         NINETEEN minor versions are tagged after v0.63.
 
         WHY THERE IS NO OUTCOME: re-measuring needs the named 243-module corpus, whose
-        last known location is `/Volumes/Work/corpora/wasm-243` on host
-        `mac.fritz.box`. `/Volumes/Work` is measured NOT MOUNTED on this machine, the
+        last known location is `$WORK/corpora/wasm-243` on host
+        `$RELEASE_HOST`. `$WORK` is measured NOT MOUNTED on this machine, the
         host refuses the offered keys, and ATTEMPTING PASSWORDS STAYS DECLINED. The
         real blocker is a one-line `authorized_keys` append on that host, a maintainer
         action outside this repository.

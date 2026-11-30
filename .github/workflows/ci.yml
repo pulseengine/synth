@@ -1785,7 +1785,7 @@ jobs:
   #
   # #1012: the required job above validates ONLY the synth-local half (it strips
   # the externals block), so the entire federated half of the trace graph was
-  # unchecked — six dead `path: /Volumes/Home/...` entries poisoned resolution
+  # unchecked — six dead `path: $HOME_VOLUME/...` entries poisoned resolution
   # for months and nothing noticed. This job owns the federated half: it syncs
   # the sibling repos and validates every cross-repo traces-to link.
   #
