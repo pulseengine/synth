@@ -177,7 +177,7 @@ jobs:
 
       - name: Generate compliance report
         id: report
-        uses: pulseengine/rivet/.github/actions/compliance@5072986f55c3457b27c7f8a4afd79a952fb0ab58 # v0.43.0
+        uses: pulseengine/rivet/.github/actions/compliance@3422f42e8461b17ec08dcfb6be215535cc9ede38 # v0.43.3
         with:
           theme: dark
           rivet-version: v0.37.0
