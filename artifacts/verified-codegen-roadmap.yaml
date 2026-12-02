@@ -1629,7 +1629,12 @@ artifacts:
       (8) AArch64: N/A, verified — the -b aarch64 integer subset has no
       linear-memory loads/stores (every memory op loud-declines at selection:
       "unsupported wasm op for aarch64 subset"), so compiled code cannot
-      observe static data; there is nothing to validate.
+      observe static data; there is nothing to validate. (Superseded, kept as
+      the phase record: v0.52 #865 added bounds-checked linear memory, v0.53
+      refused data-carrying modules, and v0.92 plan B step 2 (#851) SHIPS
+      memory 0's segments as the same records inside an embedder-called
+      `__synth_init_memory` entry, read back by the same gate —
+      crates/synth-backend-aarch64/src/data_init.rs.)
 
       BOUNDED (named follow-ups after phase 2): recorded per-reloc access
       widths (removes the uncovered-span-byte tolerance and the conservative

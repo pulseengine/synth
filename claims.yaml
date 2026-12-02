@@ -1819,13 +1819,14 @@ claims:
   # served_image_from_records and hard-error-validated against the runtime
   # image (the v0.47 drop-warning is gone; de-vacuated control_step
   # differential + full-boot unicorn oracle gate the runtime side);
-  # (d) AArch64 N/A for THIS validator: it has linear-memory load/store since
-  # #851 but no active DATA SEGMENTS / packed init blob, so there is nothing for
-  # the static-data addressing VC to validate (the follow-on that adds data-seg
-  # init is where this becomes applicable). The
+  # (d) AArch64 ships memory 0's active segments since v0.92 (plan B step 2,
+  # #851): the same .wasm_data record format, inside the embedder-called
+  # `__synth_init_memory` entry; `data_init::plan` READS BACK the emitted body
+  # (decodes its `adr`, served_image_from_records) and hard-errors on any
+  # served/runtime disagreement or a served extent past memory 0. The
   # count-eq pins below hold the wiring UNCONDITIONAL: exactly one
   # spanned-validator call on the mixed split, exactly one ROM-image and one
-  # RV32 served-image (read-back) call.
+  # RV32 served-image (read-back) call, and one AArch64 served-image call.
   - id: SYNTH-VCR-VER-003-STATUS
     doc: artifacts/verified-codegen-roadmap.yaml
     text: "Static-data addressing VC catches the overlapping-segment wrong-segment miscompile (#757) at compile time on every module"
@@ -1850,6 +1851,14 @@ claims:
       - kind: count-eq                       # #798: the RV32 served image is the EMITTED blob read back
         pattern: 'served_image_from_records\('
         glob: crates/synth-cli/src/main.rs
+        expect: 1
+      - kind: count-eq                       # v0.92 (#851): the AArch64 initializer's records are
+        pattern: 'validate_served_image\(segs, &served\)'   # read back from the EMITTED body
+        glob: crates/synth-backend-aarch64/src/data_init.rs
+        expect: 1
+      - kind: count-eq
+        pattern: 'let served = served_image_from_records\(records\)'
+        glob: crates/synth-backend-aarch64/src/data_init.rs
         expect: 1
 
   - id: SYNTH-VCR-SEL-001-STATUS
@@ -5105,6 +5114,24 @@ claims:
         glob: ['.github/workflows/ci.yml']
         min: 1
 
+  # v0.92 plan B step 2 (#851): the AArch64 row said data-carrying modules are
+  # REFUSED; they now ship through an embedder-called initializer. Pinned to
+  # the read-back gate and to the CI-wired kiln execution oracle.
+  - id: SYNTH-MATRIX-AARCH64-DATA-SHIP
+    doc: scripts/templates/feature_matrix.md.tmpl
+    text: "AArch64 ships the same records inside its `__synth_init_memory` entry and reads them back the same way (v0.92)"
+    evidence:
+      - kind: count-eq                       # the read-back hard-error
+        pattern: 'validate_served_image\(segs, &served\)'
+        glob: ['crates/synth-backend-aarch64/src/data_init.rs']
+        expect: 1
+      - kind: file-exists
+        path: crates/synth-oracle/tests/aarch64_data_segments_kiln_oracle.rs
+      - kind: count-min                      # the oracle's summary line is CI-pinned
+        pattern: 'ORACLE aarch64-kiln data-segments: 8615 steps'
+        glob: ['.github/workflows/oracle-kiln.yml']
+        min: 1
+
   # Multi-memory: the matrix said "D — module-level loud decline" while the
   # #406 per-memory lowering (N distinct native base regions, execution
   # differential CI-wired) had been shipping — the v0.51 understatement class.
@@ -6240,9 +6267,17 @@ claims:
         pattern: 'enc::brk\(0\)'             # INT_MIN/-1, the §4.4.8 guards
         glob: ['crates/synth-backend-aarch64/src/selector.rs']
         min: 5                               # (doc: "SIGTRAP on Linux")
-      - kind: count-min                      # active data segments REFUSED
-        pattern: 'does not materialize data segments'
-        glob: ['crates/synth-backend-aarch64/src/backend.rs']
+      - kind: count-eq                       # v0.92: active data segments
+        pattern: 'pub const INIT_MEMORY_SYMBOL: &str = "__synth_init_memory";'  # SHIP
+        glob: ['crates/synth-backend-aarch64/src/data_init.rs']   # via an
+        expect: 1                            # embedder-called entry (doc)
+      - kind: count-eq                       # ...whose base is x0, not x28:
+        pattern: 'enc::add_ext_uxtw\(3, 0, 3\),'   # dst = x0 + uxtw(off)
+        glob: ['crates/synth-backend-aarch64/src/data_init.rs']
+        expect: 1
+      - kind: count-min                      # ...and a segment past memory
+        pattern: "past memory 0's initial size"   # 0 is REFUSED at compile time
+        glob: ['crates/synth-backend-aarch64/src/data_init.rs']
         min: 1
       - kind: count-eq                       # globals: a synth-EMITTED .data
         pattern: 'pub const GLOBALS_SYMBOL: &str = "__synth_globals";'   # symbol,

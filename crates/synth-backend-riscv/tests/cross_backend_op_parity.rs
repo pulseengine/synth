@@ -2434,7 +2434,7 @@ fn derive_a64_op_surface() -> (String, Vec<String>) {
     );
     s.push_str(
         "  \"_scope\": \"OP-LEVEL ONLY. Module/shape-level refusals (import call, \
-         >8 args, imported global, active data segment, ...) are not a function of \
+         >8 args, imported global, out-of-bounds data segment, ...) are not a function of \
          a WasmOp and are NOT covered here; they are hand-written prose in the \
          feature matrix, declared unchecked in claims.yaml\",\n",
     );
