@@ -50,6 +50,7 @@ pub mod reference;
 #[cfg(feature = "exec")]
 pub use run_case::{
     Case, CaseError, HostedCase, env_for, run_case, run_case_env, run_hosted, run_sequence_env,
+    run_sequence_env_from,
 };
 
 #[cfg(feature = "exec")]
@@ -241,9 +242,29 @@ mod run_case {
         imports: &Imports,
         cfg: &EmuConfig,
     ) -> Result<Vec<Case>, CaseError> {
+        let env = env_for(wasm, imports)?;
+        run_sequence_env_from(wasm, obj, steps, fuel, imports, cfg, env)
+    }
+
+    /// [`run_sequence_env`] with the emulator's STARTING environment given
+    /// rather than derived from `wasm` (v0.92, AArch64 data segments): the
+    /// caller maps memory as the embedder would — e.g. zero-filled and then
+    /// initialized by the object's own `__synth_init_memory` — while kiln
+    /// still instantiates `wasm` itself, data segments applied. The first
+    /// step's whole-memory comparison is therefore a comparison of the
+    /// object's initializer against kiln's instantiation.
+    pub fn run_sequence_env_from(
+        wasm: &[u8],
+        obj: &CompiledObject,
+        steps: &[(&str, &[WasmValue])],
+        fuel: u64,
+        imports: &Imports,
+        cfg: &EmuConfig,
+        start: EmuEnv,
+    ) -> Result<Vec<Case>, CaseError> {
         let refs =
             reference::run_sequence(wasm, steps, fuel, imports).map_err(CaseError::Reference)?;
-        let mut env = env_for(wasm, imports)?;
+        let mut env = start;
         let mut cases = Vec::new();
         for ((export, args), r) in steps.iter().zip(refs) {
             let sig = export_signature(wasm, export).map_err(CaseError::Signature)?;

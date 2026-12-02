@@ -242,14 +242,14 @@ jobs:
           grep -qx 'ORACLE import-boundary structural: 12 default-flags objects are byte-identical to --relocatable' "$log"
           grep -qE '^test result: ok\. 13 passed; 0 failed' "$log"
           # v0.92 batch 1: two test binaries report 13 (compile_module_1745,
-          # import_boundary_oracle) and eight report 3 (select_home_alias_1754,
+          # import_boundary_oracle) and nine report 3 (select_home_alias_1754,
           # multi_result_export_1450_oracle, target_record, kiln_no_shared_state,
           # zero_init_wide_local_1762, i64_call_args_1785,
-          # embedder_runs_start_oracle, aarch64_bulk_memory_kiln_oracle), and
-          # one matching line satisfies
+          # embedder_runs_start_oracle, aarch64_bulk_memory_kiln_oracle,
+          # aarch64_data_segments_kiln_oracle), and one matching line satisfies
           # `grep -q`. Pin how many result lines carry each count.
           test "$(grep -cE '^test result: ok\. 13 passed; 0 failed' "$log")" = 2
-          test "$(grep -cE '^test result: ok\. 3 passed; 0 failed' "$log")" = 8
+          test "$(grep -cE '^test result: ok\. 3 passed; 0 failed' "$log")" = 9
           # No kiln state crosses reference runs (memory, globals, tables).
           grep -qx 'test memory_does_not_cross_calls ... ok' "$log"
           grep -qx 'test globals_do_not_cross_calls ... ok' "$log"
@@ -398,7 +398,22 @@ jobs:
           # forward-only copy (b.hi patched to nop) disagrees on exactly the 4
           # overlapping d > s probes, and a reference that writes one byte
           # before trapping disagrees on all 13 trapping bulk steps. Its
-          # result line is the seventh "3 passed" above.
+          # result line is the eighth "3 passed" above.
           grep -qE '(^|\.\.\. )ORACLE aarch64-kiln bulk-memory: 124 steps agree across 35 probes, 15 traps$' "$log"
           grep -qx 'test forward_only_copy_is_caught ... ok' "$log"
           grep -qx 'test a_write_before_the_trap_is_caught ... ok' "$log"
+          # v0.92 plan B step 2 (tests/aarch64_data_segments_kiln_oracle.rs):
+          # memory 0's active data segments on AArch64. Per probe module the
+          # emulator maps memory ZERO-FILLED, calls the object's
+          # `__synth_init_memory` (base in x0), then runs loads of every width
+          # around every segment boundary with x28 at the memory; kiln
+          # instantiates the same wasm itself. Every step compares the value
+          # AND the whole memory, so the first step compares the initializer
+          # against kiln's instantiation byte for byte. Exact counts. Potency:
+          # skipping the initializer disagrees on all 5 probes, and a
+          # reference with the segments in reversed order (first-wins)
+          # disagrees on exactly the 2 probes whose overlaps differ. Its
+          # result line is the ninth "3 passed" above.
+          grep -qE '(^|\.\.\. )ORACLE aarch64-kiln data-segments: 8615 steps agree across 5 probes, each after __synth_init_memory on zeroed memory$' "$log"
+          grep -qx 'test skipping_the_copy_is_caught ... ok' "$log"
+          grep -qx 'test first_wins_is_caught ... ok' "$log"
