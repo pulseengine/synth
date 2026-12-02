@@ -1800,7 +1800,8 @@ jobs:
   # stays quiet long enough to earn it (and then only with a lock-pinned sync).
   #
   # RQ-66-VARVE (#1236, v0.66): rivet now comes from the checked-in varve pin
-  # (`varve.toml` + `varve-realms.toml`, layer 2026.10.9, rivet 0.40.0)
+  # (`varve.toml` + `varve-realms.toml`; layer 2026.11.50, rivet 0.43.3, since
+  # v0.92 — the measurements below were taken at 2026.10.9 / rivet 0.40.0)
   # instead of a hand-typed `cargo install --git --tag`. This was the FIRST CI
   # job converted — chosen because it is advisory: a real `ghcr.io` reachability
   # or version-drift surprise from switching toolchain source lands here as

@@ -15,10 +15,18 @@ manifest-version = 1
 [toolchain]
 realm   = "pulseengine"
 channel = "rolling"
-layer   = "2026.10.9"
+layer   = "2026.11.50"
 # Digest-pinned as `varve docs pins` recommends: byte-exact freezing, and
 # constant-time resolution. Re-derived (NEVER copied) from `varve install`'s own
 # output — see RQ-66-VARVE / #1236.
+#
+# v0.92: 2026.10.9 -> 2026.11.50, counter 51, which the realm's signed index
+# states as the 2026.11 line's greatest. The Python gates read YAML through
+# `rivet yaml to-json` (.github/actions/rivet-yaml); rivet 0.40.0 has no `yaml`
+# subcommand, this layer's rivet 0.43.3 does. The layer also moves ordeal
+# 0.27.0 -> 0.38.1, spar 0.40.0 -> 0.49.0 and synth 0.82.0 -> 0.91.0; no CI job
+# dispatches those from the layer. The digest below is what `varve install` of
+# this layer reported.
 #
 # v0.83: 2026.09.2 -> 2026.10.9. 2026.09.2's support window ENDED 2026-10-09 and
 # the 2026.09 line's anti-rollback mark had advanced past it, which is exactly
@@ -31,4 +39,4 @@ layer   = "2026.10.9"
 # and 2026.10.10 returns "source has no layer". A first probe that searched
 # DOWNWARD from a guessed ceiling of 2026.10.3 stopped at the first success and
 # would have pinned six layers short.
-digest  = "sha256:65b8c9dd4c64bb01c3123a037e7c35aa502d97955ce9df1821aa43fb4e289e77"
+digest  = "sha256:f169488ccfdea55d91d2fb674d56da03ffc05c5ddc52f7fbd66ff2aa357f8df6"
