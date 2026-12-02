@@ -43,6 +43,7 @@
 //!   spilling, memory, control flow, calls, DWARF.
 
 pub mod backend;
+pub mod data_init;
 pub mod elf;
 pub mod encoder;
 pub mod macho;
