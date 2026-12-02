@@ -32,7 +32,7 @@ artifacts:
       verification-track: manual
       disposition: deferred
       verified-by: >
-        BLOCKED OUTSIDE THIS REPOSITORY. Refuting command: `/Volumes/Work/corpora/wasm-243`
+        BLOCKED OUTSIDE THIS REPOSITORY. Refuting command: `$WORK/corpora/wasm-243`
         reports No such file or directory, and `/Volumes` holds only `Macintosh HD`, `Data`,
         `Recovery` and the Time Machine local snapshots — there is no `Work` volume at all, so
         the corpus is unreachable and this lane remains a statement of a blocker rather than a

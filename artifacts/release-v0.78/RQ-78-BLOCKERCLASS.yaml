@@ -39,7 +39,7 @@ artifacts:
       RESCOPED AT THE v0.78 CUT, because the predicate as first written could not be
       EVALUATED. It required re-deriving the NEVER set "from RQ-78-LADDER's fresh
       ladder", and that ladder is blocked: the 243-module corpus lives at
-      `/Volumes/Work/corpora/wasm-243` on an unmounted volume, and the host that
+      `$WORK/corpora/wasm-243` on an unmounted volume, and the host that
       carries it refuses key, password and keyboard-interactive auth. A `must` artifact
       whose done-when silently cannot be checked is worse than one that reports a
       blocker, so the freshness half is separated from the naming half below and the
@@ -111,9 +111,9 @@ artifacts:
         newly-accepted module, with the decline-to-accept transition named per module so a silent change
         of subject is visible.
         BLOCKED, with the blocker named rather than implied: the fresh per-primary-blocker re-census
-        needs the 243-module corpus at `/Volumes/Work/corpora/wasm-243` (manifest provenance recorded at
-        `docs/reviews/v0.63-cold-review.md:83` — 243 entries, 243 OK, 0 failed). `/Volumes/Work` is not
-        mounted; `mac.fritz.box` resolves and port 22 is OPEN but returns `Permission denied
+        needs the 243-module corpus at `$WORK/corpora/wasm-243` (manifest provenance recorded at
+        `docs/reviews/v0.63-cold-review.md:83` — 243 entries, 243 OK, 0 failed). `$WORK` is not
+        mounted; `$RELEASE_HOST` resolves and port 22 is OPEN but returns `Permission denied
         (publickey,password,keyboard-interactive)`, and attempting passwords was declined. This is a
         PROVENANCE defect being fixed in the open, not corpus loss — the corpus exists and its location
         is now written down where the next lane will look, which is the half of RQ-78-LADDER that does

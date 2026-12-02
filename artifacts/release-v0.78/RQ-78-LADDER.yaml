@@ -66,7 +66,7 @@ artifacts:
       verified-by: >-
         PARTIAL, and the part delivered is the one that was blocking the other. THE RE-MEASUREMENT DID
         NOT HAPPEN: the 243-module corpus is on an unmounted external volume, last known at
-        `/Volumes/Work/corpora/wasm-243`; the host that carries it resolves and answers on port 22 but
+        `$WORK/corpora/wasm-243`; the host that carries it resolves and answers on port 22 but
         returned `Permission denied (publickey,password,keyboard-interactive)` on 2026-09-30, and
         attempting passwords was declined rather than tried. So the ladder still reads v0.63 and every
         reach statement in this release is scoped to a 2026-09-06 tree, which is now SAID in the file

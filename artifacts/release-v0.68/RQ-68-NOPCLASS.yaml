@@ -139,6 +139,6 @@ artifacts:
         discarded: it was matching symbol tables and data, which the fixture
         names (a32_ldst_offset, aarch64_globals) made obvious.
 
-        Harness: /Volumes/Work/planning/byte_triage.py (baseline and candidate
+        Harness: $WORK/planning/byte_triage.py (baseline and candidate
         in separate target directories, never shared).
 

@@ -14,8 +14,8 @@ artifacts:
       performance comparison, per rung, with its date and commit.
 
       THE BLOCKER IS ENVIRONMENTAL, NAMED, AND NOT A CODE PROBLEM. The 243-module corpus is
-      EXTERNAL to this repo, last known at `/Volumes/Work/corpora/wasm-243`. `/Volumes/Work` is
-      not mounted; `mac.fritz.box` resolves and port 22 is OPEN but returns
+      EXTERNAL to this repo, last known at `$WORK/corpora/wasm-243`. `$WORK` is
+      not mounted; `$RELEASE_HOST` resolves and port 22 is OPEN but returns
       `Permission denied (publickey,password,keyboard-interactive)`. ATTEMPTING PASSWORDS STAYS
       DECLINED. The provenance half was already fixed by v0.78 — the ladder header and
       `partial_census_1017.py --help` both now say the corpus is external and name its last
@@ -37,7 +37,7 @@ artifacts:
       state — every ladder invocation passes `--relocatable`, which forces the direct selector.
 
       REFUTING COMMAND: `head -8 docs/status/ACCEPTANCE_LADDER.md`, then
-      `ls -d /Volumes/Work 2>&1`, then
+      `ls -d $WORK 2>&1`, then
       `git tag --list 'v0.*' --sort=creatordate | awk 'f;/v0.63.0/{f=1}' | wc -l`. If the
       volume is mounted, the block is gone and the lane is a measurement; if the header names a
       recent release, this premise is dead.
@@ -59,7 +59,7 @@ artifacts:
       verified-by: >-
         NOT DELIVERED, and the blocker is re-verified at this release rather than carried forward on trust.
          THE MEASUREMENT, taken fresh: `docs/status/ACCEPTANCE_LADDER.md` still opens "# Acceptance ladder —
-         v0.63". `ls -d /Volumes/Work` returns "No such file or directory", and enumerating the mount table
+         v0.63". `ls -d $WORK` returns "No such file or directory", and enumerating the mount table
          gives exactly `com.apple.TimeMachine.localsnapshots`, `Data`, `Macintosh HD`, `Recovery` — so the
          volume is absent, not merely unreadable, and that is a different claim from "the corpus is lost".
          THE STALENESS GREW BY ONE THIS RELEASE AND THE NUMBER IS DERIVED, not incremented by hand:
@@ -68,8 +68,8 @@ artifacts:
          against a denominator measured on a 2026-09-06 tree at e3a09ac2.
          THE HUMAN ACTION IS NAMED, which is what v0.80's artifact owed and did not supply, because "blocked"
          restated four releases running is the accumulation shape this programme keeps having to correct. ONE
-         of these unblocks it: mount the volume that carries `/Volumes/Work/corpora/wasm-243` on the release
-         machine; or install a key for `mac.fritz.box` that satisfies publickey auth, which is the host last
+         of these unblocks it: mount the volume that carries `$WORK/corpora/wasm-243` on the release
+         machine; or install a key for `$RELEASE_HOST` that satisfies publickey auth, which is the host last
          known to hold it and which answers on port 22 while refusing publickey, password and
          keyboard-interactive; or relocate the 243-module corpus to a path inside this repo's reach and update
          the ladder header plus `partial_census_1017.py --help`, both of which already record the external
