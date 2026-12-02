@@ -158,64 +158,25 @@ import subprocess
 import sys
 import tempfile
 
-try:
-    import yaml
-except ImportError:
-    sys.exit("claim_check: needs PyYAML  (pip install pyyaml)")
-
-class DuplicateKeyError(Exception):
-    """A mapping declared the same key twice (#1087)."""
+from rivet_yaml import RivetYamlError, load_text
 
 
-class StrictLoader(yaml.SafeLoader):
-    """`yaml.safe_load` keeps the LAST value on a duplicate key, silently.
-
-    That is not a hypothetical here. On main, `claims.yaml`'s
-    `selector_lines_code` ratchet carried TWO `reason:` keys inside one
-    waiver mapping: RQ-60-VFPPRESSURE increment 1 wrote an honest
-    justification for a **+622 line** growth of the instruction selector,
-    and last-wins silently replaced it with RQ-59-I64SHIFT's reason for a
-    **+10 line** growth. The ledger then recorded — and this gate passed —
-    a 622-line growth of the North Star's headline metric as permitted
-    because ten lines were added to `select_default`. The waiver mechanism
-    exists so every movement of a pinned number carries a written reason
-    bound to that value; a duplicate key removes exactly that, and nothing
-    downstream can tell, because what survives is a perfectly valid
-    non-empty string.
-
-    So this file is parsed duplicate-key-strict. This is the same loader
-    discipline `scripts/status_evidence_check.py` applies to the release
-    artifacts (#1059) — it was simply never pointed at the ledger, which is
-    the one file every other claim in the repo is checked against.
-    """
-
-
-def _strict_mapping(loader: StrictLoader, node, deep: bool = False):
-    seen: dict = {}
-    for key_node, _ in node.value:
-        key = loader.construct_object(key_node, deep=deep)
-        if key in seen:
-            raise DuplicateKeyError(
-                f"duplicate key {key!r}: declared at line {seen[key]} and "
-                f"AGAIN at line {key_node.start_mark.line + 1} — YAML keeps "
-                f"the LAST one silently, so the first value is discarded "
-                f"with no diagnostic. Split the mapping (#1087)."
-            )
-        seen[key] = key_node.start_mark.line + 1
-    return yaml.SafeLoader.construct_mapping(loader, node, deep)
-
-
-StrictLoader.add_constructor(
-    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _strict_mapping
-)
-
-
+# Duplicate keys are refused by the reader itself (#1087): `yaml.safe_load`
+# kept the LAST value silently, and on main `claims.yaml`'s
+# `selector_lines_code` ratchet carried TWO `reason:` keys inside one waiver
+# mapping — RQ-60-VFPPRESSURE increment 1's justification for a **+622 line**
+# growth of the instruction selector was replaced by RQ-59-I64SHIFT's reason
+# for a **+10 line** growth, and this gate passed it. A duplicate key removes
+# exactly the written reason a waiver exists to bind, and nothing downstream
+# can tell. `rivet yaml to-json` refuses any duplicate mapping key (its error
+# names the line of the MAPPING, not of the second key), the same reader
+# `scripts/status_evidence_check.py` uses for the release artifacts (#1059).
 def strict_load(text: str, where: str):
     """Parse YAML, refusing the silent last-wins duplicate-key merge."""
     try:
-        return yaml.load(text, Loader=StrictLoader)
-    except DuplicateKeyError as exc:
-        sys.exit(f"claim_check: {where}: {exc}")
+        return load_text(text, name=where)
+    except RivetYamlError as exc:
+        sys.exit(f"claim_check: {exc}")
 
 
 STATUS_JSON = "artifacts/status.json"

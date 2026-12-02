@@ -24,21 +24,15 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 from claim_check import (  # noqa: E402
-    DuplicateKeyError,
     MeasureError,
-    StrictLoader,
     _count,
     _pin_table,
     _region,
     check_generated_fixtures,
     check_ratchet,
     derive_status,
+    strict_load,
 )
-
-try:
-    import yaml
-except ImportError:  # pragma: no cover — the pure-function half still runs
-    yaml = None
 
 
 def ceiling(**kw):
@@ -743,7 +737,6 @@ class PinTableDerivation(unittest.TestCase):
             self.entries({"file": "comp_unpack.py", "name": "KNOWN_COMP"})
         self.assertIn("unpacks its target", str(e.exception))
 
-    @unittest.skipIf(yaml is None, "PyYAML not installed")
     def test_the_repos_own_population_resolves(self):
         # Non-vacuity against the real tree: every pin-table field the ledger
         # declares must find its tables, and the entry ceiling must be a
@@ -754,7 +747,7 @@ class PinTableDerivation(unittest.TestCase):
         ledger = root / "claims.yaml"
         if not ledger.exists():  # pragma: no cover
             self.skipTest("claims.yaml not present")
-        spec = yaml.load(ledger.read_text(), Loader=StrictLoader).get("status_fields", {})
+        spec = strict_load(ledger.read_text(), "claims.yaml").get("status_fields", {})
         pin_fields = {k: v for k, v in spec.items() if v.get("kind") == "pin-table"}
         self.assertEqual(sorted(pin_fields), ["known_open_pinned_cases", "known_open_pins"])
         got = derive_status(pin_fields, root)
@@ -766,7 +759,6 @@ class PinTableDerivation(unittest.TestCase):
                          pin_fields["known_open_pinned_cases"]["tables"])
 
 
-@unittest.skipIf(yaml is None, "PyYAML not installed")
 class LedgerIsParsedStrictly(unittest.TestCase):
     """#1087 — the ledger itself was loaded permissively.
 
@@ -783,11 +775,14 @@ class LedgerIsParsedStrictly(unittest.TestCase):
     per-growth, never standing"), and a duplicate key deletes it while
     leaving every downstream check green. So the ledger is parsed
     duplicate-key-strict, and these tests are what make that non-optional.
+    The duplicates go through the gate's own `strict_load` (rivet's reader),
+    which exits naming the duplicate key.
     """
 
     def test_duplicate_key_anywhere_is_refused(self):
-        with self.assertRaises(DuplicateKeyError):
-            yaml.load("a: 1\na: 2\n", Loader=StrictLoader)
+        with self.assertRaises(SystemExit) as cm:
+            strict_load("a: 1\na: 2\n", "claims.yaml")
+        self.assertIn('duplicate entry with key "a"', str(cm.exception.code))
 
     def test_the_exact_shipped_shape_is_refused(self):
         # The literal shape from main: one waiver, two `reason:` keys.
@@ -805,12 +800,9 @@ class LedgerIsParsedStrictly(unittest.TestCase):
             "            reason: the +622 justification\n"
             "            reason: the +10 justification\n"
         )
-        with self.assertRaises(DuplicateKeyError) as cm:
-            yaml.load(doc, Loader=StrictLoader)
-        self.assertIn("reason", str(cm.exception))
-        # safe_load is the counterfactual: silent, and keeps the WRONG one.
-        kept = yaml.safe_load(doc)["claims"][0]["evidence"][0]["waivers"][0]
-        self.assertEqual(kept["reason"], "the +10 justification")
+        with self.assertRaises(SystemExit) as cm:
+            strict_load(doc, "claims.yaml")
+        self.assertIn('duplicate entry with key "reason"', str(cm.exception.code))
 
     def test_a_clean_ledger_still_loads(self):
         # A gate that only ever fails is as useless as one that only ever
@@ -822,7 +814,7 @@ class LedgerIsParsedStrictly(unittest.TestCase):
             "  - to: 18288\n"
             "    reason: the +10 justification\n"
         )
-        got = yaml.load(doc, Loader=StrictLoader)["waivers"]
+        got = strict_load(doc, "claims.yaml")["waivers"]
         self.assertEqual([w["to"] for w in got], [18910, 18288])
 
     def test_the_repos_own_ledger_is_clean(self):
@@ -830,7 +822,7 @@ class LedgerIsParsedStrictly(unittest.TestCase):
         ledger = pathlib.Path(__file__).resolve().parent.parent / "claims.yaml"
         if not ledger.exists():  # pragma: no cover
             self.skipTest("claims.yaml not present")
-        yaml.load(ledger.read_text(), Loader=StrictLoader)
+        strict_load(ledger.read_text(), "claims.yaml")
 
 
 class GeneratedFixtures1282(unittest.TestCase):
@@ -899,7 +891,6 @@ class GeneratedFixtures1282(unittest.TestCase):
         self.assertEqual(check_generated_fixtures(root), [])
 
 
-@unittest.skipIf(yaml is None, "PyYAML not installed")
 class EmptyLedgerIsRed(unittest.TestCase):
     """An empty or missing `claims:` list must FAIL the gate.
 

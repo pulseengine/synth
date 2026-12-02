@@ -12,7 +12,10 @@ number a reader can re-derive rather than a claim they must take on trust.
 
 It is deliberately NOT wired into CI: its conclusion is that it should not be.
 """
-import argparse, glob, re, sys, yaml
+import argparse, glob, os, re, sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from rivet_yaml import load_path, load_text  # noqa: E402
 
 # The lifecycle words a status claim can name. A claim naming anything else is
 # a grammatical accident ("the status is WHAT was wrong"), not a status claim.
@@ -27,7 +30,7 @@ NAIVE = re.compile(
 def artifacts():
     for f in sorted(glob.glob('artifacts/**/*.yaml', recursive=True)):
         try:
-            d = yaml.safe_load(open(f))
+            d = load_path(f)
         except Exception:
             continue
         if isinstance(d, dict):
@@ -135,11 +138,11 @@ def verify():
     Measured: the raw scan and the parsed scan do not agree on the hit count.
     """
     ctl = control_text()
-    ctl_status = str(yaml.safe_load(ctl)['artifacts'][0].get('status', '')).lower()
+    ctl_status = str(load_text(ctl)['artifacts'][0].get('status', '')).lower()
     rows = [("POSITIVE " + CONTROL[0], stage_verdicts(ctl, ctl_status), True)]
     for f, a in artifacts():
         raw = open(f).read()
-        if raw.count("\n  - id:") > 0 and len(yaml.safe_load(raw).get('artifacts') or []) != 1:
+        if raw.count("\n  - id:") > 0 and len(load_text(raw, name=f).get('artifacts') or []) != 1:
             continue          # raw text cannot be attributed in a multi-artifact file
         aid = a['id']
         if aid in (SELF, "RQ-77-PROSEBLIND"):

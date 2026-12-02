@@ -64,7 +64,7 @@ class Repo:
         self.root = pathlib.Path(td.name)
         (self.root / "scripts" / "repro").mkdir(parents=True)
         (self.root / ".github" / "workflows").mkdir(parents=True)
-        for f in ("oracle_wiring_check.py", "oracle_run.py"):
+        for f in ("oracle_wiring_check.py", "oracle_run.py", "rivet_yaml.py"):
             shutil.copy(HERE / f, self.root / "scripts" / f)
         self.git("init", "-q")
 

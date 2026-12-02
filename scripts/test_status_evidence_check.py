@@ -75,6 +75,7 @@ kills the eefa19ef replay.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -100,7 +101,6 @@ from status_evidence_check import (  # noqa: E402
     RELEASE_VERSION,
     REPO_ROOT,
     DuplicateKeyError,
-    StrictLoader,
     anchor_delivery_count,
     anchor_programme_count,
     check,
@@ -114,9 +114,18 @@ from status_evidence_check import (  # noqa: E402
     release_window_subjects,
 )
 import status_evidence_check as sec  # noqa: E402
-import yaml  # noqa: E402
+from rivet_yaml import load_path, load_text  # noqa: E402
 import re  # noqa: E402
 from unittest import mock  # noqa: E402
+
+
+
+def yaml_text(obj) -> str:
+    """A fixture document as YAML text. JSON is YAML 1.2, so rivet reads this
+    back as `obj`; sort_keys keeps yaml.safe_dump's key order, which these
+    fixtures were written with."""
+    return json.dumps(obj, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+
 
 # --------------------------------------------------------------------------
 # Real first-parent commit subjects from main (verbatim), one per measured
@@ -218,7 +227,7 @@ class Fixture:
             for a in artifacts:
                 if isinstance(a, dict) and "release" not in a:
                     a["release"] = "v" + m.group(0)[len("release-v"):]
-        p.write_text(yaml.safe_dump({"artifacts": artifacts}), encoding="utf-8")
+        p.write_text(yaml_text({"artifacts": artifacts}), encoding="utf-8")
         return p
 
     def raw(self, name, text):
@@ -470,9 +479,32 @@ class RuleControls(unittest.TestCase):
 
     def test_duplicate_key_refused(self):
         # #1059: PyYAML silently keeps the LAST value on a duplicate key —
-        # the strict loader must refuse instead.
+        # the strict loader (rivet's reader) must refuse instead.
         with self.assertRaises(DuplicateKeyError):
-            yaml.load("a: 1\na: 2\n", Loader=StrictLoader)
+            sec.load_strict("a: 1\na: 2\n", "t.yaml")
+
+    def test_reencoded_1781_map_is_derived_from_git(self):
+        # Each pair must be exactly what 634fc669 (#1781) did to one file: the
+        # parent's blob -> the commit's blob. The old blob is refused by rivet,
+        # its re-encoding is read in its place, and nothing else is.
+        def git(*a):
+            return subprocess.run(["git", "-C", str(REPO_ROOT), *a],
+                                  capture_output=True, text=True)
+        if git("rev-parse", "--verify", "-q", "634fc669^{commit}").returncode:
+            self.skipTest("634fc669 unreachable (shallow clone) — cannot check")
+        names = git("diff", "--name-only", "634fc669^", "634fc669", "--",
+                    "artifacts/release-v0.64/").stdout.split()
+        pairs = {git("rev-parse", f"634fc669^:{n}").stdout.strip():
+                 git("rev-parse", f"634fc669:{n}").stdout.strip() for n in names}
+        self.assertEqual(pairs, sec.REENCODED_1781)
+        for old, new in pairs.items():
+            text = git("cat-file", "blob", old).stdout
+            with self.assertRaises(sec.RivetYamlError):
+                load_text(text)
+            self.assertEqual(sec.load_strict(text, "old.yaml"),
+                             load_text(git("cat-file", "blob", new).stdout))
+        with self.assertRaises(sec.RivetYamlError):  # any OTHER refusal stays one
+            sec.load_strict("x: [1\n", "t.yaml")
 
 
 class Splice1059Replay(unittest.TestCase):
@@ -615,7 +647,7 @@ class DirectoryLayout(unittest.TestCase):
             d = root / "artifacts" / "release-v0.61"
             d.mkdir()
             (d / "RQ-61-FOO.yaml").write_text(
-                yaml.safe_dump({"artifacts": [art("RQ-61-FOO", "proposed")]}),
+                yaml_text({"artifacts": [art("RQ-61-FOO", "proposed")]}),
                 encoding="utf-8")
             r = check(root, RELEASE_GLOB, [], 0)
             self.assertTrue(has(r, "R1 RQ-61-FOO"), fails(r))
@@ -1224,7 +1256,7 @@ class ProgrammeStatus1133(unittest.TestCase):
         return any(needle in f for f in self.p_fails(result))
 
     def roadmap(self, fx, artifacts):
-        fx.raw(self.ROADMAP, yaml.safe_dump({"artifacts": artifacts}))
+        fx.raw(self.ROADMAP, yaml_text({"artifacts": artifacts}))
 
     def test_replay_vcr_wcet_missing_status_is_red(self):
         # The measured corpus: two roadmap artifacts with NO status key,
@@ -1289,7 +1321,7 @@ class ProgrammeStatus1133(unittest.TestCase):
     def test_roadmap_file_missing_is_p0(self):
         # A rename/move must red, never quietly exempt the programme again.
         fx = Fixture()
-        fx.raw("some-other-artifacts.yaml", yaml.safe_dump({"artifacts": [
+        fx.raw("some-other-artifacts.yaml", yaml_text({"artifacts": [
             {"id": "X-1", "type": "sw-req", "title": "t",
              "status": "draft", "links": []}]}))
         r = check_programme(fx.root, floor=0)
@@ -1356,7 +1388,7 @@ class ProgrammeVisibility1183(unittest.TestCase):
     ROADMAP = "verified-codegen-roadmap.yaml"
 
     def roadmap(self, fx):
-        fx.raw(self.ROADMAP, yaml.safe_dump({"artifacts": [
+        fx.raw(self.ROADMAP, yaml_text({"artifacts": [
             {"id": "VCR-001", "type": "system-req", "title": "t",
              "status": "proposed", "links": []}]}))
 
@@ -1367,7 +1399,7 @@ class ProgrammeVisibility1183(unittest.TestCase):
     def test_yaml_in_unscanned_subdir_is_p3(self):
         fx = Fixture()
         self.roadmap(fx)
-        fx.raw("stpa/hazards.yaml", yaml.safe_dump({"artifacts": [
+        fx.raw("stpa/hazards.yaml", yaml_text({"artifacts": [
             {"id": "H-1", "type": "hazard", "title": "t", "status": "draft",
              "links": []}]}))
         fails = self.p_fails(check_programme(fx.root, floor=0))
@@ -1415,7 +1447,7 @@ class AnchorFixture(Fixture):
 
     def build(self):
         self.git("init", "-q", "-b", "main")
-        self.raw(self.ROADMAP, yaml.safe_dump({"artifacts": [
+        self.raw(self.ROADMAP, yaml_text({"artifacts": [
             {"id": "VCR-001", "type": "system-req", "title": "t",
              "status": "proposed", "links": []}]}))
         self.raw("release-v0.64/_release.yaml", "# comments only\n")
@@ -1676,7 +1708,7 @@ class UnscopedStaleness1085(unittest.TestCase):
 
     @staticmethod
     def topic(fx, name, artifacts):
-        fx.raw(name, yaml.safe_dump({"artifacts": artifacts}))
+        fx.raw(name, yaml_text({"artifacts": artifacts}))
 
     @staticmethod
     def art(art_id, title, description="", fields=None, **extra):
@@ -2546,12 +2578,10 @@ class LandedTwoContextR15(unittest.TestCase):
         """The claim the scoping rests on, asserted against the real tree rather
         than quoted from the artifact that states it."""
         import glob
-        import yaml
-        from pathlib import Path
         arts = []
         for f in sorted(glob.glob("artifacts/**/*.yaml", recursive=True)):
             try:
-                d = yaml.safe_load(Path(f).read_text())
+                d = load_path(f)
             except Exception:
                 continue
             if not isinstance(d, dict):
@@ -2626,10 +2656,9 @@ class ValuelessKeyClass1458(unittest.TestCase):
                                  f"field_str/field_text from artifact_fields")
 
     def test_field_str_fixes_the_valueless_key(self):
-        import yaml
         from artifact_fields import field_str, field_text
-        d = yaml.safe_load("k:\n")                     # a BARE key
-        self.assertIsNone(d["k"], "PyYAML no longer yields None; premise dead")
+        d = load_text("k:\n")                         # a BARE key
+        self.assertIsNone(d["k"], "rivet no longer yields None; premise dead")
         self.assertEqual(str(d.get("k", "")), "None",
                          "the v0.80 idiom must still be shown wrong")
         self.assertEqual(field_str(d, "k"), "")

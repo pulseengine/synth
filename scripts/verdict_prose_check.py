@@ -49,7 +49,9 @@ claiming status, so no legal field can express it. That is #1430's shape: for on
 real combination neither remedy exists. Without this carve-out the gate reds
 RQ-77-PROSEBLIND, whose prose is right and whose fields cannot be.
 """
-import argparse, glob, re, sys, yaml
+import argparse, glob, re, sys
+
+from rivet_yaml import load_path, load_text
 from collections import Counter
 # RQ-82-VALUELESSKEY (#1458): one normalisation, imported not re-typed. `scripts/`
 # is sys.path[0] when this runs as a script, and status_evidence_check inserts it
@@ -196,7 +198,7 @@ def unclassified_lead(vb):
 def artifacts(root="."):
     for f in sorted(glob.glob(f"{root}/artifacts/**/*.yaml", recursive=True)):
         try:
-            d = yaml.safe_load(open(f))
+            d = load_path(f)
         except Exception:
             continue
         if isinstance(d, dict):
@@ -377,7 +379,6 @@ def self_test(root):
     # the prose says LANDED. That is added coverage, NOT prose-sensitivity (the
     # prose is identical at both shas); control A is the prose-sensitivity proof.
     path = "artifacts/release-v0.79/RQ-79-ORDEAL.yaml"
-    import yaml as _y
     for sha, want in (("28196ec7", "RED"), ("f8809521", "pass")):
         out = subprocess.run(["git", "-C", root, "show", f"{sha}:{path}"],
                              capture_output=True, text=True)
@@ -385,7 +386,7 @@ def self_test(root):
             print(f"REFUSE self-test: {path} unreadable at {sha} -- the history "
                   f"control C rests on is not reachable")
             return 2
-        got = verdict_of(_y.safe_load(out.stdout)["artifacts"][0])
+        got = verdict_of(load_text(out.stdout, name=f"{sha}:{path}")["artifacts"][0])
         mark = "ok" if got == want else "FAIL"
         if got != want:
             ok = False

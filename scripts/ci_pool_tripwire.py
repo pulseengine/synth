@@ -49,7 +49,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import yaml
+from rivet_yaml import load_path
 
 ROOT = Path(__file__).resolve().parent.parent
 CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -257,7 +257,7 @@ def pool_of(runs_on):
 
 
 def load_jobs():
-    doc = yaml.safe_load(CI.read_text())
+    doc = load_path(CI)
     return doc["jobs"]
 
 
@@ -265,7 +265,7 @@ def load_workflows():
     """{relative path: parsed document} for every workflow file, sorted."""
     out = {}
     for p in sorted(list(WORKFLOWS.glob("*.yml")) + list(WORKFLOWS.glob("*.yaml"))):
-        out[str(p.relative_to(ROOT))] = yaml.safe_load(p.read_text()) or {}
+        out[str(p.relative_to(ROOT))] = load_path(p) or {}
     return out
 
 
@@ -273,10 +273,10 @@ CI_REL = ".github/workflows/ci.yml"
 
 
 def _triggers(doc):
-    # PyYAML (YAML 1.1) parses the bare key `on` as the boolean True. Reading
-    # only "on" would see NO triggers on every workflow and the trigger check
-    # below would be blind; reading only True would break on a quoted "on".
-    on = doc.get("on", doc.get(True))
+    # rivet (YAML 1.2) parses the bare key `on` as the string "on". PyYAML's
+    # YAML 1.1 made it boolean True; reading a key the loader never produces
+    # would see NO triggers on every workflow and the check below would be blind.
+    on = doc.get("on")
     if isinstance(on, str):
         return {on: None}
     if isinstance(on, list):

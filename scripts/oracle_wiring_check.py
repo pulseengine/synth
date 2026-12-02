@@ -69,10 +69,7 @@ import pathlib
 import re
 import sys
 
-try:
-    import yaml
-except ImportError:  # pragma: no cover - the claim-check job installs PyYAML
-    sys.exit("oracle_wiring_check: needs PyYAML  (pip install pyyaml)")
+from rivet_yaml import RivetYamlError, load_text
 
 # The closed set of `manual` categories. Adding one is a deliberate code change
 # (and a review conversation), not a free-text escape hatch.
@@ -207,8 +204,8 @@ def executable_surface(workflows):
         name = os.path.basename(w)
         raw[name] = pathlib.Path(w).read_text(errors="ignore")
         try:
-            doc = yaml.safe_load(raw[name]) or {}
-        except yaml.YAMLError as exc:
+            doc = load_text(raw[name], name=name) or {}
+        except RivetYamlError as exc:
             raise RuntimeError(f"workflow {name} does not parse: {exc}") from exc
         chunks = []
         for job in (doc.get("jobs") or {}).values():

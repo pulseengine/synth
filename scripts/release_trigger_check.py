@@ -41,19 +41,20 @@ import argparse
 import sys
 from pathlib import Path
 
-import yaml
+from rivet_yaml import RivetYamlError, load_text
 
 WF_DIR = Path(".github/workflows")
 RELEASE_WF = "release.yml"
 
 
 def triggers(doc) -> dict:
-    """A workflow's `on:` block. PyYAML parses the bare key `on` as the BOOLEAN
-    True (YAML 1.1 treats on/off/yes/no as booleans), which is the kind of
-    silent miss this programme keeps finding, so both spellings are read."""
+    """A workflow's `on:` block. rivet (YAML 1.2) parses the bare key `on` as
+    the string "on"; PyYAML's YAML 1.1 made it the BOOLEAN True, the kind of
+    silent miss this programme keeps finding — so the self-test feeds a real
+    bare `on:` through the same reader."""
     if not isinstance(doc, dict):
         return {}
-    on = doc.get("on", doc.get(True))
+    on = doc.get("on")
     if isinstance(on, str):
         return {on: None}
     if isinstance(on, list):
@@ -195,8 +196,8 @@ def load(root: Path) -> tuple[dict[str, dict], dict[str, str]]:
         raw = f.read_text()
         texts[f.name] = raw
         try:
-            out[f.name] = yaml.safe_load(raw)
-        except yaml.YAMLError as why:
+            out[f.name] = load_text(raw, name=f.name)
+        except RivetYamlError as why:
             out[f.name] = {"__parse_error__": str(why)}
     return out, texts
 
@@ -243,13 +244,14 @@ def self_test() -> int:
     ck("CONTROL: a workflow with NO release trigger is out of scope",
        check({RELEASE_WF: rel_bare, "x.yml": {"on": {"push": {}}}}) == [])
 
-    # THE YAML 1.1 TRAP: `on:` parses as the boolean True. A gate that reads only
-    # the string key silently sees no triggers and passes everything.
-    ck("the boolean-True spelling of `on:` is read",
+    # THE `on:` TRAP: YAML 1.1 parsed `on:` as the boolean True. A gate that
+    # reads a key its loader never produces silently sees no triggers and passes
+    # everything, so a bare `on:` goes through the gate's OWN reader here.
+    ck("a bare `on:` key, as the gate's reader parses it, is read",
        any("DEAD TRIGGER" in x for x in
            check({RELEASE_WF: rel_bare,
-                  "c.yml": {True: {"release": {"types": ["published"]}}}})),
-       "PyYAML turns a bare `on` key into True; missing that makes this vacuous")
+                  "c.yml": load_text("on:\n  release:\n    types: [published]\n")})),
+       "the reader and triggers() disagree on the `on` key; that makes this vacuous")
 
     # (v0.81 round-1 cold review, findings 4, 5 and 6.) Each of these three
     # evasions left the gate at rc=0 with "0 failures" on the REAL tree.

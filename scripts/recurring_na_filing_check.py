@@ -36,7 +36,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
-import yaml
+from rivet_yaml import load_path
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -52,7 +52,7 @@ def artifact_docs() -> list[tuple[str, dict]]:
     out = []
     for f in sorted(glob.glob(str(ROOT / "artifacts/**/*.yaml"), recursive=True)):
         try:
-            out.append((str(Path(f).relative_to(ROOT)), yaml.safe_load(Path(f).read_text())))
+            out.append((str(Path(f).relative_to(ROOT)), load_path(f)))
         except Exception:
             continue
     return out

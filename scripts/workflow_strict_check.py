@@ -26,30 +26,12 @@ import glob
 import sys
 from pathlib import Path
 
-import yaml
+# rivet's reader REFUSES a duplicate mapping key instead of keeping the last
+# (`file:line:col: duplicate entry with key "run"`, the line being the
+# MAPPING's), so no strict loader of our own is needed.
+from rivet_yaml import RivetYamlError, load_text
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-class Strict(yaml.SafeLoader):
-    """SafeLoader that REFUSES a duplicate mapping key instead of keeping the last."""
-
-
-def _no_dupes(loader, node, deep=False):
-    mapping = {}
-    for k, v in node.value:
-        key = loader.construct_object(k, deep=deep)
-        if key in mapping:
-            raise yaml.YAMLError(
-                f"DUPLICATE KEY {key!r} at line {k.start_mark.line + 1} — "
-                f"safe_load would keep the LAST value silently; Actions refuses "
-                f"the file"
-            )
-        mapping[key] = loader.construct_object(v, deep=deep)
-    return mapping
-
-
-Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_dupes)
 
 
 # FORK GUARD (security, 2026-11-20). A pull-request job may reach a self-hosted
@@ -65,8 +47,9 @@ PR_EVENTS = {"pull_request", "pull_request_target"}
 
 
 def _triggers(d) -> set:
-    # YAML 1.1 reads a bare `on:` key as boolean True.
-    on = d.get("on", d.get(True))
+    # YAML 1.2 (rivet) reads `on:` as the string key "on"; PyYAML's 1.1 made
+    # it boolean True.
+    on = d.get("on")
     if isinstance(on, str):
         return {on}
     if isinstance(on, (list, dict)):
@@ -107,9 +90,9 @@ def check(path: Path) -> list[str]:
         # rest of the population with it — and not a silent pass either.
         return [f"{path.name}: unreadable ({e.__class__.__name__})"]
     try:
-        d = yaml.load(text, Strict)
-    except yaml.YAMLError as e:
-        return [f"{path.name}: {e}"]
+        d = load_text(text, name=path.name)
+    except RivetYamlError as e:
+        return [str(e)]
     if not isinstance(d, dict):
         return [f"{path.name}: top level is {type(d).__name__}, not a mapping"]
     if "jobs" not in d:
@@ -169,19 +152,16 @@ def self_test() -> int:
     # leaves two `run:` keys in one step.
     dup = ("name: x\njobs:\n  j:\n    steps:\n"
            "      - name: a\n        run: one\n        run: two\n")
-    try:
-        yaml.load(dup, Strict); caught = False
-    except yaml.YAMLError as e:
-        caught = "DUPLICATE KEY" in str(e)
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as fh:
+        fh.write(dup); tmp = Path(fh.name)
+    caught = any('duplicate entry with key "run"' in m for m in check(tmp))
+    tmp.unlink()
     ok(caught, "NEGATIVE CONTROL: a duplicate `run:` key is REFUSED (the defect "
                "that shipped — safe_load accepts it silently)")
-    ok(yaml.safe_load(dup)["jobs"]["j"]["steps"][0]["run"] == "two",
-       "and plain safe_load really does keep the LAST value, which is why it "
-       "could not have caught this")
 
     # NEGATIVE CONTROL 2: a step with neither run nor uses.
     orphan = "name: x\njobs:\n  j:\n    steps:\n      - name: a\n"
-    import tempfile
     with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as fh:
         fh.write(orphan); tmp = Path(fh.name)
     msgs = check(tmp)

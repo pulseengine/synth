@@ -25,10 +25,7 @@ import sys
 import urllib.error
 import urllib.request
 
-try:
-    import yaml
-except ImportError:
-    sys.exit("repo_metadata_check: needs PyYAML  (pip install pyyaml)")
+from rivet_yaml import load_path
 
 
 def skip(reason):
@@ -61,7 +58,7 @@ def main():
     path = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "claims.yaml")
     if not path.exists():
         sys.exit(f"repo_metadata_check: {path} not found")
-    data = yaml.safe_load(path.read_text()) or {}
+    data = load_path(path) or {}
     expected = data.get("repo_metadata")
     if not expected:
         sys.exit("repo_metadata_check: claims.yaml has no repo_metadata section")
