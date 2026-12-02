@@ -394,6 +394,15 @@ pub struct DecodedModule {
     /// shipping the region uninitialized — the segment would otherwise be
     /// INVISIBLE to any post-decode honesty check.
     pub default_memory_nonconst_data: Option<String>,
+    /// v0.92 plan B step 2 (#851): `Some(reason)` when an active data segment
+    /// on MEMORY 0 has an offset expression that is NOT a single `i32.const`
+    /// (e.g. an extended-const `(i32.add (i32.const 1) (i32.const 2))`). Such
+    /// a segment IS in [`Self::data_segments`], at the offset of the
+    /// expression's FIRST operator only — the reader's known gap, kept frozen
+    /// for the ARM/RV32 paths. Recording it lets the aarch64 backend, which
+    /// SHIPS data segments, refuse instead of placing the bytes at a wrong
+    /// offset.
+    pub default_memory_data_offset_unverified: Option<String>,
     /// RQ-89-MEM64 (#1209): every IMPORTED memory's declared type, in import
     /// order, with `index` set to its position in the memory index space
     /// (imports come first, so the k-th imported memory is memory k).
@@ -1149,6 +1158,7 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
     let mut multi_memory_decline: Option<String> = None;
     // #851: memory-0 active segment with a non-const offset (legacy-dropped).
     let mut default_memory_nonconst_data: Option<String> = None;
+    let mut default_memory_data_offset_unverified: Option<String> = None;
     let mut globals: Vec<WasmGlobal> = Vec::new();
     let mut imports = Vec::new();
     let mut func_index = 0u32;
@@ -1660,6 +1670,22 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
                             Ok(wasmparser::Operator::I32Const { value }) => Some(value as u32),
                             _ => None,
                         };
+                        // #851 (v0.92): a const first operator followed by
+                        // anything but `end` is an extended-const expression
+                        // whose value is NOT `const_off`. Recorded only —
+                        // `const_off` and the push below are unchanged.
+                        if memory_index == 0
+                            && const_off.is_some()
+                            && !matches!(ops.read(), Ok(wasmparser::Operator::End))
+                        {
+                            default_memory_data_offset_unverified.get_or_insert(
+                                "active data segment on memory 0 has an offset \
+                                 expression that is not a single `i32.const` \
+                                 (an extended-const expression); its decoded \
+                                 offset is only the first operand's (#851)"
+                                    .to_string(),
+                            );
+                        }
                         if memory_index == 0 {
                             // Memory-0 behavior unchanged (frozen): a const-
                             // offset segment is captured, anything else keeps
@@ -1914,6 +1940,7 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
         extra_memory_data_segments,
         multi_memory_decline,
         default_memory_nonconst_data,
+        default_memory_data_offset_unverified,
         imported_memories,
         imports,
         num_imported_funcs,

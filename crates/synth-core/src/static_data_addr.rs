@@ -89,11 +89,13 @@
 //!    (zeroed RAM serves every address): any nonzero runtime-image byte is
 //!    then a served/runtime mismatch (the silent initializer-drop this
 //!    validator caught on the pre-#798 RV32 path).
-//! 3. **AArch64: N/A** — the `-b aarch64` backend HAS bounds-checked
-//!    linear-memory loads/stores (v0.52 #865), but it emits no data section
-//!    at all and REFUSES a module carrying active data segments loudly
-//!    (#851, `synth-backend-aarch64/src/backend.rs`), so there is no
-//!    served-vs-runtime image to compare; nothing to validate.
+//! 3. **AArch64** (v0.92, #851) ships memory 0's active segments in the same
+//!    [`pack_segment_records`] format, inside the `__synth_init_memory` entry
+//!    the embedder calls once (`synth-backend-aarch64/src/data_init.rs`). Its
+//!    plan READS BACK the emitted body (decoding the `adr` that is the walker's
+//!    only route to the records), rebuilds the served image with
+//!    [`served_image_from_records`] and runs [`validate_served_image`],
+//!    hard-erroring the compile on any disagreement.
 
 use std::collections::HashMap;
 

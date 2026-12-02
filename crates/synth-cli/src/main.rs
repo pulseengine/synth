@@ -2418,6 +2418,11 @@ fn compile_command(
     // RQ-91-IMPGLOBAL: how many globals the single-function module imports.
     let mut single_func_imported_globals: u32 = 0;
     let mut single_func_nonconst_data: Option<String> = None;
+    // v0.92 (#851): the aarch64 single-function wrapper SHIPS memory 0's data
+    // segments (`plan_aarch64_data_init`), so it needs the segments themselves.
+    let mut single_func_data_segments: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut single_func_offset_unverified: Option<String> = None;
+    let mut single_func_extra_mem_data = false;
     // #865: the module's declared minimum linear-memory size (memory 0, bytes).
     // The single-function path previously never threaded memory context into
     // the config; the aarch64 software bounds check needs the real limit (a 0
@@ -2531,6 +2536,9 @@ fn compile_command(
             // below loud-declines rather than emit that silent miscompile.
             single_func_has_data_segments = !module.data_segments.is_empty();
             single_func_nonconst_data = module.default_memory_nonconst_data.clone();
+            single_func_data_segments = module.data_segments.clone();
+            single_func_offset_unverified = module.default_memory_data_offset_unverified.clone();
+            single_func_extra_mem_data = !module.extra_memory_data_segments.is_empty();
             // #865: capture memory 0's declared minimum size for the aarch64
             // software bounds check (pages × 64 KiB).
             //
@@ -2843,21 +2851,21 @@ fn compile_command(
     info!("Encoded {} bytes of machine code", code.len());
 
     let elf_data = if backend.name() == "aarch64" {
-        // #851: the aarch64 object ships no data segments — a data-carrying
-        // module's initialized region would silently read zeros (the
-        // #757/#758/#798 class). Decline loudly, mirroring the cortex-m
-        // single-function guard below.
-        if single_func_has_data_segments {
-            anyhow::bail!(
-                "module carries active data segment(s), but the aarch64 \
-                 backend does not materialize data segments — a load from the \
-                 initialized region would silently read zeros; refusing \
-                 (#851). Data-segment init is a documented follow-on."
-            );
-        }
+        // #851: a non-const-offset memory-0 segment was dropped at decode;
+        // shipping without it would leave its region reading zeros (the
+        // #757/#758/#798 class). Refuse.
         if let Some(reason) = &single_func_nonconst_data {
             anyhow::bail!("aarch64: {reason} — refusing to ship the region uninitialized (#851)");
         }
+        // v0.92 (#851): memory 0's active data segments ship as the
+        // relocation-free `__synth_init_memory` entry, placed after the
+        // function — the same plan as the module path.
+        let data_init = plan_aarch64_data_init(
+            &single_func_data_segments,
+            single_func_offset_unverified.as_deref(),
+            single_func_extra_mem_data,
+            single_func_linear_memory_bytes,
+        )?;
         // #1017 (the #871 sibling guard, ported): this single-function wrapper
         // carries NO relocation plumbing — `build_aarch64_elf` places the body
         // with an empty relocation list, so a function whose code contains a
@@ -2887,6 +2895,7 @@ fn compile_command(
             func_wasm_index.filter(|_| func_exported),
             &func_name,
             &func_aliases,
+            data_init,
             object_format,
         )?
     } else if matches!(target_spec.family, synth_core::target::ArchFamily::RiscV) {
@@ -5097,7 +5106,8 @@ fn compile_all_exports(
         all_extra_memory_segments, // #406: (mem_idx>0, offset, bytes) init segments on non-default memories
         multi_memory_decline,      // #406: decode-level reason multi-memory must decline (if any)
         default_memory_nonconst_data, // #851: memory-0 segment with a non-const offset (legacy-dropped at decode)
-        all_call_indirect_guards,     // #642: table size + closed-world type verdicts
+        default_memory_data_offset_unverified, // #851 (v0.92): memory-0 segment offset not a single i32.const
+        all_call_indirect_guards,              // #642: table size + closed-world type verdicts
         all_funcref_slots, // #275: static funcref-region image (slot -> func index; None = null)
         a64_plan_inputs, // #851 lane L3: snapshot of the aarch64 substrate inputs (globals image + funcref table)
     ) = if let Some(module_binaries) = multi_wast_modules {
@@ -5403,6 +5413,7 @@ fn compile_all_exports(
             Vec::new(), // #406: non-default-memory data segments are single-module .wasm only
             None,       // #406: the WAST fixture suite is single-memory — no decline reason
             None,       // #851: WAST fixtures carry no data segments (see #237 above)
+            None,       // #851 (v0.92): ditto — no data-segment offsets to verify
             // #642: the multi-module WAST merge has no single table image to
             // verify — the default guards DECLINE any call_indirect (the WAST
             // fixture suite carries none), never an unchecked branch.
@@ -5875,10 +5886,11 @@ fn compile_all_exports(
             // decline reason (e.g. a non-const segment offset on memory k).
             module.extra_memory_data_segments,
             module.multi_memory_decline,
-            module.default_memory_nonconst_data, // #851
-            guards,                              // #642
-            funcref_slots,                       // #275
-            a64_inputs,                          // #851 lane L3
+            module.default_memory_nonconst_data,          // #851
+            module.default_memory_data_offset_unverified, // #851 (v0.92)
+            guards,                                       // #642
+            funcref_slots,                                // #275
+            a64_inputs,                                   // #851 lane L3
         )
     };
 
@@ -7550,28 +7562,26 @@ fn compile_all_exports(
     }
 
     let elf_data = if is_aarch64 {
-        // #851: the aarch64 object ships NO data segments (no data section,
-        // no startup — the x28 base itself is an embedder precondition). A
-        // data-carrying module would have its initialized region silently
-        // read ZEROS where WASM guarantees segment bytes — the #757/#758/#798
-        // silent-miscompile class. Decline loudly; data-segment init is a
-        // documented follow-on.
-        if !all_data_segments.is_empty() {
-            anyhow::bail!(
-                "module carries {} active data segment(s), but the aarch64 \
-                 backend does not materialize data segments (no data section \
-                 or startup) — a load from the initialized region would \
-                 silently read zeros; refusing (#851). Data-segment init is a \
-                 documented follow-on.",
-                all_data_segments.len()
-            );
-        }
         // A memory-0 segment with a NON-CONST offset was legacy-dropped at
         // decode (absent from all_data_segments); the recorded reason is its
-        // only trace. Same class, same refusal.
+        // only trace. Shipping without it would leave the region reading
+        // ZEROS where WASM guarantees segment bytes — the #757/#758/#798
+        // silent-miscompile class. Refuse.
         if let Some(reason) = &default_memory_nonconst_data {
             anyhow::bail!("aarch64: {reason} — refusing to ship the region uninitialized (#851)");
         }
+        // v0.92 plan B step 2 (#851): memory 0's active data segments SHIP as
+        // the `__synth_init_memory` entry (base in x0, called once by the
+        // embedder before any export), appended LAST in `.text`; the plan
+        // refuses a segment past memory 0's initial size and read-back-
+        // validates its records (VCR-VER-003). A data-free module gets no
+        // entry — byte-identical.
+        let a64_data_init = plan_aarch64_data_init(
+            &all_data_segments,
+            default_memory_data_offset_unverified.as_deref(),
+            !all_extra_memory_segments.is_empty(),
+            memory0_baked_bytes,
+        )?;
         export_name_refusal?; // #1746
         // #546: the AArch64 backend emits its own EM_AARCH64 ELF64 (ET_REL)
         // object. This must precede the `has_external_relocations || relocatable`
@@ -7596,6 +7606,7 @@ fn compile_all_exports(
             // the substrate planned its trampolines from.
             &all_imports,
             &a64_plan_inputs.funcref_slots,
+            a64_data_init,
             object_format,
         )?
     } else if is_riscv {
@@ -11727,6 +11738,38 @@ fn build_multi_func_riscv_elf(
     anyhow::bail!("RISC-V backend was not compiled in (rebuild with --features riscv)")
 }
 
+/// v0.92 plan B step 2 (#851): memory 0's data initializer for the two CLI
+/// aarch64 drivers (the module path and the single-function wrapper), or a
+/// refusal. The Backend API's `compile_module` applies the same rules.
+///
+/// Refused: an offset expression that is not a single `i32.const` (decode
+/// places it at the first operand's value — a wrong offset), a data segment
+/// on a memory other than 0 (multi-memory is not lowered on this backend),
+/// and — inside `data_init::plan` — a segment whose end passes memory 0's
+/// initial size (wasm instantiation fails). `--embedder-data-init` changes
+/// nothing here: the object carries the initializer either way.
+fn plan_aarch64_data_init(
+    segments: &[(u32, Vec<u8>)],
+    offset_unverified: Option<&str>,
+    has_extra_memory_segments: bool,
+    memory0_bytes: u32,
+) -> Result<Option<synth_backend_aarch64::elf::ElfFunction>> {
+    if segments.is_empty() {
+        return Ok(None);
+    }
+    if let Some(reason) = offset_unverified {
+        anyhow::bail!("aarch64: {reason} — refusing to place the segment at a wrong offset (#851)");
+    }
+    if has_extra_memory_segments {
+        anyhow::bail!(
+            "aarch64: the module carries data segments on a memory other than \
+             memory 0; multi-memory is not lowered on this backend (#851)"
+        );
+    }
+    synth_backend_aarch64::data_init::plan(segments, u64::from(memory0_bytes))
+        .map_err(|e| anyhow::anyhow!("aarch64: {e}"))
+}
+
 /// #546: emit a single-function `EM_AARCH64` ELF64 (`ET_REL`) object via the
 /// AArch64 backend's own emitter, instead of wrapping the A64 `.text` in the ARM
 /// (EM_ARM/ELF32) container. Mirrors `build_riscv_elf` — the per-backend ELF path.
@@ -11735,6 +11778,8 @@ fn build_aarch64_elf(
     wasm_index: Option<u32>,
     func_name: &str,
     aliases: &[String],
+    // v0.92 (#851): memory 0's data initializer, placed after the function.
+    data_init: Option<synth_backend_aarch64::elf::ElfFunction>,
     object_format: ObjectFormatArg,
 ) -> Result<Vec<u8>> {
     use synth_backend_aarch64::elf::{DataBlob, ElfFunction as A64ElfFunction};
@@ -11753,7 +11798,8 @@ fn build_aarch64_elf(
     }
     symbols.push(func_name.to_string());
     symbols.extend(aliases.iter().cloned());
-    let funcs = [A64ElfFunction::code(symbols, code.to_vec(), Vec::new())];
+    let mut funcs = vec![A64ElfFunction::code(symbols, code.to_vec(), Vec::new())];
+    funcs.extend(data_init);
     Ok(build_aarch64_object(
         &funcs,
         &DataBlob::default(),
@@ -11799,6 +11845,9 @@ fn build_multi_func_aarch64_elf(
     // table trampolines from (`substrate::plan`, `slots = &input.funcref_slots`).
     imports: &[ImportEntry],
     funcref_slots: &[Option<u32>],
+    // v0.92 (#851): memory 0's data initializer (`plan_aarch64_data_init`),
+    // appended after the funcref table.
+    data_init: Option<synth_backend_aarch64::elf::ElfFunction>,
     object_format: ObjectFormatArg,
 ) -> Result<Vec<u8>> {
     use synth_backend_aarch64::elf::ElfFunction as A64ElfFunction;
@@ -11830,6 +11879,12 @@ fn build_multi_func_aarch64_elf(
     // #851 lane L3: the funcref table is `.text`-resident DATA appended LAST.
     if let Some(table) = substrate.table.clone() {
         a64_funcs.push(table);
+    }
+    // v0.92 (#851): the data initializer goes after the table, so no function
+    // or table offset moves. Pushed BEFORE the import checks below, so an
+    // import named `__synth_init_memory` is refused as a defined-name clash.
+    if let Some(init) = data_init {
+        a64_funcs.push(init);
     }
     // #1017 (VCR-REACH-002): rewrite each import call's `func_N` reloc to the
     // import's wasm FIELD name (ARM's `build_relocatable_elf` #173 rewrite,

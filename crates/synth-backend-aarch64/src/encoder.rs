@@ -463,6 +463,17 @@ pub fn adrp(rd: Reg, imm21_pages: i32) -> u32 {
     0x9000_0000 | ((v & 0x3) << 29) | (((v >> 2) & 0x7_FFFF) << 5) | (rd as u32)
 }
 
+/// `adr xd, #imm21` — the PC-relative BYTE address `pc + imm21` (signed, ±1 MiB).
+/// Same field split as [`adrp`] (`immlo` [30:29], `immhi` [23:5]) without the
+/// page scaling and with bit 31 clear. The data-segment initializer
+/// (`crate::data_init`) uses it to reach its record blob, which it places in
+/// its OWN body right after the code — so no relocation is involved. Clang
+/// ground truth: `adr x1, .+16` = 0x1000_0081.
+pub fn adr(rd: Reg, imm21: i32) -> u32 {
+    let v = (imm21 as u32) & 0x1F_FFFF;
+    0x1000_0000 | ((v & 0x3) << 29) | (((v >> 2) & 0x7_FFFF) << 5) | (rd as u32)
+}
+
 /// `cmp wn, #imm12` — `subs wzr, wn, #imm12` (flags only). Compares against an
 /// unsigned 12-bit immediate without burning a scratch register. Clang ground
 /// truth: `cmp w17, #7` = 0x7100_1E3F.

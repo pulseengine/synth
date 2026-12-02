@@ -91,6 +91,10 @@ Stated so the claim cannot outrun its instrument:
 | x29, x30 | Frame pointer / link register — saved by every non-leaf prologue | synth | — | (a) fixed (AAPCS64) |
 | SP | AAPCS64 stack, 16-byte aligned at every call | Embedder (entry SP) | Embedder | (b) chosen |
 
+One entry point takes its base differently: `__synth_init_memory` (emitted
+only for a module with active data segments, see "What is NOT a
+precondition") takes the linear-memory base in **x0** and does not read x28.
+
 There is **no size register and no globals register** on this backend. That
 is the single biggest difference from the ARM contract (R9/R10/R11), and it
 is why this object needs one precondition where the Cortex-M one needs three.
@@ -198,12 +202,61 @@ symptom is a wrong value on some other path, not a build error — the #1131
   emitted in `.text`, one `[u32 class id][b func_N]` record per slot, with
   the `R_AARCH64_JUMP26` trampolines the linker resolves. No table register,
   no element-segment work for the embedder.
-- **Active data segments are REFUSED**, loudly, at compile time
-  (`backend.rs:259-275`, and the non-const-offset twin at `:277-285`): this
-  backend ships no data section for linear memory and no startup to copy one,
-  so a data-carrying module does not compile rather than run with zeros where
-  segment bytes belong. There is therefore no `--embedder-data-init`
-  promise on this path — the flag exists for the ARM relocatable contract.
+- **Memory 0's active data segments** (v0.92) are shipped by synth, but
+  they are applied by a function the EMBEDDER calls, because there is no
+  startup on this path:
+
+  ```c
+  void __synth_init_memory(uint8_t *base);   /* GLOBAL STT_FUNC in .text */
+  ```
+
+  Call it **once**, with `base` = the same address x28 will hold, on a
+  region that is **zero-filled** and at least memory 0's declared size,
+  **before the first export runs**. It copies each segment to `base + offset`
+  in declaration order, so where segments overlap the later one wins, as
+  wasm instantiation does. Emitted by
+  `crates/synth-backend-aarch64/src/data_init.rs` (`plan`); it exists only
+  when the module has active data segments, so a data-free module's object
+  is byte-identical to the v0.91 one.
+  - **The base arrives in x0, not x28.** It is a plain AAPCS64 C function:
+    a host calls it straight after `mmap`/`calloc`, with no shim and before
+    (or without) the x28 discipline it uses for exports. It reads and writes
+    only x0-x6 (caller-saved), uses no stack and touches no callee-saved
+    register, so the "set x28 before the first export" rule above is
+    unchanged and gains no second timing obligation.
+  - **Layout.** One `.text` entry after every function and after the
+    funcref table (so no other offset moves): a 24-instruction record walker,
+    then a `u32` byte length, then the records in the `.wasm_data` format
+    RV32 ships (#798; `synth_core::static_data_addr::pack_segment_records`:
+    `[u32 off][u32 len][len bytes][pad to 4]` per segment). The walker
+    reaches the records with a PC-relative `adr` inside its own body, so the
+    entry carries **no relocation** and the ELF and Mach-O objects hold the
+    same bytes. The LOCAL label `__synth_data_init` marks the same offset.
+  - **Read back at compile time (VCR-VER-003).** The compiler decodes the
+    `adr` in the body it emitted, reconstructs the image the records serve
+    with `served_image_from_records`, and hard-errors unless
+    `validate_served_image` finds it equal to the declared segments applied
+    later-wins and inside memory 0.
+  - **Refused at compile time:** a segment whose `offset + length` passes
+    memory 0's initial size (wasm instantiation of such a module fails, so
+    there is no instance to compile; refused under every `--safety-bounds`
+    mode, since the initializer carries no run-time check), an offset that is
+    not constant (`global.get`) or not a single `i32.const` (an
+    extended-const expression, whose decoded offset would be wrong), and a
+    module that exports or calls an import spelled `__synth_init_memory`.
+    Passive segments initialize nothing at instantiation and are ignored;
+    `memory.init`/`data.drop` are not lowered (the function declines).
+  - **`--embedder-data-init`** changes no byte on this backend: the object
+    carries the initializer either way. An embedder that populates memory 0
+    from the wasm module itself may simply not call it.
+  - **Evidence:** `crates/synth-oracle/tests/aarch64_data_segments_kiln_oracle.rs`
+    maps memory zero-filled, calls `__synth_init_memory` under unicorn
+    (cortex-a53, callee-saved registers checked), then runs loads of every
+    width around every segment boundary against kiln instantiating the same
+    module, comparing the value and the whole memory at every step; skipping
+    the call, or a first-wins reference, must disagree. The Mach-O object was
+    also linked with Apple `ld` and run natively on an arm64 Mac for this
+    change (a one-off check, not a CI leg).
 
 ## Symbols: what the link sees, and what it does not
 

@@ -86,6 +86,61 @@ fn check_page_sizes(memories: &[synth_core::wasm_decoder::WasmMemory]) -> Result
     Ok(())
 }
 
+/// v0.92 plan B step 2 (#851): plan memory 0's data initializer for a whole
+/// module, or refuse. Shared by [`AArch64Backend::compile_module`]; the CLI
+/// drivers call [`crate::data_init::plan`] with the same inputs.
+///
+/// Refused here, before `data_init::plan`: an offset expression that is not a
+/// single `i32.const` (its decoded offset would be wrong), a data segment on a
+/// memory other than 0 (multi-memory is not lowered on this backend), and an
+/// export or called import spelled `__synth_init_memory` (it would bind to,
+/// or collide with, the initializer).
+fn plan_data_init(module: &DecodedModule) -> Result<Option<crate::elf::ElfFunction>, BackendError> {
+    use crate::data_init::INIT_MEMORY_SYMBOL;
+    if module.data_segments.is_empty() {
+        return Ok(None);
+    }
+    if let Some(reason) = &module.default_memory_data_offset_unverified {
+        return Err(BackendError::CompilationFailed(format!(
+            "aarch64: {reason} — refusing to place the segment at a wrong \
+             offset (#851)"
+        )));
+    }
+    if !module.extra_memory_data_segments.is_empty() {
+        return Err(BackendError::CompilationFailed(
+            "aarch64: the module carries data segments on a memory other than \
+             memory 0; multi-memory is not lowered on this backend (#851)"
+                .into(),
+        ));
+    }
+    let clash = module
+        .functions
+        .iter()
+        .flat_map(|f| f.export_name.iter().chain(&f.export_aliases))
+        .map(String::as_str)
+        .chain(
+            module
+                .imports
+                .iter()
+                .filter(|i| matches!(i.kind, synth_core::ImportKind::Function(_)))
+                .map(|i| i.name.as_str()),
+        )
+        .any(|n| n == INIT_MEMORY_SYMBOL);
+    if clash {
+        return Err(BackendError::CompilationFailed(format!(
+            "aarch64: the module exports or imports a name spelled \
+             `{INIT_MEMORY_SYMBOL}`, the symbol synth emits for the \
+             data-segment initializer (#851)"
+        )));
+    }
+    let memory0_bytes = module
+        .memory_index_space()
+        .first()
+        .map_or(0, |m| u64::from(m.initial_pages) * 65536);
+    crate::data_init::plan(&module.data_segments, memory0_bytes)
+        .map_err(|e| BackendError::CompilationFailed(format!("aarch64: {e}")))
+}
+
 impl AArch64Backend {
     pub fn new() -> Self {
         Self
@@ -334,31 +389,24 @@ impl Backend for AArch64Backend {
         // non-exported helper containing an unsupported op now FAILS the compile
         // instead of being silently ignored — the loud-skip contract, applied to
         // the whole reachable local set.
-        // #851: active data segments are NOT materialized by this backend —
-        // there is no data section, no startup, and no x28-establishing code
-        // (the base is an embedder precondition). Compiling a data-carrying
-        // module would ship its initialized region reading ZEROS where WASM
-        // guarantees segment bytes: the silent-miscompile class (#757/#758/
-        // #798 on the other backends). Decline loudly; data-segment init is a
-        // documented follow-on.
-        if !module.data_segments.is_empty() {
-            return Err(BackendError::CompilationFailed(format!(
-                "module carries {} active data segment(s), but the aarch64 \
-                 backend does not materialize data segments — a load from the \
-                 initialized region would silently read zeros; refusing \
-                 (#851). Data-segment init is a documented follow-on.",
-                module.data_segments.len()
-            )));
-        }
+        // v0.92 plan B step 2 (#851): memory 0's active data segments SHIP —
+        // `crate::data_init` plans the `__synth_init_memory` entry the
+        // embedder calls once before any export (base in x0), refusing a
+        // segment that would write past memory 0's initial size and
+        // read-back-validating the emitted records (VCR-VER-003). Planned
+        // here, before any body is compiled, so a refusal costs no work.
+        //
         // A memory-0 segment with a NON-CONST offset is legacy-dropped at
         // decode (absent from data_segments) — the recorded reason is the only
-        // trace. Same silent-miscompile class; same loud refusal.
+        // trace. Shipping without it would leave its region reading ZEROS
+        // where wasm guarantees segment bytes (#757/#758/#798): refuse.
         if let Some(reason) = &module.default_memory_nonconst_data {
             return Err(BackendError::CompilationFailed(format!(
                 "aarch64: {reason} — refusing to ship the region uninitialized \
                  (#851)"
             )));
         }
+        let data_init = plan_data_init(module)?;
         let locals: Vec<&_> = module
             .functions
             .iter()
@@ -485,6 +533,11 @@ impl Backend for AArch64Backend {
         // function keeps the offset it had before the table existed.
         if let Some(table) = substrate.table {
             elf_funcs.push(table);
+        }
+        // v0.92: the data initializer after it, for the same reason — a
+        // data-free module emits none and stays byte-identical.
+        if let Some(init) = data_init {
+            elf_funcs.push(init);
         }
         // #1017 (VCR-REACH-002): rewrite each import call's `func_N` relocation
         // to the import's wasm FIELD name (ARM's `build_relocatable_elf` #173
