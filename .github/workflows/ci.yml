@@ -587,6 +587,33 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/repo_metadata_check.py claims.yaml
 
+  oracle-wiring-port-equivalence:
+    name: oracle-wiring-check Rust port equals the Python reference (equivalence harness)
+    # The Rust port of scripts/oracle_wiring_check.py runs beside the Python,
+    # which stays the reference. Rationale: docs/ci/oracle-wiring-port-equivalence.md#note-1
+    runs-on: *fc-light
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/rivet-yaml
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Build the port and the harness into a fresh target dir
+        run: |
+          set -euo pipefail
+          CARGO_TARGET_DIR="$RUNNER_TEMP/owc-target" cargo build --locked -p synth-oracle \
+            --features owc-equivalence --bin oracle-wiring-check --bin owc-equivalence
+      - name: Equivalence over the real tree and a seeded mutated corpus, plus planted mutants
+        run: |
+          set -euo pipefail
+          OWC_PYTHON=python3 "$RUNNER_TEMP/owc-target/debug/owc-equivalence" | tee /tmp/owc.log
+          grep -Eq '^OWC-EQUIVALENCE equivalent=yes mutants-detected=yes$' /tmp/owc.log
+          grep -Eq '^equivalence: ([0-9]+) of \1 cases identical \(22 on the real tree, 250 mutated' /tmp/owc.log
+          grep -Ec '^planted mutant .*: [1-9][0-9]* of [0-9]+ cases differ$' /tmp/owc.log | grep -qx 2
+
   verify:
     name: Z3 Verification
     # Rationale: docs/ci/verify.md#note-1
