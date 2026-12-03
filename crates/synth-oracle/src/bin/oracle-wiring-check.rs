@@ -1623,10 +1623,7 @@ fn looks_like_option(a: &str) -> bool {
             return true;
         }
     }
-    if is_negative_number(a) || a.contains(' ') {
-        return false;
-    }
-    true
+    !(is_negative_number(a) || a.contains(' '))
 }
 
 fn parse_args(argv: &[String]) -> Parsed {
