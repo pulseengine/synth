@@ -18,6 +18,8 @@ publish = false
 # the comparison matrix and the synth/ELF driver compile and unit-test
 # without it; the `oracle-kiln` CI job runs `--features exec`.
 default = []
+# Builds the `owc-equivalence` harness binary (no dependencies of its own).
+owc-equivalence = []
 exec = ["dep:kiln-runtime", "dep:kiln-decoder", "dep:kiln-foundation", "dep:kiln-error", "dep:unicorn-engine"]
 
 [[bin]]
@@ -32,6 +34,16 @@ required-features = ["exec"]
 # builds in the default feature set. Reads the repo root from the CWD.
 name = "oracle-wiring-check"
 path = "src/bin/oracle-wiring-check.rs"
+
+[[bin]]
+# The equivalence harness for the port above: runs scripts/oracle_wiring_check.py
+# (the REFERENCE) and oracle-wiring-check on the real tree and a seeded corpus of
+# mutated trees, and diffs stdout, exit code, --json and the step summary.
+# A binary, not an integration test: tests here build the dev-dependencies,
+# which are the whole compiler. CI job `oracle-wiring-port-equivalence`.
+name = "owc-equivalence"
+path = "src/bin/owc-equivalence.rs"
+required-features = ["owc-equivalence"]
 
 [dependencies]
 object = { workspace = true }

@@ -773,8 +773,18 @@ fn parse_decl(text: &str, rel: &str) -> Result<Decl, String> {
         let user = match RegexBuilder::new(&sm["rx"]).multi_line(true).build() {
             Ok(r) => r,
             Err(e) => {
+                // The one accepted difference from the reference: the error
+                // WORDING (Python's `re.error` vs the `regex` crate). Python's is
+                // one line; the crate's spans several (the pattern and a caret),
+                // so it is folded onto one line to keep the report's line
+                // structure identical.
+                let one_line = e
+                    .to_string()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 return Err(format!(
-                    "{rel}: `ci-checks: stdout` regex does not compile: {e}"
+                    "{rel}: `ci-checks: stdout` regex does not compile: {one_line}"
                 ));
             }
         };
