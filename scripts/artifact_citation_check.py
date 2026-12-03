@@ -46,8 +46,6 @@ import re
 import sys
 from pathlib import Path
 
-import yaml
-
 # #1333 follow-up (v0.70 cold review, findings 10 & 11): this gate USED to
 # `yaml.safe_load` inside a bare `except Exception: continue`. Two ways it could
 # not fail, both MEASURED on this tree before the fix:
@@ -61,7 +59,7 @@ import yaml
 # IMPORTED from status_evidence_check rather than copied, so there is no second
 # definition to drift -- the same reason RQ-70-RIVETNOTES derives its notes.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from status_evidence_check import DuplicateKeyError, StrictLoader  # noqa: E402
+from status_evidence_check import DuplicateKeyError, load_strict  # noqa: E402
 
 # `cargo test [flags] -- FILTER` — the filter is the first non-flag token after `--`.
 CARGO_TEST_FILTER = re.compile(r"cargo\s+test\b[^\n]*?--\s+(?!-)(\S+)")
@@ -204,7 +202,7 @@ def citations(root: Path) -> list[tuple[str, str, str, str]]:
     # a release is actually cut from.
     #
     # BOTH EXTENSIONS, because the sibling gate accepts both. v0.70's cold review
-    # found that sharing `StrictLoader` with `status_evidence_check` removed the
+    # found that sharing the strict loader with `status_evidence_check` removed the
     # second PARSER but left a second FILE SET: its `RELEASE_GLOB` ends
     # `artifacts/release-v*/*.yml`, and this gate saw only `*.yaml`. A `.yml`
     # artifact would therefore be legal to the release gate and INVISIBLE here —
@@ -214,7 +212,7 @@ def citations(root: Path) -> list[tuple[str, str, str, str]]:
     # the file set too, or it is only half true.
     for f in artifact_files(root):
         try:
-            doc = yaml.load(Path(f).read_text(), Loader=StrictLoader)
+            doc = load_strict(Path(f).read_text(), str(Path(f).relative_to(root)))
         except DuplicateKeyError as exc:
             print(
                 f"FAIL {Path(f).relative_to(root)}: {exc} — a duplicate key makes "

@@ -345,13 +345,14 @@ import os
 import tarfile
 import tempfile
 import glob
+import hashlib
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+from rivet_yaml import RivetYamlError, load_text
 
 # R14 (#1484, RQ-82-CLOSEARM) reads the LEADING VERDICT of `verified-by:`. The
 # classifier and its vocabulary live in `verdict_prose_check` and are IMPORTED,
@@ -1150,25 +1151,44 @@ class DuplicateKeyError(Exception):
     pass
 
 
-class StrictLoader(yaml.SafeLoader):
-    """SafeLoader that REFUSES duplicate mapping keys instead of last-wins."""
+# The ONLY YAML rivet refuses anywhere in this repo's tagged history: four
+# v0.64 files, the same four blobs at EVERY tag v0.64.0 .. v0.91.0. Their
+# double-quoted `title:`/`done-when:` values were folded by PyYAML's emitter with
+# continuation lines at indent 2 under a key at indent 4, which YAML 1.2 forbids
+# (yaml-test-suite QB6E) and PyYAML accepted. #1781 (634fc669) re-encoded them
+# text-only on main; PyYAML's reading of each old blob EQUALS rivet's reading of
+# its re-encoding (measured for all four, one artifact each). Tags are frozen,
+# so a read of a tag's tree (the A2 anchor, issue_closure_check's per-tag audit)
+# reads the re-encoded blob for exactly these four blob ids and nothing else.
+# Keyed by git blob id: content-addressed, so the map cannot drift.
+REENCODED_1781 = {
+    "5ff3a52255f22e98d65ab6997c0181902af98345": "8feb34d5dd6c0e0a60589ecf70be01707a041117",  # RQ-64-ARCHMODEL
+    "e53a643fb6c8b93c5781d7feeb1da8900a4f4187": "7126f7c08a1b11243905b016da6c488b332f83b3",  # RQ-64-CFOBLIG
+    "76e320da1f3e0efbde3c93a48e2d80c9209153f2": "7faa36a5487696c8d4413e0666fd3df222f3cc28",  # RQ-64-MACHO
+    "68e1a2f3854f1d9fab5174f651d824c2ca5bb1ae": "2a5d8a3247822efc07347e06cd9896c63ed491f9",  # RQ-64-MVLOWER
+}
 
 
-def _strict_mapping(loader: StrictLoader, node: yaml.Node, deep: bool = False):
-    seen = set()
-    for key_node, _ in node.value:
-        key = loader.construct_object(key_node, deep=True)
-        if key in seen:
-            raise DuplicateKeyError(
-                f"duplicate key {key!r} at line {key_node.start_mark.line + 1}"
-            )
-        seen.add(key)
-    return yaml.SafeLoader.construct_mapping(loader, node, deep)
-
-
-StrictLoader.add_constructor(
-    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _strict_mapping
-)
+def load_strict(text: str, name: str):
+    """Parse YAML through rivet, which REFUSES duplicate mapping keys instead of
+    PyYAML's last-wins. That refusal is raised as DuplicateKeyError (its message
+    is rivet's `name:line:col: duplicate entry with key ...`; the line is the
+    MAPPING's, not the second key's). Any other refusal propagates unchanged,
+    except for the four historical blobs in REENCODED_1781."""
+    try:
+        return load_text(text, name=name)
+    except RivetYamlError as exc:
+        if "duplicate entry with key" in str(exc):
+            raise DuplicateKeyError(str(exc)) from None
+        data = text.encode("utf-8")
+        blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+        if blob not in REENCODED_1781:
+            raise
+        r = subprocess.run(["git", "-C", str(REPO_ROOT), "cat-file", "blob",
+                            REENCODED_1781[blob]], capture_output=True)
+        if r.returncode != 0:
+            raise
+        return load_text(r.stdout.decode("utf-8"), name=name)
 
 
 def load_release_artifacts(root: Path, release_glob: str):
@@ -1196,7 +1216,7 @@ def load_release_artifacts(root: Path, release_glob: str):
             else path.name
         m = RELEASE_VERSION.search(rel)
         version = release_key(*m.groups()) if m else (0, 0)
-        doc = yaml.load(path.read_text(encoding="utf-8"), Loader=StrictLoader)
+        doc = load_strict(path.read_text(encoding="utf-8"), rel)
         if path.name == "_release.yaml":
             # Comments-only metadata file for the directory layout. Any
             # top-level key here is the #1064 shape waiting to happen:
@@ -1452,7 +1472,7 @@ def check_programme(root: Path, programme_glob: str = PROGRAMME_GLOB,
         is_roadmap = rel == PROGRAMME_FILE
         if is_roadmap:
             roadmap_seen = True
-        doc = yaml.load(path.read_text(encoding="utf-8"), Loader=StrictLoader)
+        doc = load_strict(path.read_text(encoding="utf-8"), rel)
         arts = [
             a for a in ((doc.get("artifacts") or []) if isinstance(doc, dict)
                         else [])
@@ -1873,7 +1893,7 @@ def check_unscoped(root: Path, programme_glob: str = PROGRAMME_GLOB,
         if RELEASE_VERSION.search(rel):
             continue
         file_dated = bool(TOPIC_FILE_VERSION.search(path.name))
-        doc = yaml.load(path.read_text(encoding="utf-8"), Loader=StrictLoader)
+        doc = load_strict(path.read_text(encoding="utf-8"), rel)
         arts = [
             a for a in ((doc.get("artifacts") or []) if isinstance(doc, dict)
                         else [])

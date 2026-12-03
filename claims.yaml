@@ -6459,19 +6459,20 @@ claims:
         glob: ['docs/status/mutation_survey.json']
         expect: 1
       - kind: count-eq                       # the stated sample size
-      # v0.66: 38 -> 37. One site was RETIRED, not lost: RQ-66-BOTHWRONG
-      # (#1215b) replaced the guard `R3-direct/BOUND/select_with_stack.rs`
-      # mutated, so the construct no longer exists and `reanchor` reported
-      # NOT FOUND rather than relocating it to a lookalike. The entry moved
-      # to the ledger's `retired` list with its reason (#1257 asks the tool
-      # for a first-class state). A denominator that moves needs provenance
-      # as much as a numerator does — silently dropping a member shifts every
-      # derived rate with no record.
-      # v0.68: 37 -> 34. RQ-68-ONESOURCE (#1270) deleted the three literals
-      # `select_with_stack.rs:206:45`, `liveness.rs:5056:45` and
-      # `arm_backend.rs:1238:12` mutated (two KILLED, one UNRESOLVED); all
-      # three moved to `retired` with reasons, and every rate re-derived by
-      # `summarize()`. The UNTESTED numerator did not move.
+        # (comment at the key column, not the `- ` column: pulseengine/rivet#1372)
+        # v0.66: 38 -> 37. One site was RETIRED, not lost: RQ-66-BOTHWRONG
+        # (#1215b) replaced the guard `R3-direct/BOUND/select_with_stack.rs`
+        # mutated, so the construct no longer exists and `reanchor` reported
+        # NOT FOUND rather than relocating it to a lookalike. The entry moved
+        # to the ledger's `retired` list with its reason (#1257 asks the tool
+        # for a first-class state). A denominator that moves needs provenance
+        # as much as a numerator does — silently dropping a member shifts every
+        # derived rate with no record.
+        # v0.68: 37 -> 34. RQ-68-ONESOURCE (#1270) deleted the three literals
+        # `select_with_stack.rs:206:45`, `liveness.rs:5056:45` and
+        # `arm_backend.rs:1238:12` mutated (two KILLED, one UNRESOLVED); all
+        # three moved to `retired` with reasons, and every rate re-derived by
+        # `summarize()`. The UNTESTED numerator did not move.
         pattern: '"survey_sampled": 34\b'
         glob: ['docs/status/mutation_survey.json']
         expect: 1

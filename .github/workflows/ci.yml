@@ -319,7 +319,7 @@ jobs:
     # required context with no system dependency still queueing against the
     # GitHub-hosted quota (measured on its OWN numbers: 12-18s of execution
     # behind 4m15s-7m09s of queue wait, 5-run window 2026-09-05). python-only;
-    # the guarded PyYAML fallback below is its whole setup. `light` satisfies
+    # the rivet-yaml action (the pinned rivet, YAML reader) is its whole setup. `light` satisfies
     # the REDUNDANCY INVARIANT the 2026-09-02 outage produced (a required
     # context must not target a label satisfiable by fewer than two ONLINE
     # runners — 3 online at retarget time): scripts/runner_redundancy_check.py
@@ -337,14 +337,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      # Guarded either way; the second fallback exists because a self-hosted
-      # distro python can be PEP 668 externally-managed, where a bare
-      # `pip install --user` refuses. Only reached when `import yaml` fails.
-      - name: Ensure PyYAML
-        run: |
-          python3 -c "import yaml" \
-            || python3 -m pip install --user pyyaml \
-            || python3 -m pip install --user --break-system-packages pyyaml
+      - uses: ./.github/actions/rivet-yaml
       # RQ-89-SWEEPMUTANT (#1611): no mutation-survey mutant may be committed.
       # Four v0.89 lanes found one in their tree after a local sweep's timeout
       # killed the survey's wrapper shell (the survey ran on orphaned, or was
@@ -543,7 +536,7 @@ jobs:
       # releases, with no red check anywhere, because a workflow that never starts
       # has no conclusion to be red. BOTH halves run: `--self-test` is the
       # potency evidence (9 assertions including the pre-fix shape, the
-      # workflow_dispatch-does-not-count control and the PyYAML `on:`-is-True
+      # workflow_dispatch-does-not-count control and the bare-`on:`-key
       # trap), and the bare run is the live assertion over this tree's own
       # workflows. Red-first on the real tree: deleting release.yml's
       # `compliance-report` job gives rc=1 with the mechanism named.
@@ -1800,7 +1793,8 @@ jobs:
   # stays quiet long enough to earn it (and then only with a lock-pinned sync).
   #
   # RQ-66-VARVE (#1236, v0.66): rivet now comes from the checked-in varve pin
-  # (`varve.toml` + `varve-realms.toml`, layer 2026.10.9, rivet 0.40.0)
+  # (`varve.toml` + `varve-realms.toml`; layer 2026.11.50, rivet 0.43.3, since
+  # v0.92 — the measurements below were taken at 2026.10.9 / rivet 0.40.0)
   # instead of a hand-typed `cargo install --git --tag`. This was the FIRST CI
   # job converted — chosen because it is advisory: a real `ghcr.io` reachability
   # or version-drift surprise from switching toolchain source lands here as
@@ -5117,7 +5111,9 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps
         if: steps.cg.outputs.run != 'false'
-        run: pip install wasmtime unicorn pyelftools capstone pyyaml || pip install --break-system-packages wasmtime unicorn pyelftools capstone pyyaml
+        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+      - if: steps.cg.outputs.run != 'false'
+        uses: ./.github/actions/rivet-yaml
       - name: "The checker's own tests — the reach-wide decision from both sides (RQ-66-DELETE)"
         if: steps.cg.outputs.run != 'false'
         run: python3 scripts/test_mutation_survey.py
@@ -7144,8 +7140,8 @@ jobs:
         with:
           key: litpool-islands
       # Self-hosted distro python can be PEP 668 externally-managed, where a
-      # bare `pip install --user` REFUSES — the same guard the `Ensure PyYAML`
-      # step above uses, and the reason the first version of this job failed.
+      # bare `pip install --user` REFUSES — the reason the first version of
+      # this job failed.
       # Versions are PINNED rather than floating: an oracle whose emulator
       # moves under it reports a different population next release without
       # anyone deciding to (the reason the spec-corpus job pins these too).

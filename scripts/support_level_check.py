@@ -72,10 +72,7 @@ import shutil
 import sys
 import tempfile
 
-try:
-    import yaml
-except ImportError:  # pragma: no cover - the claim-check job installs PyYAML
-    sys.exit("support_level_check: needs PyYAML  (pip install pyyaml)")
+from rivet_yaml import load_path
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -176,7 +173,7 @@ def load_workflows(root):
     out = {}
     wf = root / ".github/workflows"
     for p in sorted(list(wf.glob("*.yml")) + list(wf.glob("*.yaml"))):
-        out[str(p.relative_to(root))] = yaml.safe_load(p.read_text()) or {}
+        out[str(p.relative_to(root))] = load_path(p) or {}
     return out
 
 
@@ -1123,7 +1120,7 @@ def main(argv):
         return self_test()
     args = [a for a in argv if not a.startswith("--")]
     path = pathlib.Path(args[0]) if args else ROOT / "claims.yaml"
-    data = yaml.safe_load(path.read_text()) or {}
+    data = load_path(path) or {}
     ledger = data.get("support_levels")
     if ledger is None:
         print(f"FAIL {path} has no `support_levels:` section")

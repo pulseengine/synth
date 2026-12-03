@@ -70,7 +70,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+from rivet_yaml import load_path
 
 # The required contexts. (v0.90, RQ-90-SPECEXEC #1636) This file used to keep
 # its OWN copy of the nine, which went stale the day protection gained a
@@ -94,7 +94,7 @@ def load_workflows(paths) -> dict:
     """{path: parsed doc}: every workflow file by default, else the given ones."""
     if not paths:
         return _T.load_workflows()
-    return {str(p): (yaml.safe_load(Path(p).read_text()) or {}) for p in paths}
+    return {str(p): (load_path(p) or {}) for p in paths}
 
 
 def resolve_jobs(workflows: dict):

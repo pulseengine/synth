@@ -78,7 +78,7 @@ import subprocess
 import urllib.request
 import sys
 
-import yaml
+from rivet_yaml import load_path
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO = "pulseengine/synth"
@@ -242,7 +242,7 @@ def attribute(root: pathlib.Path) -> dict[int, list[tuple[str, int]]]:
     sys.path.insert(0, str(root / "scripts"))
     import claim_check  # noqa: PLC0415  (kept local: it is the authority, not a dep)
 
-    claims = yaml.safe_load((root / "claims.yaml").read_text())
+    claims = load_path(root / "claims.yaml")
     tables = claims["status_fields"]["known_open_pins"]["tables"]
 
     charged: dict[int, list[tuple[str, int]]] = {}

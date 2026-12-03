@@ -211,6 +211,38 @@ class GateOnlyOnGenuinelyNewInformation(unittest.TestCase):
         self.assertFalse(ok)
 
 
+# REAL: run 47039001160 (PR #1813, runner10), `varve verify` on layer
+# 2026.11.50, the first pin that ships warte. Pinned paths shortened.
+FIXTURE_CI_WARTE_1813 = """\
+layer 2026.11.50 sha256:f169488ccfdea55d91d2fb674d56da03ffc05c5ddc52f7fbd66ff2aa357f8df6 verified: signature OK, 20 tool(s) match their signed digests
+error: the layer verifies, but 1 of its tool(s) are not what your PATH runs (REQ-SHADOW-001):
+
+`warte` on your PATH is /usr/local/bin/warte, not the pinned /var/lib/runners/runner10/_work/_temp/varve/realms/a8ca9eb8fec663e6/core/sha256-f169488ccfdea55d91d2fb674d56da03ffc05c5ddc52f7fbd66ff2aa357f8df6/bin/warte.
+Your shell will run the first one; varve dispatches the second, so `varve which` and `varve run` disagree with what you get by typing `warte`.
+"""
+
+
+class WarteFleetProbe(unittest.TestCase):
+    """warte is pinned at its exact fleet path and nowhere else."""
+
+    def test_observed_run_is_green(self):
+        ok, messages = check(FIXTURE_CI_WARTE_1813)
+        self.assertTrue(ok, messages)
+        self.assertIn("KNOWN_OPEN shape for 'warte'", "\n".join(messages))
+
+    def test_rivet_absence_still_reported(self):
+        ok, messages = check(FIXTURE_CI_WARTE_1813)
+        self.assertIn("`rivet` (KNOWN_OPEN, #1236) is NOT shadowed", "\n".join(messages))
+
+    def test_warte_elsewhere_is_red(self):
+        for path in ("/home/runner/.cargo/bin/warte", "/usr/local/bin/warte2",
+                     "/opt/usr/local/bin/warte"):
+            ok, messages = check(FIXTURE_CI_WARTE_1813.replace(
+                "is /usr/local/bin/warte,", f"is {path},"))
+            self.assertFalse(ok, path)
+            self.assertIn("DIFFERENT hazard", "\n".join(messages))
+
+
 class KnownOpenShape(unittest.TestCase):
     """Shape assumptions IF this table is ever registered with RQ-66-PINDEBT's
     `_pin_table` derivation — NOT done: this hazard is non-deterministic

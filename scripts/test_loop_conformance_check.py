@@ -31,11 +31,11 @@ import ast
 import unittest
 from pathlib import Path
 
-import yaml
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import loop_conformance_check as lcc  # noqa: E402
+from rivet_yaml import load_text  # noqa: E402
 
 
 def artifact(aid, tags=(), issue="", done_when="ok", release=None, verified_by=None):
@@ -834,11 +834,10 @@ class Step3EmptyValuedOutcomeKey(unittest.TestCase):
     def test_CONTROL_the_live_tree_has_no_silent_artifact(self):
         # The fix must not red the release it ships in.
         import glob
-        import yaml
+        from rivet_yaml import load_path
         docs = []
         for f in sorted(glob.glob("artifacts/release-v0.81/*.yaml")):
-            with open(f) as fh:
-                docs.append((f, yaml.safe_load(fh)))
+            docs.append((f, load_path(f)))
         if not docs:
             self.skipTest("no v0.81 artifacts at this path — cannot exercise")
         total, silent = lcc.artifacts_reporting_nothing(docs)
@@ -870,7 +869,7 @@ class Step3ReportedOutcome(unittest.TestCase):
                 continue
             if not name.endswith((".yaml", ".yml")):
                 continue
-            docs.append((path, yaml.safe_load(lcc.tree_read(ref, path) or "")))
+            docs.append((path, load_text(lcc.tree_read(ref, path) or "", name=path)))
         return docs
 
     def test_the_pure_helper_names_the_silent_ids(self):

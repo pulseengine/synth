@@ -78,6 +78,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.tag.outputs.tag }}
+      - uses: ./.github/actions/rivet-yaml
 
       # RQ-82-COMPLIANCE2 (#1453): THE TRIGGER WAS FIXED AND THE JOB STILL PRODUCED
       # NOTHING. v0.81 made this workflow reachable (it ran on the v0.81.0 tag for
@@ -106,14 +107,19 @@ jobs:
           set -euo pipefail
           git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
           trap 'git config --global --unset-all url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf || true' EXIT
-          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet --disable-pip-version-check pyyaml
           python3 - <<'PYEOF'
-          import pathlib, shutil, subprocess, sys, yaml
+          import json, os, pathlib, shutil, subprocess, sys
 
           # DERIVED from rivet.yaml, so adding an external never needs a second
           # edit here. A hand-written mirror of this list is the drift the North
-          # Star forbids.
-          ext = (yaml.safe_load(pathlib.Path("rivet.yaml").read_text()) or {}).get("externals") or {}
+          # Star forbids. Read through rivet's own YAML reader ($RIVET, set by
+          # the rivet-yaml action); a refusal is a refusal, never an empty list.
+          r = subprocess.run([os.environ.get("RIVET") or "rivet", "yaml", "to-json", "rivet.yaml"],
+                             capture_output=True, text=True)
+          if r.returncode != 0:
+              sys.exit(f"REFUSE: `rivet yaml to-json rivet.yaml` exited {r.returncode}: "
+                       f"{r.stderr.strip()}")
+          ext = (json.loads(r.stdout) or {}).get("externals") or {}
           if not ext:
               sys.exit("REFUSE: rivet.yaml declares NO externals — a zero population "
                        "here would make this step succeed while syncing nothing, and "

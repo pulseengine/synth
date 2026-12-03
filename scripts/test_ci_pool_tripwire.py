@@ -95,11 +95,11 @@ def live_shape() -> tuple[dict, dict]:
     """The key populations of the REAL workflow, derived at run time."""
     import collections
 
-    import yaml
+    from rivet_yaml import load_path
 
     if not CI_YML.exists():
         sys.exit(f"REFUSE: {CI_YML} not found — cannot derive the live shape")
-    jobs = (yaml.safe_load(CI_YML.read_text()) or {}).get("jobs") or {}
+    jobs = (load_path(CI_YML) or {}).get("jobs") or {}
     if not jobs:
         sys.exit("REFUSE: ci.yml parsed to ZERO jobs; the comparison would be vacuous")
     job_keys = collections.Counter(k for j in jobs.values() for k in j)
@@ -312,9 +312,9 @@ def check_resolver_on_recorded_workflows() -> None:
     pr_on = {"pull_request": {"branches": ["main"]}, "push": {"branches": ["main"]}}
 
     def wf(jobs, on=None):
-        # `True` is how PyYAML parses a bare `on:` key — the recording uses
-        # the parsed shape, not the source spelling.
-        return {True: pr_on if on is None else on, "jobs": jobs}
+        # "on" is how rivet (YAML 1.2) parses a bare `on:` key (PyYAML made it
+        # True) — the recording uses the parsed shape, not the source spelling.
+        return {"on": pr_on if on is None else on, "jobs": jobs}
 
     def res(ctx, workflows):
         return T.resolve_required_contexts([ctx], workflows)

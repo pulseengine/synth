@@ -109,11 +109,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-try:
-    import yaml
-except ImportError:  # pragma: no cover
-    print("loop-conformance: FATAL — PyYAML required", file=sys.stderr)
-    sys.exit(1)
+from rivet_yaml import RivetYamlError, load_text
 
 # RQ-80-STEP7 (#1456). SINGLE SOURCE for "which tag precedes this release" —
 # status_evidence_check owns it and its own suite covers the missing-tag case.
@@ -590,8 +586,8 @@ class Check:
     @staticmethod
     def _safe_yaml(name: str, text: str) -> object:
         try:
-            return yaml.safe_load(text)
-        except yaml.YAMLError:
+            return load_text(text, name=name)
+        except RivetYamlError:
             return None
 
     def check_run_conclusion(self, name_prefix: str) -> str | None:

@@ -139,10 +139,10 @@ import sys
 import time
 from pathlib import Path
 
-try:
-    import yaml
-except ImportError:  # pragma: no cover
-    sys.exit("mutation_survey: needs PyYAML (pip install pyyaml)")
+# Loaded by file location too (scripts/test_mutation_survey.py's children), so
+# the sibling reader is found from this file's own directory, not from argv[0].
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rivet_yaml import load_path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 MARK = "SYNTH-MUTANT-REACHED"
@@ -958,7 +958,7 @@ def derive_suite(jobs=None):
     jobs, and the ledger records the name list and the jobs it left out. A
     broader suite can only move survival DOWN (an oracle cannot un-kill a
     mutant), so a subset rate is an UPPER bound on survival."""
-    wf = yaml.safe_load(CI_YML.read_text())
+    wf = load_path(CI_YML)
     wf_env = {k: str(v) for k, v in (wf.get("env") or {}).items()}
     l1, excluded_jobs, excluded_steps, unselected_jobs = [], [], [], []
     for jid, job in wf["jobs"].items():

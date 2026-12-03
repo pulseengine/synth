@@ -1,0 +1,38 @@
+# The YAML reader the Python gates use (scripts/rivet_yaml.py): rivet from the
+# varve layer pinned in varve.toml, exported as RIVET for the rest of the job.
+# It replaces the `pip install pyyaml` steps: `rivet yaml to-json` refuses
+# duplicate keys itself (rivet 0.40.0 has no `yaml` subcommand; the layer's
+# 0.43.3 does).
+#
+# A FRESH varve root per job, never the shared ~/.varve — the same pattern as
+# ci.yml's rivet-federated job and for its reason: on the self-hosted pool
+# ~/.varve persists across jobs AND repos, another repo's newer layer raises
+# the line's anti-rollback mark there, and re-installing the client over the
+# shared one downgrades it for every other repo on that runner.
+#
+# FAIL-CLOSED: the step fails unless the resolved rivet lives under this job's
+# own root and has the `yaml to-json` subcommand, so a gate can never run
+# against a shadowing or too-old rivet.
+name: rivet YAML reader
+description: Install the varve-pinned rivet into a per-job root and export RIVET
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned rivet (varve, per-job root) and export RIVET
+      shell: bash
+      env:
+        VARVE_VERSION: v0.47.0  # install.sh installs the LATEST release without it
+      run: |
+        set -euo pipefail
+        export VARVE_ROOT="$RUNNER_TEMP/varve" VARVE_INSTALL_DIR="$RUNNER_TEMP/varve/bin"
+        curl -fsSL https://github.com/pulseengine/varve/releases/download/v0.47.0/install.sh | sh
+        "$VARVE_INSTALL_DIR/varve" --version | grep -q "0.47.0"
+        "$VARVE_INSTALL_DIR/varve" install
+        # Line 1 of `varve which` is the pinned binary's path. Its exit code is
+        # not the test (it is 1 when something else named rivet is on PATH);
+        # the checks below are.
+        rivet="$("$VARVE_INSTALL_DIR/varve" which rivet | head -n 1)" || true
+        case "$rivet" in "$VARVE_ROOT"/*) ;; *) echo "::error::pinned rivet not under $VARVE_ROOT: '$rivet'"; exit 1 ;; esac
+        "$rivet" --version
+        "$rivet" yaml to-json --help > /dev/null
+        echo "RIVET=$rivet" >> "$GITHUB_ENV"
