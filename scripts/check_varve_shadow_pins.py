@@ -88,6 +88,15 @@ KNOWN_OPEN: dict[str, tuple[str, str, str]] = {
         "runner-state, not a stable repo property",
         r"\.cargo/bin/rivet$",
     ),
+    "warte": (
+        "#1813",
+        "layer 2026.11.50 is the first synth pin that ships `warte`; the "
+        "self-hosted fleet installs its own warte (the CI status probe) at "
+        "/usr/local/bin, ahead of the pin on PATH. Observed in run "
+        "47039001160 on runner10. synth never dispatches warte from the "
+        "layer. Exact path only: any other warte path is still red",
+        r"^/usr/local/bin/warte$",
+    ),
 }
 
 _SHADOW_LINE = re.compile(
