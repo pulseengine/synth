@@ -60,7 +60,11 @@ env:
 jobs:
   target-record:
     name: Target record — north-star-input.O1.json (RQ-91-TARGETRECORD)
-    runs-on: [self-hosted, linux, x64, rust-cpu]
+    # The fail-closed fork guard every self-hosted job carries (kapsel
+    # fork-guard rule). This workflow has no pull_request trigger, so the
+    # expression always picks the pool today; it keeps a future PR trigger
+    # from putting fork code on a self-hosted runner.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","x64","rust-cpu"]') || 'ubuntu-24.04' }}
     # Builds as oracle-kiln does (~5 min), then 2 x 257 corpus compiles and
     # 2 x 3024 executed vectors plus the controls. Measured locally on an
     # M-series Mac: see the artifact's verified-by. 40 min is a generous
