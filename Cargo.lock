@@ -677,7 +677,7 @@ dependencies = [
  "kiln-error",
  "kiln-format",
  "kiln-foundation",
- "rivet-yaml",
+ "rivet-yaml 0.41.0",
  "serde",
  "serde_json",
 ]
@@ -1178,6 +1178,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rivet-yaml"
+version = "0.43.3"
+source = "git+https://github.com/pulseengine/rivet?tag=v0.43.3#3422f42e8461b17ec08dcfb6be215535cc9ede38"
+dependencies = [
+ "indexmap",
+ "itoa",
+ "rowan",
+ "ryu",
+ "serde",
+]
+
+[[package]]
 name = "rowan"
 version = "0.16.2"
 source = "git+https://github.com/pulseengine/rowan.git?branch=fix%2Fmiri-soundness-v3#9e7abd1161634377d278cde0c504c101ac003941"
@@ -1631,6 +1643,7 @@ dependencies = [
  "kiln-runtime",
  "object",
  "regex",
+ "rivet-yaml 0.43.3",
  "serde_json",
  "sha2 0.11.1",
  "synth-backend",
