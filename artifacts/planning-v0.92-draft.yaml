@@ -146,7 +146,7 @@ artifacts:
     status: draft
     title: "An i64 call argument on ARM Thumb-2 is passed where base AAPCS puts it"
     description: >
-      The ARM Thumb-2 backend shall pass each 64-bit argument of a direct call where base AAPCS places it, as checked by `cargo test -p synth-oracle --features exec --test i64_call_args_1785`.
+      The ARM Thumb-2 backend shall pass each 64-bit argument of a direct call or a `call_indirect` where base AAPCS places it, as checked by `cargo test -p synth-oracle --features exec --test i64_call_args_1785`.
     tags:
       - north-star-o1
       - reach

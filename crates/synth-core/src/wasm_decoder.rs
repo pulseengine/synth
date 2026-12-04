@@ -456,6 +456,19 @@ pub struct DecodedModule {
     /// registers under AAPCS-VFP). Distinct from `func_params_i64`, which
     /// deliberately lumps i64 and f64 for frame-layout purposes.
     pub func_params_f64: Vec<Vec<bool>>,
+    /// #1785: declared parameter widths per *function type* (type index):
+    /// `type_params_i64[t][k]` is true when param `k` of type `t` is i64/f64
+    /// (lumped exactly like [`func_params_i64`](Self::func_params_i64)). A
+    /// `call_indirect` knows only its static type index, so its i64 arguments
+    /// are laid out from this table — the per-type twin of the per-function
+    /// table a direct call reads.
+    pub type_params_i64: Vec<Vec<bool>>,
+    /// #1785: declared f32-param mask per *function type* (the per-type twin
+    /// of [`func_params_f32`](Self::func_params_f32)).
+    pub type_params_f32: Vec<Vec<bool>>,
+    /// #1785: declared f64-param mask per *function type* (the per-type twin
+    /// of [`func_params_f64`](Self::func_params_f64)).
+    pub type_params_f64: Vec<Vec<bool>>,
     /// GI-FPU-002 phase 2 (#719/#369): whether each *function* (full index,
     /// imports first) returns f32. The direct selector's epilogue homes an f32
     /// result in S0 (AAPCS-VFP); when the result value transited a core register
@@ -1951,6 +1964,9 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
         func_params_i64,
         func_params_f32,
         func_params_f64,
+        type_params_i64,
+        type_params_f32,
+        type_params_f64,
         func_ret_f32,
         func_ret_f64,
         type_ret_f32,
