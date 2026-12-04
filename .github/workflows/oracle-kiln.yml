@@ -389,9 +389,11 @@ jobs:
           # still measure one.
           grep -qE '(^|\.\.\. )WRONG-CODE CENSUS: 34 rows measured: 0 LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES; 6 rows cited$' "$log"
           grep -qx 'test measured::exec_paths_can_red ... ok' "$log"
-          # tests/wrong_code_census.rs is the only test binary that reports 7
-          # passed (measured on the tree restacked onto cc36ff38).
-          test "$(grep -cE '^test result: ok\. 7 passed; 0 failed' "$log")" = 1
+          # Read from wrong_code_census.rs's own result line: the
+          # oracle-matrix validator's unit tests (src/bin/oracle-matrix.rs)
+          # also report 7 passed, so a whole-log count no longer names it.
+          awk '/Running.*tests\/wrong_code_census\.rs/{f=1} f&&/^test result:/{print; exit}' "$log" \
+            | grep -qE '^test result: ok\. 7 passed; 0 failed'
           # v0.92 plan B (tests/aarch64_bulk_memory_kiln_oracle.rs):
           # memory.copy and memory.fill on AArch64 (memory 0, default
           # --safety-bounds software) against kiln, unicorn cortex-a53 with

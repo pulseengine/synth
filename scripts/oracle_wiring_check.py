@@ -48,6 +48,9 @@ THREE STATUSES, on purpose
              `with:`/`env:` values), never a raw grep: a mention in a COMMENT
              would otherwise satisfy the gate, and a gate satisfiable by prose
              is the very shape this check exists to reject.
+             A script listed in `.github/oracle-matrix.yaml` is run by the
+             fixed matrix job instead, whose step names no script; see
+             `matrix_runners` for what makes that count as RUN.
   manual   — legitimately NOT CI-runnable. Requires a CATEGORY from the fixed
              list below plus a reason. Categories are a closed set so the manual
              surface stays groupable and arguable, not a free-text dumping
@@ -219,9 +222,64 @@ def executable_surface(workflows):
     return surface, raw
 
 
+MATRIX_DATA = ".github/oracle-matrix.yaml"
+MATRIX_ENV = "ORACLE_SCRIPT"
+MATRIX_VALUE = "${{ matrix.script }}"
+
+
+def matrix_scripts(root):
+    """The `script` paths `.github/oracle-matrix.yaml` lists (empty when the
+    file is absent). Shape is validated by the `oracle-matrix` binary before
+    any leg runs; this reads only what it needs and never raises on shape. An
+    unparsable file is a hard error, as an unparsable workflow is."""
+    p = pathlib.Path(root) / MATRIX_DATA
+    if not p.is_file():
+        return set()
+    try:
+        doc = load_text(p.read_text(errors="ignore"), name=MATRIX_DATA)
+    except RivetYamlError as exc:
+        raise RuntimeError(f"{MATRIX_DATA} does not parse: {exc}") from exc
+    items = doc.get("oracles") if isinstance(doc, dict) else None
+    out = set()
+    for e in items if isinstance(items, list) else []:
+        s = e.get("script") if isinstance(e, dict) else None
+        if isinstance(s, str):
+            out.add(s)
+    return out
+
+
+def matrix_runners(workflows, wf_text):
+    """Workflow filenames that RUN the oracle matrix. Both must hold in one file:
+    a step whose `env:` sets ORACLE_SCRIPT to exactly `${{ matrix.script }}` and
+    whose executable `run:` text uses "$ORACLE_SCRIPT", and an executable
+    mention of the data file (the step that validates it and emits the matrix).
+    Commenting out either step therefore reads as inert, as it does for a
+    named script."""
+    out = set()
+    for w in workflows:
+        name = os.path.basename(w)
+        if MATRIX_DATA not in wf_text.get(name, ""):
+            continue
+        doc = load_text(pathlib.Path(w).read_text(errors="ignore"), name=name)
+        jobs = doc.get("jobs") if isinstance(doc, dict) else None
+        for job in jobs.values() if isinstance(jobs, dict) else []:
+            steps = job.get("steps") if isinstance(job, dict) else None
+            for st in steps if isinstance(steps, list) else []:
+                if not isinstance(st, dict):
+                    continue
+                env = st.get("env")
+                if not (isinstance(env, dict) and env.get(MATRIX_ENV) == MATRIX_VALUE):
+                    continue
+                if any(f'"${MATRIX_ENV}"' in c for c in step_chunks({"run": st.get("run")})):
+                    out.add(name)
+    return out
+
+
 def classify(root, scripts, workflows):
     """Return (records, failures). One record per script; failures are strings."""
     wf_text, wf_raw = executable_surface(workflows)
+    listed = matrix_scripts(root)
+    runners = matrix_runners(workflows, wf_text) if listed else set()
 
     records, fails = [], []
     for path in scripts:
@@ -229,6 +287,8 @@ def classify(root, scripts, workflows):
         name = os.path.basename(path)
         text = pathlib.Path(path).read_text(errors="ignore")
         refs = sorted(w for w, t in wf_text.items() if name in t)
+        if rel in listed:
+            refs = sorted(set(refs) | runners)
 
         decls = list(DECL_RE.finditer(text))
         if not decls:

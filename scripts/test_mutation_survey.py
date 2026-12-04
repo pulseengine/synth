@@ -645,6 +645,43 @@ class ShadowTree(unittest.TestCase):
         self.assertEqual(set(ms.SHADOWED_CMDS), {"baseline", "l2", "run", "controls", "ci", "reach"})
 
 
+class OracleMatrixLegs(unittest.TestCase):
+    """ci.yml's `oracle-matrix` job runs every `.github/oracle-matrix.yaml`
+    entry from ONE step whose text names no script. The derived suite must
+    still hold each entry exactly once (an L1 step, or an out-of-frame RISC-V
+    leg), with the script substituted, and no step may carry the unexpanded
+    variable."""
+
+    def test_every_data_file_entry_is_one_leg(self):
+        data = ms.load_path(ms.ORACLE_MATRIX) or {}
+        scripts = [e["script"] for e in data.get("oracles") or []]
+        self.assertTrue(scripts, "the data file lists no oracle")
+        suite = ms.derive_suite(None)
+        for e in suite["l1"]:
+            self.assertNotIn("$ORACLE_SCRIPT", e["run"], e["job"])
+            self.assertNotIn("ORACLE_SCRIPT", e["env"], e["job"])
+        legs = [e["job"] for e in suite["l1"] if "[" in e["job"]]
+        legs += [e["job"] for e in suite["excluded_jobs"] if "[" in e["job"]]
+        want = sorted(f"oracle-matrix[{Path(s).stem}]" for s in scripts)
+        self.assertEqual(sorted(legs), want)
+        for e in suite["l1"]:
+            if e["job"] in want:
+                stem = e["job"][len("oracle-matrix["):-1]
+                self.assertIn(f"scripts/repro/{stem}.py", e["run"])
+
+    def test_risc_v_legs_are_out_of_frame_as_their_jobs_were(self):
+        suite = ms.derive_suite(None)
+        out = {e["job"] for e in suite["excluded_jobs"]}
+        for leg in ("rv32_br_table_882_differential", "shift_fold_riscv_differential"):
+            self.assertIn(f"oracle-matrix[{leg}]", out)
+        self.assertNotIn("oracle-matrix[block_brif_483_differential]", out)
+
+    def test_a_named_leg_selects_only_itself(self):
+        leg = "oracle-matrix[block_brif_483_differential]"
+        suite = ms.derive_suite([leg])
+        self.assertEqual({e["job"] for e in suite["l1"]}, {leg})
+
+
 class MutantResidueCheck(unittest.TestCase):
     """RQ-89-SWEEPMUTANT (#1611): the commit-side guard."""
 

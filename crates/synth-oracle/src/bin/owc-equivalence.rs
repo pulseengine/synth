@@ -19,8 +19,9 @@
 //!     in `with:`/`env:`, and unparsable workflows.
 //!
 //! The harness FAILS, never skips, when the reference cannot run (no Python, no
-//! `rivet`). The planted-mutant phase proves it can fail: two planted behaviour
-//! changes in the reference must each make cases differ.
+//! `rivet`). The planted-mutant phase proves it can fail: three planted behaviour
+//! changes in the reference must each make cases differ (the third loosens the
+//! oracle-matrix rule).
 //!
 //! A BINARY, not an integration test, on purpose: an integration test in this
 //! crate builds its dev-dependencies, which are the whole compiler. Build and
@@ -40,6 +41,7 @@
 //! `OWC_SEED` (default 0x5eed). The reference reads YAML through `rivet`
 //! (`$RIVET` or PATH), as it does in CI.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -129,6 +131,9 @@ fn git(dir: &Path, args: &[&str]) {
     let st = Command::new("git")
         .args(["-c", "user.name=owc", "-c", "user.email=owc@invalid"])
         .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        // No background gc or maintenance: copy_dir reads this .git while a
+        // detached auto-gc could still be rewriting it.
+        .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -152,6 +157,9 @@ fn skeleton(base: &Path) -> PathBuf {
     );
     for f in ["oracle_wiring_check.py", "oracle_run.py", "rivet_yaml.py"] {
         fs::copy(root.join("scripts").join(f), s.join("scripts").join(f)).unwrap();
+    }
+    if root.join(MATRIX_DATA).is_file() {
+        fs::copy(root.join(MATRIX_DATA), s.join(MATRIX_DATA)).unwrap();
     }
     git(&s, &["init", "-q"]);
     git(&s, &["add", "-A"]);
@@ -425,14 +433,142 @@ fn generated_workflow(r: &mut Rng, names: &[String]) -> String {
     )
 }
 
+const MATRIX_DATA: &str = ".github/oracle-matrix.yaml";
+
+/// Edit the oracle-matrix wiring: the data file, the matrix step in ci.yml,
+/// or a second workflow shaped like it. Every branch exercises one condition
+/// of `matrix_scripts` / `matrix_runners`.
+fn mutate_matrix(r: &mut Rng, tree: &Path, names: &[String]) -> String {
+    let data = tree.join(MATRIX_DATA);
+    let ci = tree.join(".github/workflows/ci.yml");
+    let edit_ci = |from: &str, to: &str| -> bool {
+        match fs::read_to_string(&ci) {
+            Ok(t) if t.contains(from) => {
+                fs::write(&ci, t.replacen(from, to, 1)).unwrap();
+                true
+            }
+            _ => false,
+        }
+    };
+    match r.below(10) {
+        0 => {
+            let Ok(t) = fs::read_to_string(&data) else {
+                return "mx-drop(no-data)".into();
+            };
+            let entries: Vec<&str> = t.lines().filter(|l| l.contains("- script:")).collect();
+            if entries.is_empty() {
+                return "mx-drop(none)".into();
+            }
+            let victim = entries[r.below(entries.len())].to_string();
+            let out: Vec<&str> = t.lines().filter(|l| *l != victim).collect();
+            fs::write(&data, out.join("\n") + "\n").unwrap();
+            "mx-drop".into()
+        }
+        1 => {
+            let n = r.pick(names).clone();
+            let form = match r.below(4) {
+                0 => format!("  - script: scripts/repro/{n}\n    pool: light\n"),
+                1 => format!("  - script: ./scripts/repro/{n}\n    pool: light\n"),
+                2 => format!("  - script: '{n}'\n"),
+                _ => "  - script: scripts/repro/does_not_exist_9999.py\n".to_string(),
+            };
+            let mut t = fs::read_to_string(&data)
+                .unwrap_or_else(|_| "schema: oracle-matrix/v1\noracles:\n".into());
+            if !t.ends_with('\n') {
+                t.push('\n');
+            }
+            fs::write(&data, t + &form).unwrap();
+            "mx-add".into()
+        }
+        2 => {
+            let _ = fs::remove_file(&data);
+            "mx-nodata".into()
+        }
+        3 => {
+            let bad = r.pick(&[
+                "oracles: [\n  a\n",
+                "a: 1\na: 2\n",
+                "oracles: {script: scripts/repro/x.py}\n",
+                "oracles:\n  - 1\n  - x\n  - {script: 3}\n  - {script: [a]}\n  - null\n",
+                "- script: scripts/repro/x.py\n",
+                "",
+                "null\n",
+                "oracles: null\n",
+            ]);
+            fs::write(&data, bad).unwrap();
+            "mx-shape".into()
+        }
+        4 => {
+            let to = r.pick(&[
+                "ORACLE_SCRIPT: ${{ matrix.other }}",
+                "ORACLE_SCRIPT: \"${{ matrix.script }} \"",
+                "ORACLE_SCRIPTX: ${{ matrix.script }}",
+                "ORACLE_SCRIPT: 7",
+            ]);
+            let ok = edit_ci("ORACLE_SCRIPT: ${{ matrix.script }}", to);
+            format!("mx-env({ok})")
+        }
+        5 => {
+            let to = r.pick(&[
+                "run: echo \"$ORACLE_SCRIPT\"",
+                "run: true # python scripts/oracle_run.py \"$ORACLE_SCRIPT\"",
+                "run: python scripts/oracle_run.py $ORACLE_SCRIPT",
+                "run: python scripts/oracle_run.py ${ORACLE_SCRIPT}",
+                "run: python scripts/oracle_run.py '$ORACLE_SCRIPT'",
+                "run: python scripts/oracle_run.py \"${ORACLE_SCRIPT}\"",
+                "run: echo x | python scripts/oracle_run.py \"$ORACLE_SCRIPT\"",
+            ]);
+            let ok = edit_ci("run: python scripts/oracle_run.py \"$ORACLE_SCRIPT\"", to);
+            format!("mx-run({ok})")
+        }
+        6 => {
+            let ok = edit_ci(
+                "\"$RUNNER_TEMP/om-target/debug/oracle-matrix\" .github/oracle-matrix.yaml",
+                "# \"$RUNNER_TEMP/om-target/debug/oracle-matrix\" .github/oracle-matrix.yaml",
+            );
+            format!("mx-nomention({ok})")
+        }
+        _ => {
+            let mention = match r.below(3) {
+                0 => "      - run: oracle-matrix .github/oracle-matrix.yaml\n",
+                1 => "      - run: echo .github/oracle-matrix.yaml\n",
+                _ => {
+                    "      - uses: a/b@v1\n        with:\n          f: .github/oracle-matrix.yaml\n"
+                }
+            };
+            let step = match r.below(5) {
+                4 => {
+                    "      - env:\n          ORACLE_SCRIPT: ${{ matrix.script }}\n        run: python x $ORACLE_SCRIPT\n"
+                }
+                0 => {
+                    "      - env:\n          ORACLE_SCRIPT: ${{ matrix.script }}\n        run: python x \"$ORACLE_SCRIPT\"\n"
+                }
+                1 => {
+                    "      - env:\n          ORACLE_SCRIPT: ${{ matrix.script }}\n        with:\n          r: \"$ORACLE_SCRIPT\"\n"
+                }
+                2 => "      - env: [ORACLE_SCRIPT]\n        run: python x \"$ORACLE_SCRIPT\"\n",
+                _ => {
+                    "      - env:\n          ORACLE_SCRIPT: ${{ matrix.script }}\n        run: |\n          # \"$ORACLE_SCRIPT\"\n          python x \"$ORACLE_SCRIPT\" # go\n"
+                }
+            };
+            let y = format!(
+                "name: zm\non: push\njobs:\n  plan:\n    runs-on: x\n    steps:\n{mention}  legs:\n    runs-on: x\n    steps:\n{step}  odd: 3\n"
+            );
+            fs::write(tree.join(".github/workflows/zm.yml"), y).unwrap();
+            "mx-otherwf".into()
+        }
+    }
+}
+
 fn mutate(r: &mut Rng, tree: &Path) -> String {
     let names = scripts(tree);
     if names.is_empty() {
         return "noop(empty)".into();
     }
     let name = r.pick(&names).clone();
-    let k = r.below(100);
+    let k = r.below(130);
     match k {
+        100.. => mutate_matrix(r, tree, &names),
         0..=11 => {
             let line = status_line(r);
             let mode = r.below(4);
@@ -615,7 +751,7 @@ fn mutate(r: &mut Rng, tree: &Path) -> String {
             fs::write(tree.join(".github/workflows/broken.yaml"), bad).unwrap();
             "wf-broken".into()
         }
-        _ => {
+        98..=99 => {
             for n in names {
                 fs::remove_file(tree.join("scripts/repro").join(n)).unwrap();
             }
@@ -662,6 +798,8 @@ struct Tally {
     cases: usize,
     differing: Vec<String>,
     normalised: usize,
+    /// How often each oracle-matrix mutation kind was applied (`mx-*`).
+    matrix_kinds: BTreeMap<String, usize>,
 }
 
 fn compare(tree: &Path, out: &Path, case: &Case, label: &str, t: &mut Tally) {
@@ -718,6 +856,7 @@ fn corpus(seed: u64, n: u64, plant: Option<(&str, &str)>) -> Tally {
         cases: 0,
         differing: vec![],
         normalised: 0,
+        matrix_kinds: BTreeMap::new(),
     };
     let mut r = Rng(seed);
     for i in 0..n {
@@ -734,6 +873,9 @@ fn corpus(seed: u64, n: u64, plant: Option<(&str, &str)>) -> Tally {
             fs::write(&p, s.replacen(from, to, 1)).unwrap();
         }
         let muts: Vec<String> = (0..1 + r.below(3)).map(|_| mutate(&mut r, &tree)).collect();
+        for m in muts.iter().filter(|m| m.starts_with("mx-")) {
+            *t.matrix_kinds.entry(m.clone()).or_default() += 1;
+        }
         let case = arg_set(&mut r);
         compare(
             &tree,
@@ -830,6 +972,7 @@ fn port_is_equivalent_to_the_reference() {
         cases: 0,
         differing: vec![],
         normalised: 0,
+        matrix_kinds: BTreeMap::new(),
     };
 
     // 1. The real tree, every flag, and --floor-base over real history.
@@ -875,6 +1018,15 @@ fn port_is_equivalent_to_the_reference() {
         c.cases,
         t.normalised
     );
+    let applied: usize = c.matrix_kinds.values().sum();
+    println!(
+        "oracle-matrix mutations: {applied} applied ({})",
+        c.matrix_kinds
+            .iter()
+            .map(|(k, v)| format!("{k}: {v}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     for d in t.differing.iter().take(15) {
         println!("DIFFERS {d}");
     }
@@ -886,7 +1038,7 @@ fn port_is_equivalent_to_the_reference() {
     assert!(t.cases as u64 >= n, "the corpus ran fewer cases than asked");
 }
 
-/// The harness must be able to fail. Two behaviour changes planted in the
+/// The harness must be able to fail. Three behaviour changes planted in the
 /// REFERENCE must each make the comparison red on part of the corpus.
 fn planted_mutants_are_detected() {
     let seed = env_num("OWC_SEED", 0x5eed);
@@ -896,6 +1048,11 @@ fn planted_mutants_are_detected() {
         (
             "if h is not None and h >= b:",
             "if h is not None and h > b:",
+        ),
+        // The matrix rule: accept an unquoted (or any) mention of the variable.
+        (
+            "if any(f'\"${MATRIX_ENV}\"' in c for c in",
+            "if any(MATRIX_ENV in c for c in",
         ),
     ] {
         let t = corpus(seed, n, Some((from, to)));
