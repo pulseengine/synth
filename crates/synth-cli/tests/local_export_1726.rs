@@ -9,10 +9,12 @@
 //! first non-local), and every other export stays `STB_GLOBAL`. Run on the
 //! ARM Thumb-2 (`cortex-m3`), A32 (`cortex-r5`) and AArch64 writers.
 //!
-//! The linker legs use `arm-none-eabi-ld` or `ld.lld` (ARM) and `ld.lld`
-//! (AArch64) when one is on PATH and say so when skipped; the symtab legs,
-//! including the duplicate rule in miniature (the GLOBAL defined names the
-//! two objects share), run unconditionally. Also pinned: every refusal the
+//! The link legs use the Rust toolchain's own `rust-lld` (GNU flavor, found
+//! via `rustc --print sysroot`) for every configuration and NEVER skip: a
+//! missing `rust-lld` fails the test, so CI cannot pass it vacuously.
+//! `arm-none-eabi-ld` / `ld.lld` on PATH add optional extra legs. The symtab
+//! legs, including the duplicate rule in miniature (the GLOBAL defined names
+//! the two objects share), run as well. Also pinned: every refusal the
 //! flag has, and the provenance / SBOM record of the edit.
 
 use std::path::{Path, PathBuf};
@@ -165,33 +167,132 @@ impl SymTab {
     }
 }
 
-/// The first of `candidates` that runs, or `None`.
-fn find_tool(candidates: &[&'static str]) -> Option<&'static str> {
-    candidates.iter().copied().find(|t| {
-        Command::new(t)
-            .arg("--version")
+/// A linker invocation: the program and the arguments that put it in its GNU
+/// (`ld`) flavor.
+struct Linker {
+    name: String,
+    program: PathBuf,
+    prefix: Vec<&'static str>,
+}
+
+/// The toolchain's own `rust-lld`, in its GNU flavor. Every job that runs
+/// `cargo test` has the Rust toolchain, so this leg NEVER skips: a missing
+/// `rust-lld` FAILS the test rather than turning the link evidence vacuous.
+fn rust_lld() -> Linker {
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_string());
+    let out = |args: &[&str]| -> String {
+        let o = Command::new(&rustc)
+            .args(args)
             .output()
-            .is_ok_and(|o| o.status.success())
-    })
+            .unwrap_or_else(|e| panic!("#1726: cannot run `{rustc} {args:?}`: {e}"));
+        assert!(o.status.success(), "#1726: `{rustc} {args:?}` failed");
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let sysroot = PathBuf::from(out(&["--print", "sysroot"]).trim());
+    let host = out(&["-vV"])
+        .lines()
+        .find_map(|l| l.strip_prefix("host: ").map(str::to_string))
+        .expect("#1726: `rustc -vV` names no host triple");
+    let bin = sysroot.join("lib").join("rustlib").join(&host).join("bin");
+    let exe = if cfg!(windows) { ".exe" } else { "" };
+    let lld = bin.join(format!("rust-lld{exe}"));
+    assert!(
+        lld.is_file(),
+        "#1726: rust-lld not found at {} — the link legs of this test REQUIRE \
+         the toolchain's rust-lld (it ships in the rustc component); refusing to \
+         skip them",
+        lld.display()
+    );
+    Linker {
+        name: format!("rust-lld ({})", lld.display()),
+        program: lld,
+        prefix: vec!["-flavor", "gnu"],
+    }
+}
+
+/// Optional extra linkers on PATH (each that runs is an additional leg).
+fn path_linkers(candidates: &[&'static str]) -> Vec<Linker> {
+    candidates
+        .iter()
+        .filter(|t| {
+            Command::new(t)
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success())
+        })
+        .map(|t| Linker {
+            name: t.to_string(),
+            program: PathBuf::from(t),
+            prefix: Vec::new(),
+        })
+        .collect()
 }
 
 /// A FINAL link of the two objects into one image (`-e` names an export).
-fn link(ld: &str, dir: &Path, tag: &str, a: &Path, b: &Path, entry: &str) -> (bool, String) {
-    let img = dir.join(format!("{tag}.elf"));
-    let _ = std::fs::remove_file(&img);
-    let o = Command::new(ld)
+fn link(ld: &Linker, img: &Path, a: &Path, b: &Path, entry: &str) -> (bool, String) {
+    let _ = std::fs::remove_file(img);
+    let o = Command::new(&ld.program)
+        .args(&ld.prefix)
         .args(["-e", entry, "-o"])
-        .arg(&img)
+        .arg(img)
         .arg(a)
         .arg(b)
         .output()
-        .expect("run linker");
+        .unwrap_or_else(|e| panic!("run {}: {e}", ld.name));
     let stderr = String::from_utf8_lossy(&o.stderr).into_owned();
     (o.status.success() && img.exists(), stderr)
 }
 
-/// The whole red/green leg for one backend configuration.
-fn colink_leg(tag: &str, flags: &[&str], linkers: &[&'static str]) {
+/// The red half then the green half with one linker.
+fn link_red_green(tag: &str, ld: &Linker, dir: &Path, objs: [&Path; 4]) {
+    let [a, b, al, bl] = objs;
+    let slug: String = ld
+        .name
+        .chars()
+        .take_while(|c| !c.is_whitespace())
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let (ok, err) = link(ld, &dir.join(format!("{slug}_global.elf")), a, b, "a_entry");
+    assert!(
+        !ok,
+        "{tag}: RED half — {} must refuse two objects that both define \
+         cabi_realloc GLOBAL",
+        ld.name
+    );
+    assert!(
+        err.contains("cabi_realloc")
+            && (err.contains("duplicate symbol") || err.contains("multiple definition")),
+        "{tag}: the {} refusal must be the duplicate-symbol error on cabi_realloc: {err}",
+        ld.name
+    );
+    let img_path = dir.join(format!("{slug}_local.elf"));
+    let (ok, err) = link(ld, &img_path, al, bl, "a_entry");
+    assert!(
+        ok,
+        "{tag}: GREEN half — {} must link the --local-export objects: {err}",
+        ld.name
+    );
+    let img = symtab(&img_path);
+    for e in ["a_entry", "b_entry"] {
+        assert_eq!(
+            img.bindings(e),
+            vec![elf::STB_GLOBAL],
+            "{tag} {}: {e} in image",
+            ld.name
+        );
+    }
+    assert_eq!(
+        img.bindings("cabi_realloc"),
+        vec![elf::STB_LOCAL, elf::STB_LOCAL],
+        "{tag} {}: the image keeps each object's own LOCAL cabi_realloc",
+        ld.name
+    );
+    println!("#1726 {tag}: {} red + green link legs ran", ld.name);
+}
+
+/// The whole red/green leg for one backend configuration: symtab checks,
+/// the MANDATORY rust-lld link, then any optional PATH linkers.
+fn colink_leg(tag: &str, flags: &[&str], extra_linkers: &[&'static str]) {
     let dir = scratch(tag);
     let (wa, wb) = (module("a_entry", 1024), module("b_entry", 2048));
     let a = compile(&dir, "a", &wa, flags);
@@ -244,43 +345,12 @@ fn colink_leg(tag: &str, flags: &[&str], linkers: &[&'static str]) {
         "{tag}: with --local-export the objects must share no GLOBAL definition"
     );
 
-    // The real linker.
-    let Some(ld) = find_tool(linkers) else {
-        eprintln!(
-            "skip ({tag}): none of {linkers:?} on PATH — the link leg did not run; \
-             the symtab legs above did"
-        );
-        return;
-    };
-    let (ok, err) = link(ld, &dir, "img_global", &a, &b, "a_entry");
-    assert!(
-        !ok,
-        "{tag}: RED half — {ld} must refuse two objects that both define \
-         cabi_realloc GLOBAL"
-    );
-    assert!(
-        err.contains("cabi_realloc")
-            && (err.contains("duplicate symbol") || err.contains("multiple definition")),
-        "{tag}: the refusal must be the duplicate-symbol error on cabi_realloc: {err}"
-    );
-    let (ok, err) = link(ld, &dir, "img_local", &al, &bl, "a_entry");
-    assert!(
-        ok,
-        "{tag}: GREEN half — {ld} must link the --local-export objects: {err}"
-    );
-    let img = symtab(&dir.join("img_local.elf"));
-    for e in ["a_entry", "b_entry"] {
-        assert_eq!(
-            img.bindings(e),
-            vec![elf::STB_GLOBAL],
-            "{tag}: {e} in image"
-        );
+    // The real linkers: rust-lld always (never skipped), then PATH extras.
+    let objs = [a.as_path(), b.as_path(), al.as_path(), bl.as_path()];
+    link_red_green(tag, &rust_lld(), &dir, objs);
+    for ld in path_linkers(extra_linkers) {
+        link_red_green(tag, &ld, &dir, objs);
     }
-    assert_eq!(
-        img.bindings("cabi_realloc"),
-        vec![elf::STB_LOCAL, elf::STB_LOCAL],
-        "{tag}: the image keeps each object's own LOCAL cabi_realloc"
-    );
 }
 
 #[test]
