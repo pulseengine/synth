@@ -1,0 +1,1 @@
+synth compile counter.wat -t cortex-m7dp --cortex-m --relocatable --embedder-data-init --embedder-global-init -o counter.o

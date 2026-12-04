@@ -1,0 +1,7 @@
+# One perl expression per line, applied (perl -pe) to the combined
+# stdout+stderr AND to expected.txt before comparing.
+# Tracing log lines carry a timestamp: diagnostics, not the result.
+$_ = "" if /^(\e\[[0-9;]*m)?[0-9]{4}-[0-9]{2}-[0-9]{2}T\S*Z/;
+# Code and ELF size follow the code generator; the contract is the rest.
+s/^(  Total code size: )[0-9]+( bytes)$/${1}N$2/;
+s/^(  ELF size: )[0-9]+( bytes)$/${1}N$2/;

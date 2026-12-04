@@ -1,0 +1,1 @@
+synth compile counter.wat -t cortex-m7dp --cortex-m --relocatable -o counter.o
