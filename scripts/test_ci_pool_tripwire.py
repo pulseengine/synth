@@ -141,6 +141,16 @@ def shaped_jobs(run: str) -> dict[str, dict]:
             "runs-on": T.EXACT_LABEL,
             "steps": [{"name": "noop", "run": "true", "env": {"PREP": run}}],
         },
+        # `strategy:` + `outputs:` — the oracle-matrix pair (ci.yml jobs
+        # oracle-matrix and oracle-matrix-plan). A matrix value reaches a step
+        # through `${{ matrix.* }}`, so the value itself is a command surface.
+        "matrix": {
+            "name": "matrix",
+            "runs-on": T.EXACT_LABEL,
+            "outputs": {"plan": run},
+            "strategy": {"fail-fast": False, "matrix": {"include": [{"cmd": run}]}},
+            "steps": [{"name": "leg", "run": "true"}],
+        },
         # `if:` + `id:` + `continue-on-error:` + `timeout-minutes:` + `needs:`
         # — the remaining live keys, carried together so the coverage check
         # below has a producer for each without inventing five more jobs.
