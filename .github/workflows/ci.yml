@@ -1937,6 +1937,18 @@ jobs:
           set -euo pipefail
           PATH="$PWD/target/debug:$PATH" bash scripts/docs_snippets.sh | tee /tmp/ds.txt
           grep -Eq '^docs-snippets: [1-9][0-9]* snippet\(s\), 0 failure\(s\)$' /tmp/ds.txt
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Build the docs inventory as the release job does
+        run: |
+          set -euo pipefail
+          CARGO_TARGET_DIR="$RUNNER_TEMP/inv-target" cargo run --locked -q -p synth-oracle --bin docs-inventory -- \
+            --version 0.0.0-ci -o /tmp/docs-inventory.json | tee /tmp/inv.txt
+          grep -Eq '^docs-inventory: [1-9][0-9]* page\(s\), [1-9][0-9]* snippet\(s\) -> ' /tmp/inv.txt
+          grep -q '^  "schema": "docs-inventory.v1",$' /tmp/docs-inventory.json
+          grep -Eq '^      "sha256": "[0-9a-f]{64}",$' /tmp/docs-inventory.json
+          grep -q '"evidence": "tested"' /tmp/docs-inventory.json
 
   oracle-matrix-plan:
     name: "oracle matrix: validate .github/oracle-matrix.yaml"

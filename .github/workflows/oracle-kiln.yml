@@ -141,6 +141,16 @@ jobs:
           log="$RUNNER_TEMP/oracle-kiln.log"
           SYNTH="$PWD/target/debug/synth" cargo test -p synth-oracle --features exec \
             -- --nocapture 2>&1 | tee "$log"
+          # The exact-count pins below (`grep -c ... = N`) count INTEGRATION
+          # test binaries (tests/*.rs). Unit-test binaries (`Running unittests
+          # src/...`) of new synth-oracle bins also print "N passed" and twice
+          # collided with them (#1817: 10 passed, #1818: 7 passed). So the
+          # counts read only the result lines of `Running ... tests/` sections;
+          # a `Running` or `Doc-tests` header starts a new section. The
+          # presence checks (grep -q) still read the whole log.
+          itlog="$RUNNER_TEMP/oracle-kiln.integration.log"
+          awk '/Running|Doc-tests/{it = ($0 ~ /Running.* tests\//)} it && /^test result:/' "$log" > "$itlog"
+          test "$(wc -l < "$itlog")" -ge 20
           # NON-VACUITY, EXACT: the artifact's counts (RQ-91-ORACLEKILN). A
           # shrunk probe set or vector list reds here as well as in the test.
           grep -qx 'ORACLE kiln-probe: 6048 cases agree across 2 legs, 72 trap/trap' "$log"
@@ -251,8 +261,8 @@ jobs:
           # embedder_runs_start_oracle, aarch64_bulk_memory_kiln_oracle,
           # aarch64_data_segments_kiln_oracle), and one matching line satisfies
           # `grep -q`. Pin how many result lines carry each count.
-          test "$(grep -cE '^test result: ok\. 13 passed; 0 failed' "$log")" = 2
-          test "$(grep -cE '^test result: ok\. 3 passed; 0 failed' "$log")" = 9
+          test "$(grep -cE '^test result: ok\. 13 passed; 0 failed' "$itlog")" = 2
+          test "$(grep -cE '^test result: ok\. 3 passed; 0 failed' "$itlog")" = 9
           # No kiln state crosses reference runs (memory, globals, tables).
           grep -qx 'test memory_does_not_cross_calls ... ok' "$log"
           grep -qx 'test globals_do_not_cross_calls ... ok' "$log"
@@ -282,7 +292,7 @@ jobs:
           # passed, 1 ignored; pinned below).
           grep -qx 'ORACLE float-local-1763: 202 cases agree across 3 legs' "$log"
           grep -qx 'ORACLE float-local-1763 a64 spec exports: 6 of 6 cases agree' "$log"
-          test "$(grep -cE '^test result: ok\. 4 passed; 0 failed; 0 ignored' "$log")" = 2
+          test "$(grep -cE '^test result: ok\. 4 passed; 0 failed; 0 ignored' "$itlog")" = 2
           grep -qx 'ORACLE float-local-1763 \[a64\]: 0 of 94 wrong; wrong values: \[\]; refused: \[\]' "$log"
           grep -qx 'ORACLE float-local-1763 a64 call argument: refused (argument 0 is a float)' "$log"
           # v0.92 batch 2, Refs #1761 (tests/wast_merge_call_binding_1761.rs):
@@ -298,7 +308,7 @@ jobs:
           grep -qx 'ORACLE wast-merge-1761 structure: 47 call sites bound to their own module across 20 objects' "$log"
           grep -qx 'ORACLE wast-merge-1761 a64: 4 fixtures with an import call refused, 1 call site bound in the fixture without one' "$log"
           grep -qx 'ORACLE wast-merge-1761 control: 28 steps agree and 5 import call sites are bound on single-module input' "$log"
-          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$log")" = 1
+          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 1
           # RQ-91-M0I32 (#1301): the ARMv6-M i32 lowering on the Cortex-M0 model.
           # The two shapes pinned wrong for #1754 are accepted probes since the
           # fix (RQ-92-WDGTHIN: 0 of 216 vectors wrong each), inside these counts.
@@ -307,7 +317,7 @@ jobs:
           # tests/armv6m_i32_oracle.rs is the only test binary that reports 6
           # passed (its KNOWN_1754 test is gone; measured on the tree restacked
           # onto v0.92 batch 2).
-          test "$(grep -cE '^test result: ok\. 6 passed; 0 failed' "$log")" = 1
+          test "$(grep -cE '^test result: ok\. 6 passed; 0 failed' "$itlog")" = 1
           # RQ-92-WDGTHIN (Refs 1741): direct calls on ARMv6-M, to module functions
           # and to function imports, linked against host stubs and executed on
           # the Cortex-M0 model against kiln. These two oracles are the M0 row's
@@ -321,7 +331,7 @@ jobs:
           grep -qx 'ORACLE armv6m-call internal: 3 of 4 callees that lose R4 are caught by the internal-call check, 1 equivalent, 53 internal returns checked' "$log"
           # tests/armv6m_call_oracle.rs is the only test binary that reports 9
           # passed (measured on the tree restacked onto v0.92 batch 2).
-          test "$(grep -cE '^test result: ok\. 9 passed; 0 failed' "$log")" = 1
+          test "$(grep -cE '^test result: ok\. 9 passed; 0 failed' "$itlog")" = 1
           # v0.92, Refs #1785 / #929 (tests/i64_call_args_1785.rs): an i64
           # CALL ARGUMENT on ARM Thumb-2 is passed where base AAPCS puts it
           # (even register pair, skipped odd NCRN, 8-aligned stack slot, later
@@ -353,7 +363,7 @@ jobs:
           grep -qE '(^|\.\.\. )ORACLE rv32-isa: 6300 cases agree across 5 profiles, 7 M functions refused$' "$log"
           # 4 run; the corpus leg needs gale's (unvendored) drivers and is
           # #[ignore]d, so it is reported, never counted as a pass (review 12 F3).
-          test "$(grep -cE '^test result: ok\. 4 passed; 0 failed; 1 ignored' "$log")" = 1
+          test "$(grep -cE '^test result: ok\. 4 passed; 0 failed; 1 ignored' "$itlog")" = 1
           # RV32 reach (Refs #1254, #1724; tests/rv32_reach_oracle.rs): memory
           # compared byte for byte and host calls compared as a trace. #1254:
           # 10 access widths x 13 memarg offsets (0..0x10000C, near the end of
@@ -380,7 +390,7 @@ jobs:
           # the local's second store off its home and must be caught on every
           # vector that can tell. The only test binary that reports 2 passed.
           grep -qE '(^|\.\.\. )ORACLE rv32-local-home-ra003: 97 cases agree over 7 functions, 42 host calls matched$' "$log"
-          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$log")" = 1
+          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 1
           # RQ-91-WRONGCODECENSUS (Refs #1741; tests/wrong_code_census.rs):
           # the wrong-code census measured every exec, arm64 and structural row
           # and each held its recorded status; the six cited rows are checked
