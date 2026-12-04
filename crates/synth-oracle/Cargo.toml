@@ -36,6 +36,13 @@ name = "oracle-wiring-check"
 path = "src/bin/oracle-wiring-check.rs"
 
 [[bin]]
+# Validates .github/oracle-matrix.yaml (a repro script + a runner pool per
+# entry, nothing else) and emits the matrix for ci.yml's `oracle-matrix` job.
+# No engines, so it builds in the default feature set.
+name = "oracle-matrix"
+path = "src/bin/oracle-matrix.rs"
+
+[[bin]]
 # The equivalence harness for the port above: runs scripts/oracle_wiring_check.py
 # (the REFERENCE) and oracle-wiring-check on the real tree and a seeded corpus of
 # mutated trees, and diffs stdout, exit code, --json and the step summary.

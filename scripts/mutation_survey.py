@@ -952,6 +952,30 @@ def _subst(text):
     return text
 
 
+ORACLE_MATRIX = ROOT / ".github/oracle-matrix.yaml"
+# ci.yml's `oracle-matrix` job runs one leg per data-file entry from a single
+# step: env ORACLE_SCRIPT = `${{ matrix.script }}`, run `... "$ORACLE_SCRIPT"`.
+# The survey expands that step into one L1 entry per script, as the separate
+# jobs it replaced were. Its RISC-V legs stay out of frame, as the `rv32-*` job
+# ids were (EXCLUDE_JOB_RE).
+MATRIX_STEP_ENV = ("ORACLE_SCRIPT", "${{ matrix.script }}")
+EXCLUDE_MATRIX_SCRIPT_RE = re.compile(r"(?:^|_)(?:rv32|riscv)(?:_|$)")
+
+
+def matrix_legs(jid, step_env, run):
+    """[(leg job id, run, env)] for a matrix step; [] for any other step."""
+    if step_env.get(MATRIX_STEP_ENV[0]) != MATRIX_STEP_ENV[1]:
+        return []
+    doc = load_path(ORACLE_MATRIX) or {}
+    legs = []
+    for e in doc.get("oracles") or []:
+        script = e["script"]
+        env = {k: v for k, v in step_env.items() if k != MATRIX_STEP_ENV[0]}
+        legs.append((f"{jid}[{Path(script).stem}]",
+                     run.replace(f'"${MATRIX_STEP_ENV[0]}"', script), env))
+    return legs
+
+
 def derive_suite(jobs=None):
     """Derive the suite from ci.yml. `jobs` (a list of job ids) restricts L1
     to a NAMED subset — the published rate is then relative to exactly those
@@ -974,7 +998,7 @@ def derive_suite(jobs=None):
         if EXCLUDE_JOB_RE.search(jid):
             excluded_jobs.append({"job": jid, "reason": "out of frame: other backend / other host / rebuilds the tree / documentation gate, not an execution oracle"})
             continue
-        if jobs is not None and jid not in jobs:
+        if jobs is not None and jid not in jobs and not any(j.startswith(jid + "[") for j in jobs):
             unselected_jobs.append(jid)
             continue
         env = dict(wf_env)
@@ -989,7 +1013,16 @@ def derive_suite(jobs=None):
                 continue
             senv = dict(env)
             senv.update({k2: str(v) for k2, v in (s.get("env") or {}).items()})
-            l1.append({"job": jid, "step": name, "run": run, "env": senv})
+            legs = matrix_legs(jid, senv, run)
+            for leg, lrun, lenv in legs:
+                if EXCLUDE_MATRIX_SCRIPT_RE.search(leg.split("[", 1)[1].rstrip("]")):
+                    excluded_jobs.append({"job": leg, "reason": "out of frame: other backend (a RISC-V leg of the oracle matrix)"})
+                elif jobs is not None and leg not in jobs and jid not in jobs:
+                    unselected_jobs.append(leg)
+                else:
+                    l1.append({"job": leg, "step": name, "run": lrun, "env": lenv})
+            if not legs:
+                l1.append({"job": jid, "step": name, "run": run, "env": senv})
     test_job = wf["jobs"]["test"]
     l2 = []
     for s in test_job.get("steps") or []:

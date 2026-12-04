@@ -19,9 +19,12 @@ summary line. `RIVET` comes from the rivet-yaml action (the concrete
 varve-pinned binary; a varve shim refuses the skeleton, which has no
 varve.toml).
 
-Two planted behaviour changes in the reference (MIN_REASON_CHARS 20 -> 21;
-`h >= b` -> `h > b` in the floor comparison) must each make cases differ;
-the last grep requires both.
+Three planted behaviour changes in the reference (MIN_REASON_CHARS 20 -> 21;
+`h >= b` -> `h > b` in the floor comparison; the oracle-matrix rule accepting
+any mention of ORACLE_SCRIPT instead of a quoted "$ORACLE_SCRIPT") must each
+make cases differ, and the grep requires all three. The corpus also applies
+`mx-*` mutations to .github/oracle-matrix.yaml and the matrix step, and the
+last grep requires that some were applied.
 
 One named normalisation: the text after `regex does not compile: `
 (Python `re.error` vs the Rust `regex` crate). Not compared: stderr and

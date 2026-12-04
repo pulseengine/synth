@@ -12,8 +12,9 @@
 //! `parse_decl` (the `# ci-checks:` grammar) is ported from
 //! `scripts/oracle_run.py`, which the Python imports.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
@@ -977,8 +978,89 @@ fn executable_surface(workflows: &[String]) -> R<Surface> {
     Ok((surface, raw))
 }
 
+const MATRIX_DATA: &str = ".github/oracle-matrix.yaml";
+const MATRIX_ENV: &str = "ORACLE_SCRIPT";
+const MATRIX_VALUE: &str = "${{ matrix.script }}";
+
+/// `matrix_scripts(root)`: the `script` paths the data file lists; empty when
+/// it is absent; never fails on shape; an unparsable file is a hard error.
+fn matrix_scripts() -> R<BTreeSet<String>> {
+    let mut out = BTreeSet::new();
+    if !Path::new(MATRIX_DATA).is_file() {
+        return Ok(out);
+    }
+    let text = read_text(MATRIX_DATA)?;
+    let doc = load_yaml(&text, MATRIX_DATA)
+        .map_err(|exc| format!("RuntimeError: {MATRIX_DATA} does not parse: {exc}"))?;
+    if let Some(V::List(items)) = doc.get("oracles") {
+        for e in items {
+            if let Some(V::Str(s)) = e.get("script") {
+                out.insert(s.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `matrix_runners(workflows, wf_text)`: workflow filenames whose executable
+/// surface names the data file AND that hold a step with
+/// `env: {ORACLE_SCRIPT: "${{ matrix.script }}"}` whose executable `run:` text
+/// uses `"$ORACLE_SCRIPT"`.
+fn matrix_runners(workflows: &[String], wf_text: &[(String, String)]) -> R<BTreeSet<String>> {
+    let mut out = BTreeSet::new();
+    let needle = format!("\"${MATRIX_ENV}\"");
+    for w in workflows {
+        let name = basename(w).to_string();
+        let surface = wf_text
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map_or("", |(_, t)| t.as_str());
+        if !surface.contains(MATRIX_DATA) {
+            continue;
+        }
+        let doc =
+            load_yaml(&read_text(w)?, &name).map_err(|exc| format!("RivetYamlError: {exc}"))?;
+        let Some(V::Dict(jobs)) = doc.get("jobs") else {
+            continue;
+        };
+        for (_, job) in jobs {
+            let Some(V::List(steps)) = job.get("steps") else {
+                continue;
+            };
+            for st in steps {
+                if !matches!(st, V::Dict(_)) {
+                    continue;
+                }
+                let env_ok = matches!(
+                    st.get("env").and_then(|e| e.get(MATRIX_ENV)),
+                    Some(V::Str(v)) if v == MATRIX_VALUE
+                );
+                if !env_ok {
+                    continue;
+                }
+                let run_only = V::Dict(vec![(
+                    "run".to_string(),
+                    st.get("run").cloned().unwrap_or(V::Null),
+                )]);
+                let mut chunks = Vec::new();
+                step_chunks(&run_only, &mut chunks)?;
+                if chunks.iter().any(|c| c.contains(&needle)) {
+                    out.insert(name.clone());
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn classify(scripts: &[String], workflows: &[String]) -> R<(Vec<Rec>, Vec<String>)> {
     let (wf_text, wf_raw) = executable_surface(workflows)?;
+    let listed = matrix_scripts()?;
+    let runners = if listed.is_empty() {
+        BTreeSet::new()
+    } else {
+        matrix_runners(workflows, &wf_text)?
+    };
     let mut records = Vec::new();
     let mut fails: Vec<String> = Vec::new();
     for path in scripts {
@@ -991,6 +1073,11 @@ fn classify(scripts: &[String], workflows: &[String]) -> R<(Vec<Rec>, Vec<String
             .map(|(w, _)| w.clone())
             .collect();
         refs.sort();
+        if listed.contains(&rel) {
+            refs.extend(runners.iter().cloned());
+            refs.sort();
+            refs.dedup();
+        }
 
         let decls: Vec<regex::Captures> = res().status.captures_iter(&text).collect();
         if decls.is_empty() {

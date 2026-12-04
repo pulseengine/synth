@@ -1,0 +1,69 @@
+# Oracle matrix: the uniform execution oracles, one entry each.
+#
+# Each entry names ONE thing to run and the runner pool to run it on. The fixed
+# `oracle-matrix` job in .github/workflows/ci.yml builds the command itself:
+#     python scripts/oracle_run.py "$ORACLE_SCRIPT"
+# with ORACLE_SCRIPT taken from `script` through the step's env, never pasted
+# into the shell. `oracle-matrix` (crates/synth-oracle/src/bin/oracle-matrix.rs)
+# validates this file before any leg runs and refuses anything but:
+#   script: scripts/repro/<name>.py   (an existing file declaring `# ci-status: wired`)
+#   pool:   rust-cpu | light
+# An entry may carry no other key. Rationale for each oracle is in docs/ci/.
+#
+# Only oracles whose job was exactly the shared template live here: checkout,
+# synth-bin, setup-python, emulation deps, one oracle_run.py step, the
+# evidence ledger. Anything that needs an argument, another setup step or its
+# own grep pins keeps its own job.
+schema: oracle-matrix/v1
+oracles:
+  # was job `arena-bind-418-oracle` ("#418 arena-bind self-contained execution oracle"); docs/ci/arena-bind-418-oracle.md
+  - script: scripts/repro/cabi_arena_bind_418_differential.py
+    pool: rust-cpu
+  # was job `block-brif-483-oracle` ("optimized-path block/br_if lowering oracle"); docs/ci/block-brif-483-oracle.md
+  - script: scripts/repro/block_brif_483_differential.py
+    pool: rust-cpu
+  # was job `br-table-507-oracle` ("optimized-path br_table oracle"); docs/ci/br-table-507-oracle.md
+  - script: scripts/repro/br_table_507_differential.py
+    pool: rust-cpu
+  # was job `call-indirect-642-oracle` ("call_indirect bounds-guard oracle (Thumb-2 + A32)"); docs/ci/call-indirect-642-oracle.md
+  - script: scripts/repro/call_indirect_642_differential.py
+    pool: rust-cpu
+  # was job `call-indirect-650-multitable-oracle` ("multi-table call_indirect oracle (Thumb-2 + A32)"); docs/ci/call-indirect-650-multitable-oracle.md
+  - script: scripts/repro/call_indirect_650_differential.py
+    pool: rust-cpu
+  # was job `call-indirect-664-nullslot-oracle` ("null-funcref-slot call_indirect oracle (Thumb-2 + A32)"); docs/ci/call-indirect-664-nullslot-oracle.md
+  - script: scripts/repro/call_indirect_664_differential.py
+    pool: rust-cpu
+  # was job `call-indirect-676-heterogeneous-oracle` ("heterogeneous-table call_indirect oracle (Thumb-2 + A32)"); docs/ci/call-indirect-676-heterogeneous-oracle.md
+  - script: scripts/repro/call_indirect_676_differential.py
+    pool: rust-cpu
+  # was job `callee-saved-490-oracle` ("optimized-path callee-saved preservation oracle"); docs/ci/callee-saved-490-oracle.md
+  - script: scripts/repro/callee_saved_490_differential.py
+    pool: rust-cpu
+  # was job `const-cse-242-oracle` ("const-CSE flag-on execution oracle"); docs/ci/const-cse-242-oracle.md
+  - script: scripts/repro/const_cse_differential.py
+    pool: rust-cpu
+  # was job `frame-slot-dce-242-oracle` ("frame-slot DCE default+optout execution oracle"); docs/ci/frame-slot-dce-242-oracle.md
+  - script: scripts/repro/frame_slot_dce_differential.py
+    pool: rust-cpu
+  # was job `r12-spill-496-oracle` ("optimized-path register-exhaustion oracle"); docs/ci/r12-spill-496-oracle.md
+  - script: scripts/repro/r12_spill_496_differential.py
+    pool: rust-cpu
+  # was job `rv32-br-table-oracle` ("rv32 br_table execution oracle (#882)"); docs/ci/rv32-br-table-oracle.md
+  - script: scripts/repro/rv32_br_table_882_differential.py
+    pool: rust-cpu
+  # was job `rv32-const-addr-fold-oracle` ("rv32 const-address-fold execution oracle"); docs/ci/rv32-const-addr-fold-oracle.md
+  - script: scripts/repro/const_addr_fold_riscv_differential.py
+    pool: rust-cpu
+  # was job `rv32-mem-size-grow-oracle` ("rv32 memory.size / memory.grow execution oracle"); docs/ci/rv32-mem-size-grow-oracle.md
+  - script: scripts/repro/rv32_mem_size_grow_242_differential.py
+    pool: rust-cpu
+  # was job `rv32-shift-fold-oracle` ("rv32 immediate-shift-fold execution oracle"); docs/ci/rv32-shift-fold-oracle.md
+  - script: scripts/repro/shift_fold_riscv_differential.py
+    pool: rust-cpu
+  # was job `spill-frame-499-oracle` ("optimized-path spill-frame teardown oracle"); docs/ci/spill-frame-499-oracle.md
+  - script: scripts/repro/spill_frame_499_differential.py
+    pool: rust-cpu
+  # was job `stack-args-503-oracle` ("AAPCS stack-argument path oracle"); docs/ci/stack-args-503-oracle.md
+  - script: scripts/repro/stack_args_503_differential.py
+    pool: rust-cpu
