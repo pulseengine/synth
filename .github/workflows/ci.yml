@@ -1915,6 +1915,29 @@ jobs:
           grep -q 'absence-is-not-safety: [1-9]' /tmp/proven_safe_901.log
           grep -q 'fail-closed: stale verdicts REFUSED' /tmp/proven_safe_901.log
 
+  docs-snippets:
+    name: "docs snippets: every command on a docs page runs and matches"
+    # Rationale: docs/ci/docs-snippets.md#note-1
+    needs: build-synth
+    runs-on: *fc-light
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/synth-bin
+      - name: "Planted control: a snippet whose output differs is refused"
+        run: |
+          set -uo pipefail
+          rc=0
+          bash scripts/docs_snippets.sh scripts/fixtures/docs-snippets-planted > /tmp/ds-planted.txt 2>&1 || rc=$?
+          cat /tmp/ds-planted.txt
+          [ "$rc" = 1 ] || { echo "planted snippet: exit $rc, want 1"; exit 1; }
+          grep -q '^snippet wrong-output: output differs' /tmp/ds-planted.txt
+      - name: Run every docs snippet against this commit's synth
+        run: |
+          set -euo pipefail
+          PATH="$PWD/target/debug:$PATH" bash scripts/docs_snippets.sh | tee /tmp/ds.txt
+          grep -Eq '^docs-snippets: [1-9][0-9]* snippet\(s\), 0 failure\(s\)$' /tmp/ds.txt
+
   oracle-matrix-plan:
     name: "oracle matrix: validate .github/oracle-matrix.yaml"
     # Rationale: docs/ci/oracle-matrix.md#note-1

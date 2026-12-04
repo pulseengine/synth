@@ -1,0 +1,11 @@
+Compiled 1 functions to counter.o
+  Total code size: 24 bytes
+  ELF size: 452 bytes
+  Relocations: 0 (requires linking with Kiln bridge)
+  ELF type: relocatable object (ET_REL)
+
+  Link with: arm-none-eabi-ld -o firmware.elf counter.o <objects defining the imports and your startup>
+  (each wasm import is an undefined symbol named by its bare field name; the embedder sets R11/R10/R9 before any export runs — docs/embedder-abi-relocatable-arm.md)
+
+Function addresses:
+  Use 'synth disasm counter.o' or 'objdump -t counter.o' to see symbols
