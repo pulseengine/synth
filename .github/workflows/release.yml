@@ -318,6 +318,23 @@ jobs:
           echo "::notice::CycloneDX VEX written to release-assets/synth-${BARE}.vex.json"
           ls -la release-assets/
 
+      # docs-contribution skill (pulseengine.eu#442): the docs inventory is the
+      # only thing another repo or the site may link against (extref://synth/..).
+      # Built from docs/snippets at the tagged commit, BEFORE SHA256SUMS, so
+      # its digest enters the sums and cosign signs it with everything else.
+      # ci.yml's docs-snippets job builds it on every commit, so this is never
+      # its first run.
+      - name: Generate the docs inventory (docs-inventory.v1)
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
+          BARE="${VERSION#v}"
+          cargo run --locked -q -p synth-oracle --bin docs-inventory -- \
+            --version "$BARE" -o release-assets/docs-inventory.json
+          test -s release-assets/docs-inventory.json
+
       - name: Generate SHA256 checksums
         run: |
           set -euo pipefail
