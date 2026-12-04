@@ -1,7 +1,8 @@
 //! #952 — a declined REQUESTED export must exit non-zero, not 0.
 //!
-//! Measured on v0.56.0 (that direct-call fixture compiles since #1785; the
-//! test below uses the `call_indirect` shape that still declines with #929):
+//! Measured on v0.56.0 (that direct-call fixture compiles since #1785, and
+//! its `call_indirect` twin since #1785's indirect half; the test below uses
+//! an f32 op on a soft-float target, which still declines):
 //!
 //! ```wat
 //! (module
@@ -87,16 +88,16 @@ fn stderr(o: &Output) -> String {
 
 /// `f` is the module's SOLE export, and it is the function that gets
 /// declined. gale's original repro (a DIRECT call `$g(i32 7, i64 9)`) compiles
-/// since #1785 marshals i64 arguments per AAPCS; the same #929 refusal still
-/// fires for an i64 argument of a `call_indirect` (no per-type width table),
-/// so that is the fixture now.
+/// since #1785 marshals i64 arguments per AAPCS, and its `call_indirect` twin
+/// since the per-type width table reaches the selector. The fixture is now an
+/// f32 op in `f` on this soft-float target (GI-FPU-002, a deliberate
+/// target decline); `f` still calls `$g`, which compiles, so the object is
+/// not empty.
 const REQUESTED_EXPORT_DECLINED: &str = r#"(module
-  (type $t (func (param i32 i64) (result i32)))
-  (table 1 funcref)
-  (elem (i32.const 0) $g)
-  (func $g (type $t) (local.get 0))
+  (func $g (param i32) (result i32) (local.get 0))
   (func (export "f") (result i32)
-    (call_indirect (type $t) (i32.const 7) (i64.const 9) (i32.const 0))))
+    (drop (call $g (i32.const 7)))
+    (i32.trunc_f32_s (f32.const 9))))
 "#;
 
 /// Internal-helper skips with NO dangling reference stay routine. `$hard`

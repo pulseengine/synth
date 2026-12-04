@@ -309,6 +309,23 @@ pub struct CompileConfig {
     pub type_ret_f32: Vec<bool>,
     /// See [`type_ret_f32`](Self::type_ret_f32).
     pub type_ret_f64: Vec<bool>,
+    /// #1785: per-TYPE declared param widths (type index) — the
+    /// `call_indirect` analogue of [`func_params_i64`](Self::func_params_i64),
+    /// lumped the same way (`true` = i64/f64). The ARM direct selector lays a
+    /// `call_indirect`'s core arguments out with `aapcs_param_layout` over
+    /// this mask, the walk the callee reached through the table homes its
+    /// params with. Empty ⇒ every indirect-call argument declared narrow, so
+    /// a 64-bit operand is refused (#929) — the behaviour before #1785's
+    /// indirect half.
+    pub type_params_i64: Vec<Vec<bool>>,
+    /// #1785: per-type declared f32-param mask (type index). A
+    /// `call_indirect` whose type has any f32/f64 param keeps every argument
+    /// declared narrow (indirect AAPCS-VFP marshalling is not implemented),
+    /// so its float operands are refused by name as before.
+    pub type_params_f32: Vec<Vec<bool>>,
+    /// #1785: per-type declared f64-param mask (type index); see
+    /// [`type_params_f32`](Self::type_params_f32).
+    pub type_params_f64: Vec<Vec<bool>>,
     /// #457: DECLARED parameter count of the function CURRENTLY being compiled,
     /// from the module's type section (`func_arg_counts[func.index]`). Set per
     /// function by the driver loops like [`current_func_params_i64`].
@@ -749,6 +766,9 @@ impl Default for CompileConfig {
             func_ret_f64: Vec::new(),
             type_ret_f32: Vec::new(),
             type_ret_f64: Vec::new(),
+            type_params_i64: Vec::new(),
+            type_params_f32: Vec::new(),
+            type_params_f64: Vec::new(),
             // #457: None ⇒ declared signature unknown ⇒ param-count inference
             // only (unit tests / hand-built op streams); driver loops fill it.
             current_func_param_count: None,
