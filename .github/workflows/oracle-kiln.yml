@@ -388,9 +388,18 @@ jobs:
           # suite's labels.wast (the one spec function the false positive
           # refused on RV32). The potency test moves
           # the local's second store off its home and must be caught on every
-          # vector that can tell. The only test binary that reports 2 passed.
+          # vector that can tell. One of the two test binaries that report 2
+          # passed (local_export_1726_oracle below is the other).
           grep -qE '(^|\.\.\. )ORACLE rv32-local-home-ra003: 97 cases agree over 7 functions, 42 host calls matched$' "$log"
-          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 1
+          # Refs #1726 (tests/local_export_1726_oracle.rs): `--local-export
+          # cabi_realloc` binds that export LOCAL; the GLOBAL export that calls
+          # it internally runs a 5-call sequence through linear memory against
+          # kiln on cortex-m4 and cortex-m3, and the object's .text is
+          # byte-identical to the compile without the flag. Potency: a LOCAL
+          # body with another heap base disagrees on every step. The second
+          # "2 passed".
+          grep -qE '(^|\.\.\. )ORACLE local-export: 10 steps agree with kiln across 2 targets$' "$log"
+          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 2
           # RQ-91-WRONGCODECENSUS (Refs #1741; tests/wrong_code_census.rs):
           # the wrong-code census measured every exec, arm64 and structural row
           # and each held its recorded status; the six cited rows are checked

@@ -162,6 +162,14 @@ pub struct ProvenanceMap {
     pub schema: String,
     pub module: String,
     pub functions: Vec<FunctionProvenance>,
+    /// #1726: the export names `--local-export` bound `STB_LOCAL` in the
+    /// object instead of GLOBAL — the symbol-binding edit that used to be an
+    /// `objcopy --localize-symbol` after synth, recorded where the object's
+    /// provenance is. Omitted when empty, so a map without the flag is
+    /// byte-identical; additive on the wire (witness's serde ignores
+    /// unknown fields, and `default` reads older maps).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_exports: Vec<String>,
 }
 
 impl ProvenanceMap {
@@ -170,6 +178,7 @@ impl ProvenanceMap {
             schema: SCHEMA.to_string(),
             module: module.into(),
             functions: Vec::new(),
+            local_exports: Vec::new(),
         }
     }
 

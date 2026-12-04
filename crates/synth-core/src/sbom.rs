@@ -373,6 +373,20 @@ impl CycloneDxSbom {
         self
     }
 
+    /// #1726: record each `--local-export` name as a `synth:local-export`
+    /// metadata property, after the build environment — the export symbols
+    /// synth bound LOCAL in the described object. Empty leaves the SBOM
+    /// unchanged.
+    pub fn with_local_exports(mut self, names: &[String]) -> Self {
+        self.metadata
+            .properties
+            .extend(names.iter().map(|n| Property {
+                name: "synth:local-export".to_string(),
+                value: n.clone(),
+            }));
+        self
+    }
+
     pub fn to_json(&self) -> String {
         // `serde_json` preserves struct field declaration order, so the
         // output is deterministic (the timestamp aside).

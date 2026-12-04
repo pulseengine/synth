@@ -96,6 +96,7 @@ copied here (#1286).
 | Globals, select, locals | Y | R9-based globals; cmp→select fusion default-on |
 | SIMD (ARM Helium MVE) | R | Cortex-M55 encoder arms exist but are unreachable: SIMD functions loud-skip on every target, cortex-m55 included (category-level gate, #680); untested on silicon/emulator |
 | Component Model | P | Parses + ABI lift/lower; execution needs kiln-builtins; `cabi-arena-realloc` binds natively on self-contained dissolves since v0.47 (#418 closed) |
+| Co-linking wit-bindgen objects (`--local-export`) | Y (ARM Thumb-2 / A32 / AArch64 relocatable) | Every wit-bindgen core exports `cabi_realloc` and `cabi_realloc_wit_bindgen_<ver>`; `--local-export NAME` binds each named export `STB_LOCAL` so two objects link into one image without an `objcopy --localize-symbol` step (#1726). `.text` unchanged; recorded in the provenance sidecar and SBOM. A real-linker co-link (`arm-none-eabi-ld` / `ld.lld`, red without the flag) in `local_export_1726.rs`; executed against kiln in `local_export_1726_oracle.rs`. Refused on RV32, x86-64, self-contained images and for a name the object does not export |
 
 ---
 
@@ -142,7 +143,7 @@ see [coq/STATUS.md](../../coq/STATUS.md) for the per-file matrix.
 
 | Command | Notes |
 |---------|-------|
-| `synth compile <in> -o <out>` | WAT/WASM → ELF; `--cortex-m`, `--target <profile>`, `-b <backend>`, `--all-exports`, `--relocatable`, `--verify`, `--emit-wcet`, `--wcet-hints`, `--proven-safe` |
+| `synth compile <in> -o <out>` | WAT/WASM → ELF; `--cortex-m`, `--target <profile>`, `-b <backend>`, `--all-exports`, `--relocatable`, `--local-export <name>` (repeatable; binds that export `STB_LOCAL` in an ARM or AArch64 relocatable object so two objects exporting the same name co-link, #1726), `--verify`, `--emit-wcet`, `--wcet-hints`, `--proven-safe` |
 | `synth verify <wat> <elf>` | Standalone translation validation (feature-gated build) |
 | `synth disasm <elf>` | Disassemble generated ELF |
 | `synth parse <wasm>` | Parse and analyze WASM components |
