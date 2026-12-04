@@ -3,58 +3,7 @@ artifacts:
     type: system-req
     title: "The .wast input path skips the reachable-callgraph closure — 3 of 4 backends ship an object with an undefined internal symbol at exit 0"
     description: >
-      Found while investigating why RQ-63-A64STACK moved the aarch64 spec-suite
-      census by one file. The same two-function module — a non-exported
-      `$helper` called by an exported `pub` — compiled through `m.wat` yields
-      2 functions and no undefined symbol; through `m.wast` (the identical
-      module plus one assert_return line) it yields 1 function and `U func_0`,
-      exit 0, on cortex-m3, cortex-r5 and rv32imac. `arm-none-eabi-ld`
-      confirms: undefined reference to func_0. The self-contained `--cortex-m`
-      leg — the one spec_compile_census.py measures — silently flipped to a
-      link-me ET_REL because the dangling reloc counted as external. aarch64
-      refused, but only because its ELF builder refuses ANY unplaced
-      relocation target (#851/#1013), and its message asserted a cause that
-      had not happened: "the symbol was declined earlier; see the preceding
-      warning" — nothing was declined and no warning was printed.
-
-      WHY #1102 COULD NOT FIRE. RQ-62-TABLEDANGLE / RQ-61-DANGLE keyed the
-      dangling-reference gate on the DECLINED set. This is the sibling case:
-      the callee was never declined, just never compiled, because the .wast
-      merge collected exports only and never ran the #235 closure the .wat
-      path has carried since v0.11.28.
-
-      TWO INDEPENDENT HALVES, both required, (b) the more robust framing:
-
-        (a) apply the closure to the .wast path — PER MODULE, seeded from the
-            exports that SURVIVE the last-module-wins override, because the
-            multi-module merge lays every module out in ONE `func_N` label
-            space. The merge must REFUSE, naming the call, when a retained
-            direct call's label is also defined by another module's retained
-            function: on the pre-fix binary that call bound to whichever body
-            the ELF builder registered last — a silently WRONG object, exit 0
-            (measured; pinned red-first). A superseded export still reachable
-            from its own module's surviving export ships as a file-local
-            callee, never a second GLOBAL of the winning name. Each merged
-            function is compiled against ITS module's signature tables, not
-            the max-imports module's.
-
-        (b) generalize the refusal from "declined" to "NOT PLACED IN THIS
-            OBJECT, whatever the reason", resolved per owning module: any
-            `func_N`/`synth_func_N` relocation with N at or past the owner's
-            import count that no compiled function of that module places is
-            refused — the #1102 wording when a decline preceded it, a #1168
-            wording (pointing at the closure as the defect) when none did. Fix
-            the aarch64 builder message so it states what it observes (the
-            symbol is unplaced) and the two ways that happens, instead of a
-            warning that may not exist.
-
-      THE NON-NEGOTIABLE RULE, applied: the "reach" here is that modules which
-      silently produced broken objects now produce correct ones, so the oracle
-      must prove the emitted object is COMPLETE and LINKABLE, not merely that
-      the exit code changed — a REAL link (arm-none-eabi-ld, ld.lld) and
-      execution vs wasmtime on every backend leg, landed RED-FIRST against the
-      unfixed binary. The census WILL move, in both directions, and that is
-      expected: a decline that replaces a silently-broken object is a win.
+      `synth compile` on a `.wast` input shall emit the same functions and zero undefined symbols as on the equivalent `.wat`, as decided by `scripts/repro/wast_callgraph_closure_1168_differential.py`.
     status: implemented
     release: v0.63
     tags: [correctness, relocation, reachability, wast, census, decline-honesty]

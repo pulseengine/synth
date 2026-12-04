@@ -5,35 +5,7 @@ artifacts:
     status: proposed
     title: "Recurring N/A, eighteenth filing: feature-loop steps 1-2 (spar AADL -> WIT) skipped again, blocker still open"
     description: >
-      EIGHTEENTH consecutive skip of feature-loop steps 1-2. THE ORDINAL IS DERIVED BY ARTIFACT
-      IDENTITY, NOT BY TAG SET, and stated with the commit it is true at: there are 17 PRIOR
-      filings, v0.63 through v0.79 inclusive with no gaps, so this is the EIGHTEENTH, and `ls
-      artifacts/release-v*/RQ-*ARCHMODEL*.yaml | wc -l` returns 18 at any commit containing this
-      file. Deriving it by tag set is wrong — v0.77's tag-keyed census returned 14 where the
-      answer was 15, because v0.65's filing predates the five-tag vocabulary.
-
-      BLOCKER: pulseengine/spar#445 — spar accepts property associations from UNDECLARED property
-      sets silently (rc=0), so an invented property is indistinguishable from a satisfied one,
-      which is disqualifying for generating WIT from AADL. Re-check its STATE before its body.
-
-      THIS ARTIFACT MUST KEEP BOTH HALVES OF ITS TAG CONJUNCTION. The step 1-2 matcher needs
-      `"feature-loop" in tags` AND `tags & {aadl, spar}` AND a non-empty `issue:`. It has gone
-      INVISIBLE to the conformance gate three times (v0.65, v0.69, v0.75) because one half or the
-      other was dropped, and the whole point of the filing is to keep a deferral VISIBLE.
-
-      REFUTING COMMAND: `gh issue view 445 --repo pulseengine/spar --json state` and
-      `python3 -c "import sys; sys.path.insert(0,'scripts'); import loop_conformance_check as L;
-      c=L.Check('v0.80.0','pulseengine/synth');
-      print(L.find_filed_steps12_decision(c.load_checkout_docs(),'v0.80'))"`.
-      THE FORM FIRST PUBLISHED HERE DID NOT RUN, and the reason is worth stating because the obvious
-      diagnosis is also wrong. It passed the STRING `'docs'` as the first argument, but the parameter is
-      `docs: list[tuple[str, object]]` — a list of (path, parsed-doc) pairs, built by
-      `Check.load_checkout_docs()`. Passing a string iterates its CHARACTERS and fails to unpack `'d'`
-      into two values, so it raises `ValueError: not enough values to unpack (expected 2, got 1)`. That
-      error reads like a tuple-return mistake and is not one: the function returns `dict | None`.
-      Invoked correctly it returns RQ-80-ARCHMODEL with `stale=False`, so the CLAIM was always true and
-      only the published command was broken. If spar#445 is closed, the deferral's ground is gone; if
-      the matcher returns None, the tags are wrong.
+      `loop_conformance_check.find_filed_steps12_decision` shall return `RQ-80-ARCHMODEL` with `stale=False` for release `v0.80`.
     tags:
       - process
       - carried

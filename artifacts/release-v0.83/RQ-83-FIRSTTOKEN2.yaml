@@ -5,38 +5,7 @@ artifacts:
     status: proposed
     title: "The widening is refused again, and this time because the hole it would close is EMPTY"
     description: >
-      v0.82 REFUSED three widenings by weighing a cost against a benefit. v0.83 re-measured the
-      trade the refuting command asks about and found the BENEFIT SIDE IS ZERO, which is a
-      stronger refusal than v0.82's rather than a repeat of it.
-
-      THE HOLE HAS NO INSTANCES AT THIS TREE. `unclassified_lead` — the function that makes
-      #1476's hole nameable — returns a token for ZERO artifacts across the whole programme.
-      Its own docstring records the measured escapes as `NOT LANDED`, `DONE`, `NOT-DELIVERED`
-      and `CLOSED`; none of the four is present any more.
-
-      A DERIVED ZERO IS A REFUSAL AND NOT A PASS, so the detector was PAIRED-CONTROLLED before
-      the zero was believed. POSITIVE: fed the four openings its docstring names, it returns
-      `NOT LANDED`, `DONE`, `NOT-DELIVERED`, `CLOSED` — 4 of 4. NEGATIVE: fed four legitimate
-      openings (`PARTIAL,`, `DELIVERED,`, `THE MEASUREMENT`, `MEASURED`) it returns None for all
-      four. The instrument can see an escape and does not invent one, so the zero is real.
-
-      SO THE TRADE IS 33 DROPPED TO CLOSE 0. The variant-3 rule, stated precisely because the
-      count depends on the statement: drop from population any artifact whose FIRST SENTENCE of
-      `verified-by` contains a negator (`NOT|NO|NEVER|WITHOUT|CANNOT|NEITHER|NOR`). Over the
-      population the checker itself derives, plus this release's five delivered artifacts, that
-      is 33 of 85. No widening can be justified by a hole that is empty.
-
-      AND THE DROP COUNT MOVED, which is the artifact's OWN stated reason for non-adoptability
-      confirmed from a second direction. v0.82 measured 27 of 78 at afa59b5d; this tree gives 33
-      of 85. v0.82 observed the count moving with the SENTENCE SCOPE; it also moves with the
-      TREE. A population that changes with a parsing choice and with the commit is not a
-      population, so the rule cannot be pinned even if someone wanted it.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a legitimate
-      outcome, reported with numbers: `python3 scripts/verdict_prose_check.py --self-test`
-      (rc=0), and re-derive the escape population with `unclassified_lead` over
-      `verdict_prose_check.artifacts(".")` — if it is NON-ZERO the hole is live again and this
-      lane's central finding is wrong.
+      `verdict_prose_check.unclassified_lead` shall return no token for any artifact over `verdict_prose_check.artifacts(".")`, so the leading-token hole has zero instances.
     tags:
       - feature-loop
       - process

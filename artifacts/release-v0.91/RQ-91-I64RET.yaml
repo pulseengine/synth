@@ -5,33 +5,7 @@ artifacts:
     status: implemented
     title: "An i64 result reaches R1 at every function exit on ARM"
     description: >
-        SILENT MISCOMPILE, filed as #1710 from a differential test against
-        wasmtime. `(return (i64.shl (local.get $x) (i64.const 31)))` compiled
-        `--relocatable -t cortex-m4f` or `-t cortex-m7dp` returned the
-        argument's high word in R1: shl(0x0123456789abcdef, 0) gave
-        0x0123456780000000 where wasmtime gives 0xc4d5e6f780000000. The same
-        body without `return` was correct.
-
-        THE DEFECT, two layers. (1) The direct selector
-        (`select_with_stack.rs`) has five function-exit sites: the
-        fall-through epilogue, `return`, and a function-level `br`, `br_if`
-        and `br_table`. Only the fall-through epilogue moved an i64's high
-        word into R1; the other four each had a lo-only `mov r0` copy. (2)
-        With layer 1 fixed, `br_table` exits were still wrong: the default
-        post-exhaust re-allocator (`liveness.rs`) grouped instructions across
-        a mid-function `pop {..., pc}` return, saw the dead code after it
-        redefine R1, and renamed the `mov r1, hi` before the return to `mov
-        r0, hi`. The class covers every i64-producing op at every explicit
-        exit, on Thumb-2 (relocatable, and the self-contained image wherever
-        it falls back to the direct selector) and on A32 (cortex-r5).
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
-        the function above with `synth compile x.wat -t cortex-m4f
-        --relocatable --all-exports -o x.o` and call it under unicorn with
-        (0x0123456789abcdef, 0). If R1:R0 equals wasmtime
-        (0xc4d5e6f780000000), the defect is refuted.
-
-        MEASURED 2026-11-13 on main e918c711: LIVE.
+      The ARM backend shall return both halves of an i64 result at every function exit (tail and non-tail `return`, function-level `br`, `br_if`, `br_table`) on Thumb-2 and A32, as executed against wasmtime by `scripts/repro/i64_explicit_return_1710_differential.py`.
     tags:
       - feature-loop
       - bug

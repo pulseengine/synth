@@ -5,29 +5,7 @@ artifacts:
     status: implemented
     title: "The control-frame bookkeeping of the one-pass selectors (frame record, label arity, blocktype ordinal, dead-code skip, join rule) exists once, in synth-core, and AArch64 output does not move"
     description: >
-        Lane S1 of the x86-64 backend plan (VCR-X86-001, reuse item R3).
-        The AArch64 selector declared its control-frame record, the
-        label-arity rule, the blocktype ordinal, the dead-code skip (#1740)
-        and the live-edge rule at `end` inside `select_typed_cf_calls`. They
-        move to `crates/synth-core/src/lower.rs` as `Frame`, `FrameKind`,
-        `label_arities` and `Control`, generic over the backend's branch
-        position and its per-frame payload. Nothing that emits moves: the
-        backend keeps its output buffer and resolves its own branches. The
-        x86-64 selector's control flow (RQ-91-X86CTRL) is built on the same
-        code, so the rule the AArch64 source calls soundness-critical (a
-        branch to a `loop` carries the loop's PARAMETERS, a branch to a
-        `block`/`if` its RESULTS) is written once.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
-        every `.wat`, `.wasm` and `.wast` under scripts/repro, tests and
-        examples (591 inputs, 284 of them the spec suite) with a synth built
-        from this commit and one built from its parent, `-b aarch64` in four
-        invocations each (`--relocatable --all-exports` to ELF and to
-        Mach-O, the default, `--all-exports`): all 2,364 pairs must agree in
-        exit code, object bytes and stderr text.
-
-        CITATION: #1741 is the architecture-support issue this lane is one
-        step of; it stays open.
+      The control-frame bookkeeping of the one-pass selectors (frame record, label arity, blocktype ordinal, dead-code skip, join rule) shall be defined once in `crates/synth-core/src/lower.rs` and used by both the AArch64 and x86-64 selectors.
     tags:
       - feature-loop
       - backend

@@ -5,21 +5,7 @@ artifacts:
     status: proposed
     title: "The conformance gate names its source per slot"
     description: >
-        v0.84 PROVED the split is PER SLOT and not per step, which is a stronger and more awkward
-        finding than the one this lane inherited: within a single step, one slot reads the WORKING
-        TREE while another reads the GIT REF, so a report can contradict itself inside one step's
-        output. Four demonstrations were recorded, each resolving on commit alone — uncommitted, the
-        pair disagrees; committed, both agree — which is exactly why the defect survives review.
-
-        DO NOT FORCE ONE CONVENTION. The first step's docstring DELIBERATELY makes the pre-tag
-        assertion a statement about the WORKING TREE, which is the right reading for a gate whose
-        job is to refuse an unclean checkout. The deliverable is that each slot NAMES its source in
-        the printed line, so a reader can tell which question was answered.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a legitimate outcome, reported with numbers: run the gate on a checkout with a deliberate uncommitted difference in a file both slots
-        read, and confirm the pair disagrees; then commit and confirm it agrees. If the pair agrees
-        in BOTH states the split has already been fixed and this lane is moot. The paired control is
-        the whole evidence — a single state proves nothing about which source was read.
+      `loop_conformance_check.py` shall print, on every slot's output line, the source that slot read: git ref, working tree or external API.
     tags:
       - feature-loop
       - process

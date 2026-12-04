@@ -3,44 +3,7 @@ artifacts:
     type: system-req
     title: "SILENT MISCOMPILE: an if/else join register could alias a local's home register on the ARM direct selector — measured, oracle red-first, one-site fix, corpus byte-identical"
     description: >
-      Found by the RQ-64-MVLOWER lane while strengthening the #1097 oracle
-      and reproduced by the coordinator on main (946cc304); filed as #1189.
-      NOT a multi-value defect: the then-arm of a plain `if (result i32)`
-      whose value is a bare `local.get` of a register-homed local pushes
-      the local's HOME REGISTER itself (uncopied), so the #313 join
-      `mov R_then, R_else` on the else path WRITES THE LOCAL. A later
-      `local.get` of that local then reads the join value:
-
-          c: mov  r0, r1     ; join writes r0 == local 0's home
-          e: adds r2, r0, r0 ; local.get 0 + join, BOTH r0     ir0(0)=18, want 9
-
-      Exit 0, no decline, no warning. The then-arm was right by accident
-      (r0 already held the wanted value), which is why every test taking
-      the then path passed. A silent wrong answer in the default
-      `--relocatable` ARM path is the exact failure this compiler exists to
-      prevent; the issue's blast radius was explicitly unmeasured, and the
-      measurement led the fix.
-
-      MEASURED BLAST RADIUS (18 shapes x 4 legs, one case table, main's
-      binary; the table is the oracle's docstring): the class is ONE SITE —
-      the then-arm result of a value-carrying if/else being a LIVE
-      register-homed local (param in R0..R3, or its i64 pair) on the ARM
-      DIRECT selector. That path is reached by every `--relocatable`
-      compile (#197) AND by every self-contained function the optimized
-      path declines and hands down (measured: `local.set` inside an arm,
-      an i64 param, a loop back-edge — identical bytes, identical wrong
-      answer). Both arms being homes copies local 1 INTO local 0; nested
-      joins alias twice; an else-arm `local.set` of the local is overwritten
-      by the join. NOT reached, each measured MATCH and pinned so the
-      boundary cannot move silently: a non-param local (promotion requires
-      every access at control-flow depth 0, so a then-arm read is always a
-      frame-slot reload into a fresh temp); an else-arm-only home read (the
-      home is only a SOURCE); a home dead after the join; `local.tee` (pushes
-      the tee'd temp); the #509 block join (fresh designated result
-      register); `loop (result)` (no join); a function with a `call`
-      (params frame-backed, #204/#193); ALL of RV32 (`local.get` copies a
-      param: `mv dst, a_n`); ALL of AArch64 (reconciliation into a reserved
-      slot, VCR-A64-CF-001).
+      The CI job running `join_alias_1189_differential.py` shall report 149 of 149 live vectors matching wasmtime and 0 diverged for if/else joins on the ARM direct selector.
     status: implemented
     release: v0.64
     tags:

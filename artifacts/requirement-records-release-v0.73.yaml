@@ -1,0 +1,808 @@
+# Narrative records split from the requirements in artifacts/release-v0.73.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-73-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: spar#445 unchanged since 2026-09-03 — the ELEVENTH consecutive N/A for the architecture-model step, filed so the deferral stays visible to the gate"
+    status: proposed
+    description: >
+      RE-VERIFIED AT THIS CUT, not recalled:
+
+        gh issue view 445 --repo pulseengine/spar
+        -> [OPEN], last updated 2026-09-03, unchanged since the v0.71 and v0.72
+           cuts
+
+      Feature-loop steps 1 (model the architecture in spar) and 2 (generate WIT
+      from spar) are N/A for an ELEVENTH consecutive release, for the same
+      unchanged upstream reason. This artifact exists so that
+      `loop_conformance_check`'s steps-1-2 slot reports NA-FILED rather than a
+      silent gap.
+
+      THE ORDINAL IS WALKED, NOT CARRIED, and v0.72 is why that sentence is
+      here. RQ-72-ARCHMODEL asserted SIXTH twice and SEVENTH twice — two
+      different wrong values in one file — while the walked chain said TEN. The
+      release brief itself carried "SEVENTH". Walk it:
+
+        RQ-73 -> RQ-72 -> RQ-71 -> RQ-70 -> RQ-69 -> RQ-68 -> RQ-67
+              -> RQ-66 -> RQ-65 -> RQ-64 -> RQ-63        LENGTH 11
+
+      TAGS ARE LOAD-BEARING. `[process, carried, spar, aadl, feature-loop]` —
+      v0.69 lost `feature-loop` and the filing that exists to keep a deferral
+      VISIBLE became invisible to the gate, which matches `feature-loop` AND
+      (`aadl`|`spar`) AND `fields.issue`.
+
+      DO NOT REINTRODUCE "release artifacts only exist from v0.63". It is FALSE
+      — `artifacts/release-v0.56.yaml` onward exist — it was retracted in
+      RQ-69-ARCHMODEL and CAME BACK in RQ-70-ARCHMODEL because that artifact was
+      written from its predecessor's SHAPE rather than its CORRECTIONS. This
+      artifact is written from the corrections.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-73-ARCHMODEL
+
+  - id: RQ-73-CIPOOL-REC
+    type: system-arch-component
+    title: "Record: #1062 increment 4 — the 40 non-required ubuntu-latest jobs that need python, and the two required ones that genuinely cannot move"
+    status: implemented
+    description: >
+      HELD OPEN ON THE v0.72 TAG via `issue-scope: outlives` on RQ-72-CIPOOL.
+
+      RE-MEASURED at the v0.72.0 cut:
+
+        ci-pool: ubuntu-latest share = 52/71 = 73% (ceiling 52)
+        ci-pool: 9 required contexts (pinned), 4 on ubuntu-latest, 5 elsewhere
+
+      WHAT v0.72 SHIPPED: a structural tripwire (CEILING, RATCHET, and a
+      DEADLOCK guard that refuses a required context which is undefined, has no
+      `runs-on`, or carries an `if:`) plus three pure-cargo jobs moved.
+
+      WHY IT STAYS OPEN, measured during v0.72's own three-PR burst:
+
+        queued : ubuntu-latest 201, self-hosted 29, macos 6, ubuntu-24.04-arm 1
+        running: ubuntu-latest 3
+
+      Concurrency of about 3 against 201 queued. The tripwire stops it getting
+      worse; it does not make it better.
+
+      ONE MEASUREMENT THAT SHARPENS THE PLAN AND WAS NOT KNOWN AT v0.72
+      PLANNING. The hold-back on the four required contexts was a heuristic
+      ("they carry an external-toolchain marker"). It is STRUCTURAL:
+
+        sudo: The "no new privileges" flag is set, which prevents sudo from
+              running as root.
+
+      `no_new_privs` is set on the self-hosted pool's containers, so NO job
+      needing `apt-get install` can ever run there, however the plan evolves.
+      That is not a scheduling preference and no later increment can work around
+      it — unlike pip, which works without sudo under the PEP 668 guard v0.72
+      proved. So increment 4 is the 40 python/pip jobs, and the four required
+      contexts are OUT OF SCOPE until the runner administrator changes the
+      container configuration, which is outside this repository.
+
+      That finding came from a red whose label said something else entirely: a
+      step named "Execution — qemu-aarch64" failed with `command not found`,
+      exit 127, so qemu was never invoked. The install step that actually failed
+      had reported SUCCESS, its error swallowed by a `|| echo` fallback.
+
+      WHAT SHIPPED, and the blocker nobody had measured.
+
+      THE 40 COULD NOT HAVE MOVED. Every one of them ran a bare
+      `pip install ...`, and the self-hosted containers are PEP 668
+      externally-managed — so a plain `runs-on` retarget would have broken all
+      40 on their first self-hosted run. That is not a detail: it is the reason
+      "increment 4 is the 40 python/pip jobs" was not a one-line change, and
+      nothing in the plan knew it. Every `pip install` in ci.yml now carries the
+      `|| pip install --break-system-packages` fallback.
+
+      `PEP668_POOL_READY` IS DERIVED, NOT DECLARED. A job qualifies when it is
+      on ubuntu-latest, is NOT a required context, needs NO apt/sudo, and its
+      pip lines already carry the fallback. The last clause is what makes it a
+      PRECONDITION rather than a wish, and it is load-bearing — run against the
+      pre-guard file the same derivation reports:
+
+        PEP668_POOL_READY = 3 job(s) may move; blocked 4 required,
+                            8 apt/sudo, 37 unguarded pip
+
+      and against the guarded file:
+
+        PEP668_POOL_READY = 40 job(s) may move; blocked 4 required,
+                            8 apt/sudo, 0 unguarded pip
+
+      THE apt BLOCK IS STRUCTURAL, and the derivation now says so rather than
+      the plan asserting it: `no_new_privs` on the self-hosted containers means
+      no job needing `apt-get` can EVER run there. Eight jobs are blocked that
+      way. FOUR required contexts sit on ubuntu-latest and the tripwire refuses
+      to report ANY of them movable — retargeting a required NAME leaves it
+      never running and deadlocks every merge with no red to revert.
+
+      BUT THE REASON THIS ARTIFACT GAVE WAS WRONG FOR HALF THE SET, and the
+      refutation is already in `ci_pool_tripwire.py`: of those four, only TWO
+      (`Test`, `Z3 Verification`) need apt at all. `Kani Verification` and
+      `Bazel Build & Proofs` do not, and FIVE required contexts already run
+      self-hosted today (Format, Clippy, Claim Check, Version Pin Sweep, Rivet
+      Validation). So "a required context can never move" is FALSE as a general
+      claim. The true statement is narrower — a required context that NEEDS apt
+      can never run self-hosted — and that is what the new check enforces. The
+      general claim would eventually license working around a blocker that was
+      never there.
+
+      MOVED THIS RELEASE: six oracle jobs. ubuntu-latest 52 -> 46 (73% -> 65%),
+      self-hosted 15 -> 21, ceiling lowered 52 -> 46 in the same PR because the
+      ratchet refuses a win that is not locked in.
+
+      WHY SIX AND NOT FORTY. A pool change that goes wrong takes every lane's
+      CI with it, and there is no red to revert once a job stops running. Six
+      proves the path end-to-end on this PR's own run; the remaining 34 are a
+      one-line retarget each, named and counted by the tripwire so the residual
+      cannot quietly become invisible. Measured while this lane ran: 7 of the
+      12 org runners idle while 52 ubuntu-latest jobs queued.
+
+      WHAT WOULD MAKE THIS WRONG. Retargeting a REQUIRED check DEADLOCKS every
+      merge — a non-running required NAME blocks all of them, with no red to
+      revert. The tripwire's deadlock guard exists for this and must be proven
+      to fire on the proposed move BEFORE the move lands, not after.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-73-CIPOOL
+
+  - id: RQ-73-FALCONFIXTURE-REC
+    type: system-arch-component
+    title: "Record: #1318 WAS measurable all along — the reporter's opt.wasm is IN the issue's errors.zip, and 6 of its 7 declines reduce to a value-carrying branch at float type"
+    status: implemented
+    description: >
+      REFUTING COMMANDS RUN at the v0.72.0 cut, and they refuted the obvious
+      scoping:
+
+        synth compile scripts/repro/vfp_local_pressure_1069.wat \
+          --target cortex-m7dp --relocatable --all-exports
+        -> COMPILES, 2846-byte object, 0 functions skipped
+
+        gh issue view 1069                      -> CLOSED
+        grep 'spill-slot pool exhausted' crates -> I64 **and** VFP
+
+      CORRECTION (made when the lane ran the command again rather than quoting
+      it): the second line above first read "only the I64 pool remains", and
+      that is FALSE. `VFP_FRAME_HOME_SLOT_EXHAUSTION` is live at
+      `instruction_selector.rs:3235`, emitted at `:3245` behind the `#1069:`
+      prefix and matched in `arm_backend.rs` (the third `msg.contains(...)`
+      disjunct of the `is_some_and` predicate that gates the pool-grow retry —
+      there is no `match` here, which an earlier draft of this correction said;
+      the LINE number the draft before THAT carried was invalidated by
+      RQ-73-ISLANDPASS in this same release, which shifted THE REGION CONTAINING
+      THIS SITE by -22 and re-anchored the machine-readable mutation ledger for
+      exactly that drift. NOT the whole file: `arm_backend.rs` GREW by 70 lines
+      across that commit, and the test module moved +70, so "every site shifted
+      by -22" is false in both directions) to drive the pool-grow
+      retry — it is precisely the rung the reporter's `step` export hits. A
+      lane that believed the sentence would have scoped around a path that is
+      very much still there.
+
+      So every COMMITTED fixture for this class passes. #1318's residual is
+      `opt.wasm`, which is an ISSUE ATTACHMENT and not in this repository — the
+      exact criticism RQ-70-FALCONCORPUS made of v0.69, recurring one level up:
+      the CLASS has fixtures, the REPORTER'S MODULE does not.
+
+      A lane therefore CANNOT open with "fix opt.wasm". The last measured state
+      is v0.70's "7 of 17 functions skipped, all #1069 pool exhaustion /
+      GI-FPU-002", and scoping a fix against a number last measured two releases
+      ago is how this programme has repeatedly been wrong.
+
+      TWO HONEST SHAPES, in order:
+      (a) ASK cpetig to re-test on v0.72.0 and report the skip count.
+      (b) If it still fails, build a REDUCED FIXTURE that reproduces the shape
+          (7 of 17 declining) BEFORE scoping any fix, and commit it. That is
+          this artifact's `done-when`.
+
+      WHAT ACTUALLY HAPPENED: (a) WAS NOT NEEDED, and the premise above is
+      wrong. `errors.zip` on #1318 is not a log bundle — it contains `opt.wasm`
+      and `fused.wasm` THEMSELVES. So the module IS obtainable and was measured
+      here rather than by spending the reporter's time. Nobody had opened the
+      attachment in two releases, and a committed test file had written the
+      same false belief into its design rationale (corrected in this PR).
+
+      MEASURED at v0.72.0 with the reporter's own command line:
+
+        fused.wasm   rc=0, 0 of 21 skipped        (still clean, as at v0.70.0)
+        opt.wasm     rc=1, 7 of 17 skipped
+                     -> 1x #1069 (the `controller@0.10.0#step` export)
+                     -> 6x GI-FPU-002 (func_4/5/8/10/11/12)
+
+      Identical to the v0.70.0 status, which is what the code says should
+      happen: BOTH emit sites are untouched between v0.70.0 and v0.72.0
+      (`git log -L` over the exact ranges, with a positive control on the v0.72
+      island code that correctly reported 2 commits). The artifact's guess that
+      "v0.71 narrowed the VFP allocator twin, so the count may already have
+      moved" is therefore also refuted: v0.71's narrowing carries the #881
+      diagnostic, a different rung from the #1069 one `step` hits.
+
+      THE REDUCTION, which is what (b) delivers. Each of the six GI-FPU-002
+      functions was extracted into its own module and still declines. All six
+      contain a `block` with an f32 result, and an eight-line module carrying
+      only that shape declines identically — a VALUE-CARRYING BRANCH AT FLOAT
+      TYPE, which wasmtime validates and executes. The limit of the claim is
+      stated in the oracle: the minimal case shows the shape is SUFFICIENT, not
+      that it is the trigger in each of the six.
+
+        type  ARM              RISC-V    AArch64
+        i32   compiles         compiles  compiles
+        i64   #509 (named)     declines  compiles
+        f32   GI-FPU-002       declines  compiles
+        f64   GI-FPU-002 ph2   declines  compiles
+
+      The second finding is the DIAGNOSTIC: "an integer operation peeked an f32
+      (VFP) stack value — invalid wasm or an unlowered float op reached the
+      integer path" names the wrong subsystem and reads as though the input may
+      be malformed. It is not. That is why six declines in a real
+      flight-control module were never connected to a known gap, and AArch64
+      compiles all four, so the capability exists in this codebase.
+
+      These pins are `EXPECTED_DECLINES`, not `KNOWN`: the pin population
+      excludes decline pins by design — "a loud refusal is reach, not silent
+      wrongness" — so they correctly do not enter `known_open_pins`, which
+      RQ-73-PINDEBT must drive DOWN.
+
+      WHAT WOULD MAKE THIS WRONG. If the reporter answers that v0.72.0 compiles
+      their module, this lane is DONE at step (a) and the fixture is unnecessary
+      — record that and close, rather than building a fixture to justify the
+      artifact. A fixture for a bug nobody has is the same waste as a gate that
+      cannot fail.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-73-FALCONFIXTURE
+
+  - id: RQ-73-GATETRUTH-REC
+    type: system-arch-component
+    title: "Record: three v0.72 corrections do not do what they say — a pin that is a tautology, a key set with no mechanism, and a count where a name is meant"
+    status: implemented
+    description: >
+      FOUND BY v0.72's OWN ROUND-2 COLD REVIEW, recorded rather than carried,
+      and re-verified at the cut. All three are corrections THIS PROGRAMME MADE
+      that do not hold.
+
+      1. THE CENSUS PIN IS STILL A TAUTOLOGY FOR ITS NUMERIC HALF. v0.72 fixed a
+         pin that matched `0` by adding `over N artifact(s)` and pinning N with
+         `[1-9][0-9]*`. But `_pop = sum(1 for a in artifacts if a[1] == _cut)`
+         with `_cut = max(version)` is >= 1 whenever the line prints at all. The
+         reviewer EXECUTED the scenario the comment names — a newer release
+         directory stealing `_cut` — and population went 8 -> 1, authorised
+         8 -> 0, and the pin STILL MATCHED.
+
+      2. `FIELD_KEYS` HAS NO MECHANISM BINDING IT TO THE READ SET. Its own
+         comment claims that adding a new `fields.get(...)` read without listing
+         it "is a visible omission rather than a silent one". Nothing enforces
+         that: `grep -rn FIELD_KEYS` finds the definition and ONE use. And it is
+         blind to `carried-from` — the field RQ-73-ARCHMODEL's entire chain
+         claim rests on, carried by 13 artifacts and read by zero scripts — so a
+         mis-nested `carried-from` is exactly the R13 class and R13 cannot see
+         it.
+
+      3. `merge_gate` CHECK1 COMPARES THE COUNT, NOT THE NAMES:
+         `len(required) == len(REQUIRED_CONTEXTS) and not missing`. A fixture of
+         nine contexts named `Bogus 0..8`, all SUCCESS and none of the nine real
+         ones, returns `CHECK1=True` and `GATEOK`.
+
+      THE SHAPE THEY SHARE is the one this programme keeps paying for: a
+      correction verified in the direction that passes and not in the direction
+      that fails. Each was written with an explicit "can it fail?" rationale,
+      and each is wrong anyway — which is why the deliverable includes the
+      DEMONSTRATION for each, not only the fix.
+
+      SCOPE: derive `FIELD_KEYS` by an `ast` walk over the consumer's own
+      `fields.get(...)` calls the way `claim_check._pin_table` already does;
+      make CHECK1 `set(required) == set(REQUIRED_CONTEXTS)`; and pin the census
+      line on something that can actually be zero. Also fold in the two smaller
+      ones the same review found: `REQUIRED_CONTEXTS = []` passes silently, and
+      the rivet step's `| tee` has no `pipefail` inside a REQUIRED context.
+
+      WHAT SHIPPED — all three, each with the demonstration, plus the two
+      smaller ones.
+
+      1. THE CENSUS PIN IS REPLACED, NOT RE-TUNED. `_pop >= 1` cannot fail
+         because `_cut` is `max()` over the same set `_pop` counts, so no regex
+         over that number is worth anything. What CAN be wrong is WHICH release
+         `_cut` names: the release being cut is always ANCHOR_TAG's successor,
+         because the anchor moves in the planning PR and stays until the
+         release ships. The script now refuses otherwise. DEMONSTRATED with a
+         stray `artifacts/release-v0.99/`: the line became "v0.99 over 1
+         artifact(s) — 0 authorised", the OLD pin STILL MATCHED, and the new
+         check refused by name. The CI regex goes back to asserting the line's
+         SHAPE, which is all a regex there can honestly do.
+
+         MY OWN FIRST VERSION WAS THE SAME BUG. It appended to `failures` AFTER
+         the reporting loop, so it counted toward the exit code and was never
+         PRINTED — red with no reason. Caught only by running the
+         demonstration and seeing rc=1 with R3 as the only named failure. The
+         check now runs before the loop.
+
+      2. `FIELD_KEYS` IS DERIVED. `FIELD_KEYS_DERIVED` is an `ast` walk over
+         this module's own `fields.get("...")` calls — the move
+         `claim_check._pin_table` already makes one file over. The old comment
+         claimed listing a new read was "a visible omission rather than a
+         silent one"; nothing enforced it, so it was intent wearing the grammar
+         of a mechanism. An empty derivation raises at import rather than
+         quietly enforcing nothing.
+
+         `carried-from` is handled explicitly, because deriving from READS
+         cannot find a key nothing reads — that is the point of it. It is
+         carried 45 times across 16 artifact files and read by ZERO scripts, so
+         (44 was measured BEFORE the commit that wrote this sentence, and that
+         commit added the 45th — the number a sentence quotes about its own file
+         is invalidated by the edit that writes it. Note also that 45 counts
+         TOKEN occurrences in prose; as a structured FIELD it is carried by 13
+         artifacts, and those are different instruments),
+         a mis-nesting would change nothing and look right. R13 now covers it.
+         Measured on this tree: no artifact currently mis-nests it.
+
+      3. CHECK1 IS BY NAME. `set(required) == set(REQUIRED_CONTEXTS)`, with the
+         empty contract guarded separately because `set() == set()` and
+         `not []` are both True. DEMONSTRATED offline: nine contexts named
+         `Bogus 0..8`, all SUCCESS, previously returned CHECK1=True and GATEOK.
+         Reverting to the count form fails three of the new cases, `missing`
+         EMPTY in each — a gate refusing or passing while naming nothing.
+
+         This needed a seam: `decide()` is now a pure function of the rollup,
+         split from the fetching `gate()`. v0.72's review injected nine mutants
+         into this logic and FIVE survived `--self-test` because the self-test
+         could not reach it. Eight offline cases now do, which also closes the
+         residual RQ-73-STEP8 recorded and did not claim.
+
+      4. `REQUIRED_CONTEXTS = []` no longer passes — see 3.
+
+      5. THE RIVET STEP: THE ARTIFACT'S FIX IS REFUTED, THE DEFECT IS REAL.
+         `set -o pipefail` is what this artifact proposed and what the sibling
+         "Check coverage" step uses. MEASURED on this tree: `rivet validate`
+         with externals stripped exits 1 (40 errors, 555 warnings) — the
+         cross-repo/AP-001 gaps this step deliberately tolerates and classifies
+         by grep. A bare pipefail would have turned a REQUIRED context red
+         immediately and DEADLOCKED EVERY MERGE. So the step captures
+         `PIPESTATUS[0]` instead and refuses only outside {0,1}: measured, 2 is
+         a bad invocation and 127 is not-installed, both of which previously
+         produced a green required context over a validator that never ran.
+
+      WHAT WOULD MAKE THIS WRONG. If pinning the census population non-zero is
+      impossible without re-reding every planning PR — the reason the naive
+      `[1-9][0-9]*` was rejected in v0.72 — then the honest deliverable is to
+      DELETE the numeric pin and keep only the line-presence check, stating that
+      the number is unpinnable, rather than shipping a third pin that cannot
+      fail.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-73-GATETRUTH
+
+  - id: RQ-73-ISLANDPASS-REC
+    type: system-arch-component
+    title: "Record: cpetig's 4 KB+ functions with spanning control flow still refuse — branch resolution and island placement need ONE fixed point"
+    status: implemented
+    description: >
+      HELD OPEN ON THE v0.72 TAG via `issue-scope: outlives` on RQ-72-ISLANDS.
+
+      RE-MEASURED at the v0.72.0 cut, on the committed fixture:
+
+        synth compile scripts/repro/litpool_islands_345_branchspan.wat \
+          --target cortex-m7 --relocatable --all-exports --native-pointer-abi
+        -> LdrSym literal pool out of range (#345): imm12=9900 > 4095
+
+      WHAT v0.72 SHIPPED, and what it did not. Inline constant islands place a
+      pool where the 12-bit unsigned `LDR(literal)` offset can reach it, so a
+      function larger than 4 KB compiles — PROVIDED no local branch spans the
+      placement. Branch offsets are byte-resolved BEFORE the encode loop, so an
+      island inserted between a branch and its target moves the target and not
+      the branch. v0.72 REFUSES such placements rather than mis-targeting, which
+      is correct and is why the shape above still declines.
+
+      THE FIX IS A REAL PASS, and saying so is the point: islands change sizes,
+      which change positions, which change which branches need 32-bit encodings,
+      which change sizes again. That is LLVM's `ARMConstantIslandPass` shape and
+      it needs its own execution oracle. v0.72 deliberately did NOT invent it at
+      a release cut, because inventing it at a release cut is how the two silent
+      miscompiles below shipped in the first place.
+
+      TWO MEASURED MISCOMPILES v0.72 CAUGHT, carried here so the successor does
+      not re-learn them. Both compiled at rc=0 on modules v0.71 refused loudly:
+
+        an 8-byte island left a `br_if` pointing 8 bytes EARLY, into the block
+        it was meant to skip;
+
+        R_ARM_THM_CALL@0x1014 -> hw1=0xe002, the island's own `b.n +8` rather
+        than a BL, with the real BL at 0x101c still an unpatched `bl .`;
+
+        LDR.W lit@0x1010 imm12=0 — the imm12 patch landed INSIDE the island, so
+        the load returned code as a pointer.
+
+      The second and third were in the FIX for the first, found by a second cold
+      review run specifically to attack it.
+
+      WHAT SHIPPED, and the order it shipped in. The ORACLE LANDED FIRST, per
+      the gating rule, and it is written to ACTIVATE ITSELF: while the shape
+      refused it asserted only the pinned #345 decline, and the moment the
+      module COMPILES it requires bit-exact execution against wasmtime. So the
+      pass could not land and leave its own gate trivially green.
+
+        scripts/repro/islandpass_1331_spanning.wat
+        scripts/repro/islandpass_1331_execution_differential.py
+
+      The fixture closes the gap the v0.72 review named: the one module that
+      execution leg actually RAN "had no calls and one literal", and the two
+      miscompiles were exactly there. This one has a direct CALL inside the
+      spanned region and THREE literals — one before the span, one inside, one
+      after.
+
+      THE PASS. `place_literal_islands_fixedpoint` resolves branch offsets
+      against ISLAND-INCLUSIVE positions. The circularity is smaller than it
+      looks: an island only moves code AFTER it, so `island_walk` decides every
+      placement in ONE left-to-right pass; the iteration that remains is the
+      branch-encoding one that was always there. The emit loop no longer
+      decides anything — it OBEYS the plan, with a drift guard that refuses if
+      the pending-literal count at a planned placement differs from the
+      prediction. `island_branch_over` is the single source for an island's
+      byte length, used by both the walk and the emitter.
+
+      DELETED, because the North Star says the replacement is not done until
+      the thing it replaces is gone: `label_branch_spans` and the
+      `island_declined_for_branch` refusal, whose own message ended "serving
+      this shape needs branch resolution and island placement in one fixed
+      point". Keeping that sentence would have made it a false statement.
+
+      SC-5 CAUGHT THE INCOMPLETE VERSION, and it is worth recording. The first
+      build resolved branches in island-inclusive coordinates while
+      `validate_branch_targets` still sized the stream island-free, so the gate
+      FALSE-REJECTED a correctly-resolved branch. MISQUOTE CORRECTED: this
+      said the gate reported "not an instruction start". It says "not an
+      instruction BOUNDARY" — `git log -S "not an instruction start" --
+      crates/synth-backend/src/arm_backend.rs` returns NO commit, ever. The
+      phrasing quoted was this release's own new oracle's, attributed to the
+      compiler as if observed. A gate and the thing it gates must measure in the
+      same units; it now shares `island_walk`.
+
+      MEASURED after the change:
+
+        litpool_islands_345_branchspan.wat  REFUSED since v0.72 -> COMPILES
+        islandpass_1331_spanning.wat        5/5 args bit-exact vs wasmtime
+        litpool_islands_345_differential    165 byte-identical, 0 MOVED
+        island_offset_invariant_345.py      306 objects, 0 violations
+
+      POTENCY, proven by mutation on the shipped pass rather than asserted:
+      placing an island one instruction late is caught by the non-spanning
+      CONTROL; over-counting an island by 2 bytes leaves the control and the
+      compile intact and is caught by EXECUTION. An earlier mutation — the
+      v0.72 span guard disabled outright — was caught by execution while INV1
+      PASSED on the same object, which is the concrete demonstration that an
+      invariant check cannot see a branch that is mis-targeted but still lands
+      on an instruction boundary.
+
+      ONE DEFECT FOUND IN THE ORACLE ITSELF, recorded because it nearly
+      convicted a correct compiler: the harness resolved only R_ARM_ABS32 and
+      never patched R_ARM_THM_CALL, so the fixture's `bl` branched nowhere and
+      `big(0)` — the only argument whose path reaches the call — came back
+      wrong while the other four were bit-exact. A differential is only as good
+      as its own link step.
+
+      WHAT WOULD MAKE THIS WRONG. A fixed point that moves emitted bytes without
+      an execution oracle proving the new bytes correct is REFUSED, not
+      explained. `island_offset_invariant_345.py` (306 objects, 306 clean —
+      RE-DERIVED at this cut; the 304 written at plan time was never
+      re-measured when the lane landed, and sat in the same clause as
+      165/0 MOVED, which IS the post-lane number: two eras in one sentence) and
+      the byte-identity differential (165 identical, 0 MOVED) are the floor, not
+      the ceiling: neither can see a branch that is mis-targeted but still lands
+      on an instruction boundary, so the pass owes an EXECUTION differential
+      over modules with control flow spanning a placement.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-73-ISLANDPASS
+
+  - id: RQ-73-PINDEBT-REC
+    type: system-arch-component
+    title: "Record: known_open_pins went 27 -> 85 against a ratchet that says it must FALL — the board cannot answer whether anything is still broken"
+    status: implemented
+    description: >
+      THE HEADLINE, and it is the question the maintainer asked directly:
+      "we have a lot of issues and I have no clue if we fixed them".
+
+      MEASURED at the v0.72.0 cut, with the tool's own derivation
+      (`claim_check._pin_table`, NOT a hand count — a hand-rolled parser
+      disagreed with it three times while preparing this plan, which is the
+      recurring lesson about measuring this codebase):
+
+        known_open_pins          85 entries   baseline 27   +58   must FALL
+        known_open_pinned_cases 158 cases
+
+        selector_parity_197_differential.py          20 entries /  40 cases
+        invalid_accept_1207_differential.py          39        /  39
+        false_reject_1229_differential.py            12        /  12
+        self_contained_boot_sweep_1189_differential   6        /  59
+        ra003_join_1230_differential.py               4        /   4
+        aarch64_operand_class_1231_differential.py    3        /   3
+        home_alias_class_1189_differential.py         1        /   1
+
+      WHY THE NUMBER IS THE ANSWER. Each pin is a CI-wired oracle that OBSERVES
+      a divergence on the LIVE compiler and passes over it, keyed to an issue
+      with an exact count. So the pin count is the still-broken count; it is not
+      an opinion about the board. RE-DERIVED at this cut, because the first
+      draft said "several ... are TITLED SILENT MISCOMPILE" and ZERO of the
+      eight pinned issues' titles contain that phrase — exactly one (#1207)
+      matches "accepts an INVALID module". What the titles DO say is the
+      same class in other words: "is wrong on both" (#1215), "folds to the
+      constant 0" (#1223), "loses its value" (#1241), "refuses its own
+      emitted stream" (#1230). The point stands; the sentence carrying it
+      did not.
+
+      RQ-66-PINDEBT exists to stop exactly this: "a release that ends with more
+      pins than it began is red; adding a pin is paid for by closing one, or by
+      a `waivers:` entry with a written reason in the same PR". The ratchet has
+      been satisfied by WAIVERS rather than by fixes, and the number MORE than
+      tripled (27 -> 85 is 3.15x; "nearly tripled" understated this
+      artifact's own headline in the direction that makes it less alarming)
+      while every release stayed green.
+
+      AND THE BOARD IS NOT OLD, which is the part that surprised. 40 open
+      issues; exactly ONE older than 30 days (#242, an epic) and NOTHING over
+      six months. The problem is not age — 28 of 40 have not been touched since
+      the day they were filed, most from a two-week burst during the v0.65/v0.66
+      oracle work.
+
+      THREE DELIVERABLES.
+      (a) Drive `known_open_pins` DOWN. Every removed pin is a fix or a pin
+          proven obsolete, and either way the oracle must still DISCRIMINATE
+          afterwards — shown by mutation, not by the suite staying green.
+      (b) Re-verify the UNPINNED open issues against the v0.72.0 binary.
+          (NO COUNT IS QUOTED HERE, on purpose. Two stood here and neither
+          derives: first 28, which was the untouched-since-filed figure from
+          eight lines above reused for a different set, then 33, whose stated
+          derivation does not reproduce — reconstructed at the plan commit the
+          board is 41 open, so 41 - 7 pinned = 34, and 40 is reachable only by
+          silently excluding #1373, this artifact's own tracking issue. The
+          board size moves under the release's own activity, so the set is
+          "every open issue carrying no pin", derived when you run it.)
+          The pin method says nothing about them, so each needs "still fails,
+          repro attached" or "no longer reproduces, closing with the command".
+      (c) Make a STALE pin visible: a pin whose issue is already CLOSED is debt
+          with no owner and nothing notices today. `scripts/stale_pin_check.py`
+          is that tripwire and is this artifact's `done-when`.
+
+      WHAT WAS AND WAS NOT ACHIEVED, because the framing above reads as three
+      things done and one of them was not:
+      (a) NOT ACHIEVED. `known_open_pins` ends this release at 85 — the value
+          it began at, re-derived on the merged tree by `claim_check --metric`.
+          No pin was closed by any lane. What shipped is the attribution that
+          makes the number mean something, not a reduction of it.
+      (b) PARTIAL. The two EXTERNAL-REPORTER issues in that set, #1318 and
+          #1331, were re-verified against a binary built from main this
+          release; the rest were not.
+      (c) DELIVERED, and it is what `verified-by` points at.
+      This is why the artifact carries `issue-scope: outlives`: #1373 asks a
+      wider question than the tripwire answers, so the tag does not close it.
+
+      WHAT (c) FOUND, and it is the theme's own answer. The tripwire has
+      exactly ONE specimen in the whole pin population, and it is the
+      sharpest possible form of "is it still broken?":
+
+        #1229 was CLOSED, stateReason COMPLETED, on 2026-09-10T02:37:12Z —
+        while `false_reject_1229_differential.py` pinned, and still pins,
+        130 false rejections of VALID spec functions across 12 (file,
+        backend) cells. RE-RUN on a binary built from main at 6d167f0f with
+        CI's own `cargo build -p synth-cli`: 12/12 cells, TOTAL=130, every
+        cell equal to its pin. The pins are exact in BOTH directions, so the
+        oracle being green IS the statement that nothing moved.
+
+      HOW IT CLOSED, which is the mechanism worth keeping. PR #1246 —
+      "four v0.65 findings WATCHED" — shipped that oracle and says in its own
+      body "filed as watched, not fixed". Its explicit reference line is
+      correct (`Refs #1207 #1229 #1230 #1231`). But two lines above, a
+      sentence describing what a HYPOTHETICAL future fix would achieve
+      contains a closing keyword immediately followed by this issue's number.
+      GitHub's parser does not read tense, intent, or the sentence around it.
+      The merge landed at 02:37:11Z; the close event is 02:37:12Z, one second
+      later, with no comment. The other three issues in the SAME PR are all
+      still open — only this one contained the substring. `stateReason:
+      COMPLETED` here is GitHub's default for a keyword-close, not a human
+      judgement: nobody ever asserted this was done.
+
+      This is the repo's own documented failure mode (a PR body once
+      auto-closed a live external blocker from inside a DENIAL), recurring
+      two weeks after the oracle that could see it was already running.
+      ACTION TAKEN: the evidence was posted to #1229 and the issue REOPENED,
+      which is what moved this gate red -> green. The red half is therefore a
+      REAL state change, not a planted fixture.
+
+      TWO DERIVATION DEFECTS CAUGHT BY REFUTING COMMANDS, both recorded
+      because each would have shipped a false number:
+        - A first pass reported #539 as a second stale pin. The parity table
+          holds `('#539-grow-fails', 1)` in the SAME tuple position a real
+          issue reference occupies, and its own comment reads "Recorded with
+          this reason, NO ISSUE: the divergence is a capability boundary, not
+          a miscompile". #539 IS closed, so an unanchored `#(\d+)` reports 14
+          deliberate, documented envelope pins as debt. The match is now
+          anchored at both ends.
+        - A first pass printed "105 pins" against a `known_open_pins` ratchet
+          of 85, because a table serving two issues was counted at full size
+          against each. The checker now ASSERTS 68 issue-charged + 17
+          reason-charged == 85, reconciling against the independent ratchet —
+          and that assertion immediately caught it silently dropping 3
+          entries whose value referenced a named constant, not a literal.
+
+      WHAT WOULD MAKE THIS WRONG TO BUILD. If the pins are mostly CORRECT
+      suppressions of intended declines rather than wrong answers, the number is
+      not debt and driving it down is theatre. AUDIT THAT FIRST: sample the
+      tables and confirm each entry records a DIVERGENCE the oracle observed,
+      not an `EXPECTED_DECLINE`. The population's stated inclusion criterion
+      says divergence — the criterion itself has never been audited against the
+      entries.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-73-PINDEBT
+
+  - id: RQ-73-SC5-REC
+    type: system-arch-component
+    title: "Record: SC-5 no longer gates the final stream — validate_branch_targets runs BEFORE island insertion"
+    status: implemented
+    description: >
+      FOUND BY v0.72's ROUND-2 COLD REVIEW. `validate_branch_targets` is called
+      at `arm_backend.rs` immediately after `resolve_label_branches`, and its own
+      docstring says it "hard-gate[s] every branch target onto the
+      instruction-start set of THE FINAL STREAM".
+
+      Since v0.72 the stream it gates is no longer final: inline literal islands
+      are inserted afterwards, inside the encode loop, and nothing re-validates.
+      The #740/#930 belt-and-braces gate was silently weakened to cover a PREFIX
+      of the pipeline.
+
+      WHY THAT MATTERS PARTICULARLY HERE. The island placement guard is now the
+      ONLY protection against a mis-targeted branch, and v0.72 shipped TWO
+      demonstrations that a first attempt at such a guard is incomplete: the
+      branch-span guard missed four offsets recorded from `code.len()` (the `Bl`
+      relocation, `MovwSym`, `MovtSym` and `LdrSym`'s `ldr_offset`), and both
+      resulting miscompiles compiled at rc=0. A defence-in-depth gate that has
+      quietly stopped covering the shipped bytes is the wrong thing to be
+      relying on a single guard instead of.
+
+      SCOPE: re-run the SC-5 boundary check over the FINAL byte stream — or over
+      `arm_instrs` plus the island offsets — after the encode loop, and prove it
+      fires by constructing a target that lands mid-instruction. The v0.72
+      reproduction is the starting point: an 8-byte island left a `br_if`
+      pointing 8 bytes early.
+
+      WHAT SHIPPED. Two things, and the first was already done by
+      RQ-73-ISLANDPASS: `validate_branch_targets` now derives positions from
+      `island_walk`, the SAME walk the branch offsets are resolved against, so
+      it measures in post-island coordinates. It also FIRED on exactly this
+      class during that lane, observed rather than argued — with the fixed
+      point half-applied (offsets island-inclusive, gate still island-free) it
+      refused on exactly that class. NOTE the wording: the in-compiler gate
+      says "not an instruction BOUNDARY". An earlier draft quoted it as
+      "not an instruction start", which is this file's own oracle's phrasing
+      and something the compiler has never emitted
+      (`git log -S "not an instruction start" --
+      crates/synth-backend/src/arm_backend.rs` -> no commit, ever. The
+      PATHSPEC is load-bearing: without it the same command now returns a
+      commit, because THIS ARTIFACT introduced the string into the tree).
+
+      THE SECOND THING IS THIS ARTIFACT'S OWN `done-when`, because the artifact
+      is explicit that moving the call site without a demonstration "would
+      restore the wording and not the guarantee":
+      `scripts/repro/sc5_postisland_345.py` DECODES the emitted `.text` by
+      Thumb-2 rules and builds the instruction-start set INDEPENDENTLY of
+      anything the compiler recorded, then requires every branch target to be a
+      member. It consults the bytes, not the bookkeeping — the v0.72 lesson
+      that "a checker which consults the same bookkeeping that was wrong will
+      agree with it".
+
+      POTENCY IS FROZEN, NOT ARGUED. It carries the `.text` of the branch-span
+      fixture emitted by a build with `island_walk`'s size arithmetic perturbed
+      by +2, which drives targets two bytes into the SECOND halfword of a
+      32-bit instruction; the oracle must FLAG it, and CI greps for that line.
+      Producing those bytes ALSO required neutering the in-compiler SC-5 gate,
+      which is itself the evidence that gate now covers the post-island stream:
+      nothing else would emit such an object.
+
+      THE REFUTATION THE ARTIFACT ALLOWS WAS CHECKED AND DOES NOT APPLY. This
+      does not duplicate `island_offset_invariant_345.py`: that oracle checks
+      RELOCATION and LITERAL invariants and says nothing about branch targets.
+      The v0.72 miscompile proves the gap in the other direction too — INV1
+      PASSED on an object whose `br_if` pointed 8 bytes early.
+
+      WHAT WOULD MAKE THIS WRONG. If re-validating the final stream duplicates
+      what `island_offset_invariant_345.py` already proves from the emitted ELF,
+      then the honest deliverable is to say so and DELETE the stale docstring
+      claim rather than add a second checker — SC-5 is a system constraint, and
+      a constraint enforced twice badly is worse than once well.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-73-SC5
+
+  - id: RQ-73-STEP8-REC
+    type: system-arch-component
+    title: "Record: #1269's step-8 deliverable is implemented and unreachable — squash_fidelity is called only by its own self-test"
+    status: implemented
+    description: >
+      AUTHORISED FOR CLOSURE at the v0.72 tag and DELIBERATELY NOT CLOSED,
+      because reading the issue text against what shipped says one of its two
+      asks is not done. Re-measured at the cut:
+
+        grep -n squash_fidelity scripts/*.py scripts/*.sh
+          merge_gate.py:75  def squash_fidelity(...)
+          merge_gate.py:219  <- self_test()
+          merge_gate.py:222  <- self_test()
+
+        grep -cE 'git diff' scripts/merge_ritual.sh   -> 0
+
+      Ask 1 (CHECK2 detects a stale BRANCH, not a stale base pointer) is
+      DELIVERED and WIRED: `branch_currency` is reached from `gate()`, which
+      `merge_ritual.sh` calls, and it ran on all eleven v0.72 merges — refusing
+      #1367, where the artifact was wrong and the gate was right.
+
+      Ask 2 is implemented and has no caller. The ritual computes NO post-merge
+      diff at all, so the recorded number the issue is about is still not
+      recorded by any committed script. v0.72 produced the attestation BY HAND
+      for all eleven PRs (every one 0 files) and wrote it into the cold-review
+      record — which is evidence, and is not the mechanism the issue asks for.
+
+      THIS IS THE RELEASE'S OWN THEME LANDING ON THE LANE MEANT TO FIX IT:
+      something built, and out of reach of the party that needs it. Closing on
+      "the function exists" would be precisely the move #1250 was filed against.
+
+      SCOPE: call `squash_fidelity()` from `merge_ritual.sh` after the merge and
+      record the verdict, so the number exists without a human producing it. A
+      second residual, recorded by v0.72's cold review rather than carried
+      silently: `gate()` has NO offline test, so CHECK1/CHECK2/CHECK3b are
+      exercised only against the live API and five of nine injected mutants
+      survived `--self-test`. (AS FILED. CLOSED WITHIN THIS RELEASE by the
+      sibling lane RQ-73-GATETRUTH — see the residual note below.)
+
+      WHAT SHIPPED. `merge_gate.py --squash-fidelity <PR>` gives the function
+      a caller, and `merge_ritual.sh` invokes it after every merge it confirms
+      — so the number exists without a human producing it, which is precisely
+      what ask 2 asked for and what v0.72's eleven hand-made attestations were
+      not.
+
+      THE ARTIFACT'S OPEN QUESTION IS ANSWERED, and the answer is not the
+      obvious one. It asks whether the head refs are "durably fetchable". Via
+      the BRANCH they are not: the ritual merges with `--delete-branch`, so by
+      the time a post-merge diff could run `origin/$HEADREF` is gone. Via
+      `refs/pull/<N>/head` they are — measured on #1374, whose branch
+      `plan/v0.73` has 0 refs on origin while the pull ref still resolves to
+      0ccc8508 and the diff computes. So the deliverable does not have to
+      degrade, but only because it uses the right ref.
+
+      VALIDATED on real history rather than a fixture — every merge of this
+      release, including two whose branches were already deleted:
+
+        #1375  FAITHFUL (0 lines)  87f66957 -> 4d673950
+        #1376  FAITHFUL (0 lines)  d3209dd7 -> 4a76de5e
+        #1377  FAITHFUL (0 lines)  b7f582fa -> ca1e889a
+
+      INDETERMINATE IS NOT A PASS. When the branch was stale the diff contains
+      main's advance and the number proves nothing — the condition that held
+      silently for 45 merges before #1268 — so that verdict returns non-zero.
+      The call is ADVISORY by placement, not by strength: it runs after the
+      merge has already happened, so it REPORTS, and the ritual prints a loud
+      line when the verdict is not FAITHFUL.
+
+      RESIDUAL AS FILED — AND CLOSED BEFORE THE TAG, by a sibling lane rather
+      than by this one. When this artifact was written `gate()` had no offline
+      test, so CHECK1/CHECK2/CHECK3b were exercised only against the live API
+      and five of nine injected mutants survived `--self-test`. RQ-73-GATETRUTH
+      then split `decide()` out of `gate()` in this same release and drove it
+      from eight offline cases; `merge_gate.py --self-test` now runs 19 checks,
+      re-derived at this cut. This lane did not claim that work and does not
+      claim it now — it is recorded here because a residual that outlives its
+      own fix is a false statement the next release would inherit.
+
+      WHAT WOULD MAKE THIS WRONG. If the post-merge diff can only be computed
+      from head refs that are not durably fetchable, then recording it
+      automatically is not possible and the honest deliverable is to say so in
+      the conformance slot rather than to ship a check that silently degrades.
+      v0.72 found the refs WERE fetchable for all eleven PRs — check whether
+      that holds generally before building on it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-73-STEP8

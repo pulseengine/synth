@@ -5,18 +5,7 @@ artifacts:
     status: implemented
     title: "synth-test's WAST parser counts the float assertions it cannot grade instead of dropping them"
     description: >
-        synth_test::WastParser drops every assert_return whose arguments or
-        results are not i32/i64, logs only at debug level, and increments no
-        counter. On the vendored spec suite that is most of the value-checking
-        assertions, so a consumer that grades results gets a confident zero for
-        every float file.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: Parse one f32
-        spec file with WastParser and read whether any counter or declined count
-        reports the dropped assertions; if it does, the defect is gone.
-        CITATION: #1570 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      `synth_test::WastParser` shall count, by reason, each assert_return it drops as unrepresentable, as the unit test `unrepresentable_directives_are_counted_by_reason_1570` checks.
     tags:
       - feature-loop
       - process

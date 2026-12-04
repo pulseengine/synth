@@ -1,0 +1,509 @@
+# Narrative records split from the requirements in artifacts/release-v0.80.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-80-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Recurring N/A, eighteenth filing: feature-loop steps 1-2 (spar AADL -> WIT) skipped again, blocker still open"
+    status: proposed
+    description: >
+      EIGHTEENTH consecutive skip of feature-loop steps 1-2. THE ORDINAL IS DERIVED BY ARTIFACT
+      IDENTITY, NOT BY TAG SET, and stated with the commit it is true at: there are 17 PRIOR
+      filings, v0.63 through v0.79 inclusive with no gaps, so this is the EIGHTEENTH, and `ls
+      artifacts/release-v*/RQ-*ARCHMODEL*.yaml | wc -l` returns 18 at any commit containing this
+      file. Deriving it by tag set is wrong — v0.77's tag-keyed census returned 14 where the
+      answer was 15, because v0.65's filing predates the five-tag vocabulary.
+
+      BLOCKER: pulseengine/spar#445 — spar accepts property associations from UNDECLARED property
+      sets silently (rc=0), so an invented property is indistinguishable from a satisfied one,
+      which is disqualifying for generating WIT from AADL. Re-check its STATE before its body.
+
+      THIS ARTIFACT MUST KEEP BOTH HALVES OF ITS TAG CONJUNCTION. The step 1-2 matcher needs
+      `"feature-loop" in tags` AND `tags & {aadl, spar}` AND a non-empty `issue:`. It has gone
+      INVISIBLE to the conformance gate three times (v0.65, v0.69, v0.75) because one half or the
+      other was dropped, and the whole point of the filing is to keep a deferral VISIBLE.
+
+      REFUTING COMMAND: `gh issue view 445 --repo pulseengine/spar --json state` and
+      `python3 -c "import sys; sys.path.insert(0,'scripts'); import loop_conformance_check as L;
+      c=L.Check('v0.80.0','pulseengine/synth');
+      print(L.find_filed_steps12_decision(c.load_checkout_docs(),'v0.80'))"`.
+      THE FORM FIRST PUBLISHED HERE DID NOT RUN, and the reason is worth stating because the obvious
+      diagnosis is also wrong. It passed the STRING `'docs'` as the first argument, but the parameter is
+      `docs: list[tuple[str, object]]` — a list of (path, parsed-doc) pairs, built by
+      `Check.load_checkout_docs()`. Passing a string iterates its CHARACTERS and fails to unpack `'d'`
+      into two values, so it raises `ValueError: not enough values to unpack (expected 2, got 1)`. That
+      error reads like a tuple-return mistake and is not one: the function returns `dict | None`.
+      Invoked correctly it returns RQ-80-ARCHMODEL with `stale=False`, so the CLAIM was always true and
+      only the published command was broken. If spar#445 is closed, the deferral's ground is gone; if
+      the matcher returns None, the tags are wrong.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-ARCHMODEL
+
+  - id: RQ-80-CLOSEGATE-REC
+    type: system-arch-component
+    title: "Record: A vacuous close set collapses every per-issue closure verdict into one generic line, in the one path that discards its exit code"
+    status: implemented
+    description: >
+      FOUND AT THE v0.79 CUT and filed as #1454. `issue_closure_check.check()` returns on an
+      empty authorised-and-held-open set BEFORE the loop that compares the window's closures
+      against `prior_attribution`. The gate still reds — that detail was corrected mid-release,
+      the first version of the finding wrongly said the guards were "off" — but every per-issue
+      verdict collapses into one remark about artifact hygiene.
+
+      WHAT IS ACTUALLY LOST is the actionable instruction. Measured in the vacuous state,
+      closing an issue a PRIOR release held open produces no named "reopen it"; on a non-vacuous
+      tree it produces exactly that, by name. And at the time this artifact was filed
+      `scripts/tag_release.sh` ran the gate behind `|| echo`, so there its exit code was discarded
+      entirely — v0.79 had to re-run it by hand to get an enforced verdict. THAT HALF WAS CLOSED
+      LATER IN THIS SAME RELEASE by RQ-80-RITUAL3 (PR #1466): the call now captures `G5=$?` and
+      reports it.
+
+      WHY A RELEASE LANDS IN THAT STATE: R12 rightly forbids `issue-scope: outlives` beside a
+      non-claiming status, so a release whose artifacts are ALL non-claiming cannot populate
+      `held_open` at all. v0.79 had eleven artifacts, all `proposed`, and derived `0 authorised,
+      0 held open`. One artifact corrected to a claiming status was the single field that took
+      the release out of the early return.
+
+      DO NOT FIX THIS BY LOOSENING R12 — its reasoning is sound and v0.79 tried the other way
+      first, reddening ten artifacts with a correct message. The suggested shape is in the issue:
+      run the closure loop unconditionally and report vacuity as a finding about the authorised
+      set.
+
+      REFUTING COMMAND: construct a vacuous tree and call `check(root, "v0.80", closed={<an
+      issue a prior release held open>})`. If a named "reopen it" appears, this is already fixed.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-CLOSEGATE
+
+  - id: RQ-80-JESSDIVERGE2-REC
+    type: system-arch-component
+    title: "Record: The mechanism has been wrong TWICE — not identity, not a lagged attitude: the gravity-compensation addend contributes nothing to the translational sub-vector"
+    status: proposed
+    description: >
+      CARRIED, and REWRITTEN A SECOND TIME at 2026-10-02 because the reporter refuted the mechanism
+      this artifact asserted. THAT IS THE HEADLINE: this lane's named mechanism has been wrong TWICE
+      — first "an identity rotation", then "a lagged or stale attitude read" — and both were caught
+      by measurement rather than by review. It is the clearest case in the release for running a
+      refuting command before building on an artifact, and the done-when below is written so a third
+      wrong mechanism cannot be built on quietly.
+
+      THE LAGGED ATTITUDE IS REFUTED, and the reporter retracted their own hypothesis on their own
+      evidence. They built a QEMU TCG memory tracer (QEMU 11.1.1 accepts `--plugin` and ships none,
+      so it had to be written) and found the persistent quaternion at wasm offset `0xac18` is
+      BIT-IDENTICAL between ARM and wasmtime at ticks 1, 2, 3, 15 and 16. A stale or lagged attitude
+      would show at that offset. It does not. The attitude STATE agrees across every tick boundary;
+      only what is computed FROM it diverges.
+
+      SO THE ORACLE SHAPE THIS ARTIFACT PREVIOUSLY REQUIRED IS WRONG and is withdrawn rather than
+      left to be built. The previous done-when demanded a join sweep over "a value written this
+      iteration and read after a call INSIDE A LOOP". The reporter states plainly that is not where
+      this is, at least not for the quaternion. Building it would have spent the lane on the wrong
+      instrument.
+
+      THE SIGNATURE, which is what replaces the mechanism, from a whole-memory diff of both runtimes
+      (the module is fused `--memory shared` and the image maps linmem at `0x20000000`, so the same
+      offset means the same thing on both sides): SIX fields differ in the return area and ALL SIX
+      disagree in SIGN — `pos-n/e/d` and `vel-n/e/d`, exactly the translational sub-vector. What
+      AGREES is exactly the quaternion, the gyro passthrough and the innovation. Classified rather
+      than counted: 744 MASKED (ARM still holds the harness's `0xdeadbeef` paint where wasmtime
+      zero-inits; NEITHER wrote them, and counting them would be a vacuous positive), ZERO OMITTED
+      STORES, 11 ULP-CLOSE and 217 DIVERGENT. Zero omitted stores is load-bearing: the lowering is
+      not DROPPING writes, it computes different values. And the fit `vel-d(n)/(n*g*dt)` = 1.0000 to
+      1.0003 over sixteen ticks, so ARM's `vel-d` is UNCOMPENSATED GRAVITY.
+
+      THE HORIZON WAS THEN EXTENDED 64x BY THE REPORTER, and this artifact failed to record it for a
+      release despite instructing its own reader to check the newest comment first. At n=1024 the ratio
+      reaches 1.0086, `vel-d` is +1.0132e+01 (descending at 10.1 m/s) and `pos-d` is +5.1795e+00 against
+      the free-fall integral 1/2*g*t^2 = 5.14 m — within 1%, which is exactly what "the
+      gravity-compensation addend contributed nothing" predicts. The quaternion is STILL bit-identical at
+      tick 1024, so 64x more integration does not disturb the attitude state. The reporter escalated this
+      to their own hazard tracking (H-003 / SC-003, "Bounded is violated, measured").
+
+      THE LINK BASE IS DERIVED, and it is this lane's own contribution so far. The reporter supplied
+      pc-level data and explicitly refused to guess the function mapping ("AFD-127 was exactly that
+      mistake, an inferred field layout reported as computed"). `D = +0x2e4`, so
+      `linked_addr = cascade.o .text offset + 0x2e4`. The first attempt — treating the pcs as
+      `cascade.o` offsets directly — put them on non-instruction boundaries and on `movw r5, #0x0`
+      as a "quaternion read", which is that same error one level over, so it was not reported.
+      The derivation instead required all nine pcs to land on instructions whose KIND matches the
+      role given (six loads, three stores): 285 offsets land on some instruction and the kind filter
+      leaves exactly ONE.
+
+      AND THE OPERANDS CONFIRM IT INDEPENDENTLY, which is stronger than the 1-in-285: the stream
+      computes `movw r12, #0xac10` / `#0xac14` / `#0xac18` then `ldr.w r3, [r11, r12]`, and those
+      literals ARE the reporter's traced offsets, including `0xac18`. Only access KINDS were fed into
+      the search, never the addresses. All nine pcs fall inside `ekf@0.10.0#estimate`; the six reads
+      are integer `ldr.w rX, [r11, rY]` through the linear-memory base, which independently
+      corroborates this release's structural pass (zero f32 instructions in that function touch
+      `r11`). Incidentally `0xac10` is compared against 0 then written `0xFFFFFFFF` and `0xac14` is
+      compared against 1, while only `0xac18` crosses into a float register — tag/flag words ahead of
+      a payload, consistent with the reporter's layout rather than inferred onto it.
+
+      WHERE IT IS NOT: the state. WHERE TO LOOK: the translational computation. The 208-word run
+      `0x2000ac9c`-`0x2000afd8` is read by pcs `0x2250`/`0x2274`/`0x2298`, which map to
+      `.text+0x1f6c`/`+0x1f90`/`+0x1fb4`. Given the gravity fit, the question is where gravity is
+      subtracted — or is not.
+
+      WHAT REMAINS SETTLED, so it is not re-derived: the RETURN-ABI class (#1450) stays ELIMINATED and
+      the reporter independently agrees with the reasoning. The VFP frame-slot class is eliminated at
+      SLOT granularity (33 slots, 33 written, 33 read, matched sets) — which is what was
+      measured and reported; `132` is only `33 x 4` and saying "bytes" reads stronger than the evidence.
+      Caller-saved S-register clobber is NOT SUPPORTED but NOT eliminated, because that analyser's
+      POSITIVE CONTROL CAME BACK EMPTY — and the reporter's zero-omitted-stores result is independent
+      of it either way. The v0.79 home-alias elimination still rests on an in-session sweep nothing in
+      the tree reproduces.
+
+      TWO LIMITS THE REPORTER STATED ABOUT THEIR OWN INSTRUMENT, carried rather than queried: value
+      identity only works for DISTINCTIVE values, and 15,193 of 15,295 stored values go to <= 8
+      addresses, so the tracer CANNOT see a stale copy of the TICK-1 quaternion, which is the identity
+      (1,0,0,0) — ticks 2 onward are covered and "no stale copy" is a claim about those. And their
+      first predicate returned 54,251 events over 1,662 address pairs including symmetric ones,
+      reported as "the predicate is not specific" rather than as 1,662 defects.
+
+      VERSION, settled and no longer worth re-checking: 0.79.0 lowers this module BYTE-IDENTICALLY to
+      0.77.0 across every artifact, controlled by showing the two compilers genuinely differ
+      (`4b29826f` vs `3913abee`, self-reporting 0.77.0 and 0.79.0). Scoped to this module with these
+      flags.
+
+      RULE 4 BINDS AND IS NOT SOFTENED BY ANY OF THE ABOVE: committing an oracle is NOT progress on
+      #1436. Only naming the defect is. The link base is useful to the reporter and still is not
+      progress on their build.
+
+      REFUTING COMMAND — and this artifact is the reason the rule exists, so run all three parts.
+      READ THE THREAD'S NEWEST COMMENT FIRST: this description has been overtaken twice, and both
+      times the new evidence arrived between ticks. Then `gh api
+      repos/pulseengine/jess/contents/repro/synth-1436` must still list the two modules. Then
+      `grep -rl 1436 scripts/repro/ crates/*/tests/`; if that is non-empty an oracle already landed and
+      this lane starts from the disassembly instead.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-JESSDIVERGE2
+
+  - id: RQ-80-LADDER-REC
+    type: system-arch-component
+    title: "Record: Reach has had no live number for SIXTEEN releases, and the pair the theme requires is unpinned for the third release running"
+    status: proposed
+    description: >
+      `docs/status/ACCEPTANCE_LADDER.md` still reads v0.63, measured 2026-09-06 at `e3a09ac2`.
+      v0.64 through v0.79 have shipped since. Every statement about synth's reach is therefore a
+      statement about a tree sixteen releases old, which CLAUDE.md's own rule forbids publishing
+      beside a performance comparison.
+
+      THE BLOCKER IS UNCHANGED AND IS NOT CORPUS LOSS: the 243-module corpus is UNMOUNTED at
+      `$WORK/corpora/wasm-243`. `$RELEASE_HOST` resolves and answers on port 22 but
+      returns `Permission denied (publickey,password,keyboard-interactive)`. Attempting passwords
+      stays DECLINED. The human action that would unblock it is mounting that volume or granting
+      key auth on that host; nothing in this repo can.
+
+      SAY THE CONSEQUENCE RATHER THAN LETTING IT ACCUMULATE: v0.78 pinned neither half of the
+      reach-floor/cost-ceiling pair, v0.79 pinned neither, and v0.80 inherits an unpinned pair
+      for the THIRD release running. Pinning the cost ceiling alone is the alternating the theme
+      forbids, because it lets a release buy cost wins with reach losses and stay green. So the
+      honest options are: the corpus mounts and BOTH are pinned, or neither is and the artifact
+      says so again — but a third silent carry is how a theme becomes decoration.
+
+      Keep the `+no-optimize` rung labelled STRUCTURALLY INERT: every ladder invocation passes
+      `--relocatable`, forcing the direct selector, so it can only ever report +0. A rung that
+      cannot move reported as a measured zero is a gate-that-cannot-fail inside a measurement
+      harness.
+
+      REFUTING COMMAND: `head -6 docs/status/ACCEPTANCE_LADDER.md` and `test -d
+      $WORK/corpora/wasm-243`. If the header names a recent release, or the path exists,
+      this premise is dead.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-LADDER
+
+  - id: RQ-80-NPM-REC
+    type: system-arch-component
+    title: "Record: The npm package is TEN releases behind and no release check asserts npm publication at all"
+    status: implemented
+    description: >
+      FOUND WHILE VERIFYING v0.79.0's PUBLICATION. `@pulseengine/synth` on npm has
+      `dist-tags.latest = 0.69.0`; versions 0.70.0 through 0.79.0 are ALL missing. The `Release
+      NPM` workflow has failed on every one of its last ten runs (2026-09-22 to 2026-10-01),
+      each time at the same step — `Preflight — verify npm auth`.
+
+      THE PREFLIGHT IS NOT THE DEFECT; it is the only part working. It refuses before publishing
+      rather than pushing an unauthenticated artifact, so nothing wrong was ever published. The
+      defect is that a loud, repeated refusal went unacted on for ten consecutive releases.
+
+      WHY IT STAYED INVISIBLE, which is the part this lane must fix: every release report in that
+      period states that THREE release workflows succeeded — `Release`, `Publish to crates.io`,
+      `Signing E2E` — and all three genuinely did. `Release NPM` is a FOURTH. Counting three
+      successes is true while omitting a fourth that always fails. The exit condition also asks
+      only "are the 12 crates in `scripts/publish.rs` live?", which is the cargo surface; npm has
+      no equivalent assertion anywhere. So a shipped artifact went missing ten times behind an
+      accurate-sounding sentence. Same shape as #924 and as the theme (#1461).
+
+      The credential itself is NOT assumed to be the cause and is not this lane's to rotate —
+      whoever holds it should check it; the step's own output names the auth check.
+
+      REFUTING COMMAND: read `dist-tags.latest` from
+      `https://registry.npmjs.org/@pulseengine/synth`. If it names a recent release, the gap
+      closed without this lane.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-NPM
+
+  - id: RQ-80-PAGESIZE2-REC
+    type: system-arch-component
+    title: "Record: The pagesize oracle landed and the capability did not — ship (pagesize 1) so a per-domain tenant stops costing 64 KiB"
+    status: proposed
+    description: >
+      CARRIED from v0.79 at `disposition: partial`. The ORACLE landed and is CI-wired in
+      `spec-suite.yml`; the CAPABILITY did not.
+
+      THIS LANE IS THE SECOND HALF OF A DELIBERATELY ORDERED PAIR, not a gap — and an earlier
+      draft of this artifact got that wrong, which is this release's own theme landing on its own
+      plan. `(pagesize 1)` is LOUD-REFUSED today, by `refuse_custom_page_size()` at
+      `crates/synth-cli/src/main.rs:3701`, landed as RQ-69-PAGESIZE (#1315, gale's ask) and PINNED
+      by `crates/synth-cli/tests/refuses_custom_page_size_1315.rs`. A test that pins the behaviour
+      makes it a DECISION, so this lane REVERSES a decision with evidence rather than fixing an
+      oversight — and the decision's own docstring states the order: "Honouring the declared size
+      is capability work with its own oracle and is NOT what this does — gale asked for the refusal
+      first, in that order."
+
+      AND `__synth_mem_size_N` ALREADY EXISTS. It is emitted SHN_ABS carrying the declared initial
+      bytes (`main.rs:7597-7600`, shipped v0.62 for #1145) and asserted at 65536 and 3x65536 by
+      `multi_memory_406.rs:238-239`. The earlier draft said neither symbol was emitted; `grep -rn
+      __synth_mem_size crates/` returns fourteen sites and refutes that. What does NOT exist is
+      `__synth_mem_region_N` — zero hits.
+
+      SO THE DELIVERABLE IS THREE COUPLED CHANGES, and the refusal's own diagnostic already names
+      why: it would report `__synth_mem_size_{idx}` as `initial_pages * 65536` for a memory the
+      module says is one byte, and that symbol is what an embedder programs one MPU region from, so
+      the region over-grants by the page-size ratio. Accepting `(pagesize 1)` therefore requires
+      `__synth_mem_size_N` to carry the DECLARED byte count, and a new `__synth_mem_region_N` to
+      carry the MPU-legal rounded extent, in the same change. The refusal and its pinning test
+      narrow together with them; neither moves alone.
+
+      THE SPEC BOUND IS SETTLED AND NARROWER THAN THE ASK, verified against this repo's OWN
+      vendored suite rather than a third-party validator: `custom-page-sizes-invalid.wast` asserts
+      `(pagesize 32)` INVALID by name under the heading "Power-of-two page sizes that are not 1 or
+      64KiB". The legal set is exactly {1, 65536}, so the reporter's ">= 32 B powers of two"
+      scoping is spec-invalid and the whole capability is `(pagesize 1)` — byte-granular, a FINER
+      lever than the one asked for, and it still answers the board that motivated the ask: two
+      ~20 KiB tenants fit a G474's 96 KiB where two 64 KiB pages cannot.
+
+      PMSA DOES NOT GO AWAY, which is why a SECOND symbol is right rather than overloading one
+      number: an MPU region must still be a power of two >= 32 B, so the reservation rounds up while
+      the declaration does not. Collapsing them would turn the over-grant from silent into subtle.
+
+      THE ORACLE LANDS FIRST remains the rule, and here it already has, so this lane is the
+      capability half and may not widen acceptance without the oracle moving with it.
+
+      REFUTING COMMAND, and run BOTH halves — the first alone is what the earlier draft ran:
+      `grep -rn __synth_mem_region crates/` must be EMPTY and `grep -rn __synth_mem_size crates/`
+      must be NON-empty. Then `python3 scripts/repro/pagesize_oracle_1441.py`, and `cargo test -p
+      synth-cli --test refuses_custom_page_size_1315` — if that test no longer passes, the refusal
+      already moved and this lane starts from a different place.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-PAGESIZE2
+
+  - id: RQ-80-RITUAL3-REC
+    type: system-arch-component
+    title: "Record: Commit the tag-script guards, hand-carried for the ninth release — and do NOT 'fix' the unsigned tag, which is deliberate"
+    status: implemented
+    description: >
+      CARRIED. `grep -rn tag_release` over the tree still finds ZERO tests and ZERO CI
+      references, and `docs/reviews/v0.72-cold-review.md:326` recorded the same thing eight
+      releases ago.
+
+      THE WEAKNESSES ARE WIDER THAN PREVIOUSLY RECORDED, established by a v0.79 cold review of
+      the script. W1: `scripts/tag_release.sh:21`'s `git fetch` has its rc unchecked. W1b: `:22`
+      discards the rc of `git merge --ff-only` TOO, and nothing asserts HEAD == origin/main — so
+      guarding the fetch alone is insufficient. W2b, and this is the real consequence: on a
+      retry `:48-49` REUSES a leftover tag, `:54-59` check only its shape and `:65` checks the
+      signature of `$VER^{commit}`, but NOTHING asserts `$VER^{commit}` == HEAD. A tag minted
+      before a fix therefore survives every gate on the next run and is pushed pointing at the
+      PRE-FIX commit. So W2 is "can publish the wrong commit", not merely "leaves residue".
+
+      THE `git tag -a` vs `-s` QUESTION IS ANSWERED, AND THE ANSWER IS LEAVE IT. Measured:
+      `tag.gpgsign` is unset at local, global AND system scope; v0.76.0/v0.77.0/v0.78.0 are all
+      `type=tag` with ZERO signature blocks; and `tag_release.sh:58` ASSERTS
+      `signature_blocks == 0`. An unsigned annotated tag is the intended shape and the script
+      actively refuses a signed one — making it signed would trip its own G3 and red the tag
+      step. The signing guarantee lives on the tagged COMMIT, which G4 verifies.
+
+      ONE MORE TRAP FOR THE GUARD ITSELF: `git rev-parse <unknown-ref>` ECHOES the argument on
+      stdout and errors only on stderr, so `git rev-parse "$VER" 2>/dev/null` reports a tag that
+      does not exist. Use `git rev-parse --verify --quiet`.
+
+      REFUTING COMMAND: `grep -rn tag_release scripts/test_merge_ritual.py .github/workflows/`.
+      If a test or CI reference exists, the guards landed without this lane.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-RITUAL3
+
+  - id: RQ-80-SENTENCE-REC
+    type: system-arch-component
+    title: "Record: Make ONE class of gate-unreadable statement mechanically checkable — or refute that the class can be gated"
+    status: implemented
+    description: >
+      THE HEADLINE, and every figure in it is DERIVED from the committed review record rather
+      than asserted — an earlier draft of this artifact said "roughly thirty" and "three", and
+      neither reconciled with anything on disk, which would have made the headline artifact of
+      a release about unsupported prose the first thing a cold reviewer took.
+
+      `docs/reviews/v0.79-cold-review.md` enumerates TWENTY defect items with stable markers:
+      TEN in round 1 (`**1.`-`**10.`), EIGHT in round 2's "new defects introduced by a
+      correction" (`N1`-`N8`), and TWO pre-existing that round 1's rewrite left standing
+      (`P1`, `P2`). A third reviewer's pass and the PR body add further items that carry no
+      marker, so twenty is a FLOOR on the count and not an estimate of it. They span the
+      release notes, typed artifact `verified-by:` prose, CLAUDE.md, a claims.yaml comment, a
+      published issue body and the release PR's description.
+
+      TWO FIGURES COME FROM THE RECORD'S OWN CLOSING SECTION, quoted rather than recomputed:
+      "Thirteen of the statements corrected across the two rounds were about the release's own
+      machinery rather than about the compiler", and the release found "nine false or
+      unsupported statements that no gate could see".
+
+      WHAT ARGUES THE PROBLEM IS STRUCTURAL is the N-series: EIGHT of the twenty were defects
+      introduced BY a correction — that is what the N prefix means in that record — and the
+      third reviewer then found more inside round 2's own corrections. Meanwhile `claim_check`
+      held 75/75 at every commit in the window.
+
+      The existing gates read STRUCTURE: field presence, status/disposition combinations,
+      counts, regex populations. A sentence is not structure. v0.68 already recorded that "R11
+      reads structured fields, so contradicting PROSE stays invisible"; v0.79 is that finding
+      at scale.
+
+      DELIVERABLE: take ONE named class and make it checkable, red-first, with the gate proven
+      by being made to go red. Cheapest candidate first, because it is the most structured: an
+      artifact whose `verified-by:` prose contradicts its own `status:`/`disposition:`.
+
+      THE INSTANCE IS CITABLE AND IT REACHED MAIN, which is why this class is first rather than
+      merely plausible. At commit `28196ec7` — an ancestor of `origin/main`, verified with `git
+      merge-base --is-ancestor` — `artifacts/release-v0.79/RQ-79-ORDEAL.yaml` carried `status:
+      proposed` and `disposition: partial` while line 65 of its own `verified-by:` opens with the
+      single word `LANDED.` Every gate was green. R11 was not merely blind to it: R11 was
+      SATISFIED BY IT. Its obligation is that a `landed:` beside a non-claiming status must carry
+      a disposition saying why it is not claiming, and the disposition was there — so the field
+      that exists to flag an under-claim is the same field whose presence let the prose
+      over-claim. The contradiction was corrected at `1175b348`, the version-bump commit, by a
+      cold reviewer reading the sentence. Not by a gate, because no gate reads sentences.
+
+      Two further candidates, ranked cheapest-first, are enumerated in #1461.
+
+      A REFUTATION IS A LEGITIMATE OUTCOME and must be reported with numbers rather than
+      abandoned quietly. RQ-74-STALEMSG set out to build a tripwire, measured 93% of citation
+      sites pointing at closed issues, and correctly refused to ship a gate that would red 363
+      sites on day one. A gate people cannot move honestly is a gate they route around.
+
+      REFUTING COMMAND, and it tests the COUNT rather than gate-greenness, because an earlier
+      draft's command could not have caught its own wrong number:
+      `grep -cE '^\*\*([0-9]+\.|N[1-8] |P[12] )' docs/reviews/v0.79-cold-review.md` must
+      print 20. If it prints something else the record moved and this artifact's figures are
+      stale — re-derive them before citing them. Then
+      `git log --oneline v0.78.0..v0.79.0` for the commits and
+      `python3 scripts/claim_check.py claims.yaml` for 75/75: if any of those twenty statements
+      DID red a gate, the premise is dead and this lane should not be built.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-SENTENCE
+
+  - id: RQ-80-STEP7-REC
+    type: system-arch-component
+    title: "Record: The cold-review conformance gate passes on a record naming a PREVIOUS release's commit"
+    status: implemented
+    description: >
+      BREAK-TESTED AT THE v0.79 CUT and filed as #1456. `loop_conformance_check.py:715-733`
+      computes an ancestry check and then returns DERIVED_PASS on BOTH outcomes — only the prose
+      differs. The effective bar is "the declared sha resolves to an object". Measured: a record
+      declaring v0.78.0's release commit, or v0.70.0's, passes step 7 just as the real candidate
+      does.
+
+      The loosening was justified — a squash merge discards the reviewed branch head, so
+      requiring ancestry of HEAD would red legitimate records — but the constraint was dropped
+      entirely rather than replaced. A validated tightening is in the issue: require the declared
+      sha NOT be an ancestor of the previous release tag, which reds both prior-release commits
+      while passing the legitimate squash cases.
+
+      RELATED AND CONFIRMED: `DECLARED_COMMIT_RE` requires the literal `Commit reviewed` with the
+      sha IN BACKTICKS. v0.78's record spelled it `**Release commit:**`, which does not match, so
+      step 7 silently took the weaker hex-harvest route for a whole release. v0.79's record
+      writes the matching spelling, tested against the regex before being written.
+
+      REFUTING COMMAND: write a scratch `docs/reviews/` record declaring v0.78.0's commit and run
+      `loop_conformance_check.py v0.80.0`. If step 7 reds, this is already fixed. Delete the
+      scratch file afterwards.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-STEP7
+
+  - id: RQ-80-TOOLCHAIN-REC
+    type: system-arch-component
+    title: "Record: A REQUIRED check graded the same source two ways on two runners, and the resolved compiler appears only in the job log"
+    status: implemented
+    description: >
+      MEASURED AT THE v0.79 CUT and filed as #1459. With ZERO Rust files changed, `Clippy` —
+      one of the nine REQUIRED contexts — passed on `main` and failed on all three heads of the
+      release branch. Cause: `dtolnay/rust-toolchain@stable` resolves to whatever stable each
+      self-hosted runner has already CACHED (both logs report the toolchain `unchanged`), and
+      the runners disagreed. main's job ran on `rust-cpu-runner-12` at rustc 1.98.1 and passed; the
+      branch's ran on `rust-cpu-runner-11` at rustc 1.99.0 and failed.
+
+      THE 1.99.0 RUNNER WAS RIGHT — that release adds `needless_borrows_for_generic_args`, which
+      fired three times in `liveness.rs`. v0.79 fixed it, VERIFIED RED-FIRST against 1.99.0
+      (rc=101 pre-fix with exactly those three errors, rc=0 after). So `main` was LATENTLY red
+      and passed only by landing on the older runner: any PR, including one touching no Rust,
+      reds or greens on this lint by runner lottery.
+
+      This is the same class as RQ-79-VARVE — a check whose verdict is not a function of its
+      subject — this time in the required-check path.
+
+      NO FIX IS PRESCRIBED for the lottery, deliberately: pinning a toolchain changes a REQUIRED
+      check's behaviour, which this repo's rule says is not safe to do casually, and the options
+      with their costs are enumerated in the issue for a decision. What IS separable and cheap:
+      the resolved `rustc` version appears ONLY in the job log today, so nothing can answer
+      "which compiler graded this PR?" without downloading logs.
+
+      REFUTING COMMAND: for one job, `gh api repos/pulseengine/synth/actions/jobs/<id>/logs
+      --allow-escape-sequences | tr -d '\033' | grep -oE 'rustc 1\.[0-9]+\.[0-9]+'`. Note that
+      WITHOUT `--allow-escape-sequences` gh writes NOTHING — an empty result there is a fact
+      about gh, not about the log.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-TOOLCHAIN
+
+  - id: RQ-80-WIDEFILE3-REC
+    type: system-arch-component
+    title: "Record: The fixed order, third release running: root-cause the wide-file sign error, give #1267 an execution differential, and only THEN add the retry"
+    status: proposed
+    description: >
+      CARRIED UNCHANGED from v0.79, where it was `disposition: deferred` with nothing started.
+      The order is not negotiable and the reason is recorded: v0.78 BUILT the pool-grow retry
+      for the recovery ladder's last rung, measured a real reach gain, and REVERTED it because
+      the #1069 execution differential showed the newly-accepted code disagreeing with wasmtime
+      in EXACTLY the sign bit on every negative input (#1439).
+
+      WHAT IS ALREADY DERIVED, so do not re-measure it: the defect is in the WIDE-FILE path and
+      not in pool growth, because `live24` in the same differential exercises
+      `vfp-frame-locals+pool-grow` and is bit-exact. The reach on offer is SIX locals (the wall
+      moves 60 -> 66), NOT twelve — an earlier draft promoted an untested docstring figure of 72
+      into a headline and a cold review caught it.
+
+      `wide60_declines_and_the_ladder_dies_on_the_wide_file_rung_1426` in
+      `crates/synth-backend/tests/vfp_local_pressure_1069.rs` is a TRIPWIRE whose 4th assertion
+      fails the moment stage 3 gains a grow retry. That is deliberate: it makes "accept more and
+      check less" impossible to do quietly.
+
+      REFUTING COMMAND: `grep -rln 1267 scripts/repro/` — if an execution differential for
+      #1267 now exists, step 2 is already done and the lane starts at step 3.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-80-WIDEFILE3

@@ -5,38 +5,7 @@ artifacts:
     status: implemented
     title: "RV32 i64.clz/ctz/popcnt write the result's high word"
     description: >
-        SILENT MISCOMPILE, filed as #1720 while fixing #1717. On RV32
-        (`-b riscv --target riscv32imac --relocatable`) `i64.clz`, `i64.ctz`
-        and `i64.popcnt` produced the right low word, but returned as an i64
-        the high word was whatever was left in `a1`: clz(4) of
-        `a | 1 << 32` read back 0xc0de00010000001f under a poisoned `a1`,
-        where wasmtime gives 0x1f.
-
-        THE DEFECT. The wasm result type of the three ops is i64, but the RV32
-        selector's `lower_i64_clz`, `lower_i64_ctz` and `lower_i64_popcnt`
-        (crates/synth-backend-riscv/src/selector.rs) pushed an i32-typed
-        value-stack entry. The epilogue moves the stack top into the return
-        registers by the entry's type, so it wrote only `a0`. Any i64 consumer
-        (an add, a store, a local.set, a select, an xor with a pending value)
-        popped the entry as an i64 and the function declined on a type
-        mismatch. The class is every RV32 op that computes an i64 result in
-        one word: the three bit-count ops are its only members that pushed
-        i32. `i64.extend_i32_u` and `i64.extend_i32_s` and the in-place
-        `i64.extend8/16/32_s` already wrote their high word, and `i64.eqz`,
-        the i64 compares and `i32.wrap_i64` are i32 in wasm. Each of these
-        was checked by reading every push site in the selector and is graded
-        by the oracle. The ARM backends are not in the class: their legs of
-        the same oracle pass on main.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
-        peerbugs-style `(func (param $a i32) (result i64) local.get $a
-        i64.extend_i32_u i64.const 0x100000000 i64.or i64.clz)` with `synth
-        compile x.wat -b riscv --target riscv32imac --relocatable
-        --all-exports -o x.o`, and call it under unicorn RV32 with a0 = 4 and
-        a poisoned a1. If a1:a0 equals wasmtime (0x1f), the defect is
-        refuted.
-
-        MEASURED 2026-11-13 on main 34781a8c: LIVE.
+      On RV32, `i64.clz`, `i64.ctz` and `i64.popcnt` shall return the full i64 result, high word included, directly and through every consumer shape, as executed against wasmtime by `scripts/repro/rv32_i64_bitcount_hi_1720_differential.py`.
     tags:
       - feature-loop
       - bug

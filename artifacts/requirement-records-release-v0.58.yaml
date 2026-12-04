@@ -1,0 +1,378 @@
+# Narrative records split from the requirements in artifacts/release-v0.58.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-58-FLAKE-REC
+    type: system-arch-component
+    title: "Record: shift_mask_elide_686 reads a non-ELF — and the silent direction is reading a STALE one"
+    status: implemented
+    description: >
+      #977, second sighting (#960 and #974, both in files those PRs never
+      touched, and on #974 the SAME test passed in the required Test job while
+      failing in the coverage job on the identical commit — which points at the
+      environment, not the assertion).
+      Why it outranks an ordinary flake: `parse elf: Could not read file magic`
+      means the harness read something that is empty or not an ELF. That is one
+      step from reading a STALE ELF and PASSING — the silent direction, and
+      exactly the v0.56 trap where a failed compile wrote nothing and the
+      previous run's object got executed.
+      FIX SHAPE: assert the compile's exit status and the file's non-zero size
+      BEFORE parsing, so a bad compile reports as a bad compile; and give the
+      fixture a process-scoped temp path if the collision hypothesis holds.
+      That converts a confusing flake into a precise message and closes the
+      silent direction at the same time.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-FLAKE
+
+  - id: RQ-58-METRIC-REC
+    type: system-arch-component
+    title: "Record: Make subtraction measurable — pin the numbers that are currently going the wrong way"
+    status: implemented
+    description: >
+      FIRST, because without it every other lane in this release is a vibe.
+      Nothing in CI currently measures whether the patch pile is growing. The
+      epic's own thesis is therefore unfalsifiable in practice, which is how it
+      drifted for seven releases without anyone noticing.
+      Pin, in claims.yaml and a CI step: instruction_selector.rs line count
+      (29,616 at v0.57.0), its wildcard-arm count (105), the VCR-SEL-001 rule
+      count (50), and the count of hand-maintained-mirror markers (57 files).
+      Direction matters and differs per number: the selector count and the
+      wildcard count are CEILINGS that must fall; the rule count is a FLOOR
+      that must rise.
+      RED-FIRST: adding a hand-written lowering arm without deleting one must
+      turn the gate red. Demonstrate it by adding one, watching it red, and
+      reverting — do not assert it. A ceiling set at "current + slack" would be
+      the vacuous version and is explicitly out of scope.
+      NOT a code-golf gate: the point is not fewer characters, it is fewer
+      hand-maintained decisions. If a lane legitimately needs to grow the file,
+      the ceiling moves WITH a stated reason in the same PR — the #911 rule
+      applied to size.
+      IMPLEMENTED. Seven `kind: ratchet` pins in claims.yaml, derived once each
+      in `status_fields:` and printed every CI run by
+      `claim_check.py claims.yaml --metric`; engine + escape hatch documented in
+      scripts/claim_check.py, unit-tested in scripts/test_claim_check.py (32
+      cases, mutation-verified: stubbing check_ratchet kills 18 of them).
+      NUMBERS RE-DERIVED, and two differ from the figures above — those figures
+      stand as written since they are the plan of record, but the LEDGER carries
+      these:
+        * DSL rules have been flat since v0.45.0 (40 at v0.42/v0.43, 41 at
+          v0.44, 50 since), i.e. twelve releases of stall, not seven.
+        * 43 of the 105 wildcard arms are in the selector's OWN TEST MODULE;
+          the lowering code carries 62. Both are pinned, region-scoped and
+          whole-file, because a whole-file-only ceiling would let a lane
+          "progress" by deleting test arms and would fire on every PR that adds
+          coverage.
+        * Selector non-test code grew 14,694 -> 18,480 (+25.8%) v0.42 -> v0.57,
+          so the thesis survives the honest denominator (the test module grew
+          10,215 -> 11,136 over the same span).
+        * 18,481 in the plan is the grep LINE NUMBER of `#[cfg(test)]`; the
+          region is 18,480 lines.
+      RED-FIRST DEMONSTRATED, not asserted: a hand-written `rn == rm` special
+      case added to the `I32Add` lowering arm without deleting one turned
+      SYNTH-SUBTRACTION-SELECTOR red on both selector pins (18,480 -> 18,485).
+      The probe was BYTE-INVISIBLE — the compiled ELF hash was unchanged and all
+      10 frozen-anchor tests passed — which is the point: this gate catches the
+      growth that byte-identity and frozen-anchor oracles structurally cannot
+      see. Adding a matching `waivers:` entry turned it green (escape hatch
+      works); reverting restored green with the ELF hash byte-identical to
+      baseline.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-METRIC
+
+  - id: RQ-58-MIRRORS-REC
+    type: system-arch-component
+    title: "Record: 57 files say 'mirror', 1 says 'single source of truth' — generate, don't mirror"
+    status: implemented
+    description: >
+      The rot class this repo keeps paying for, now counted. 57 source files
+      mention a mirror, 11 a hand-maintained list, exactly ONE claims a single
+      source of truth.
+      v0.57 alone: the aarch64 decline list went stale TWICE and still named a
+      capability that release SHIPPED; exec_trap_subset_op's allowlist drifted
+      so three ops delegated to a model that did not implement them;
+      `referenced_locals` existed in THREE backend copies until #974 collapsed
+      it; and the FEATURE_MATRIX template carried three stale numbers behind a
+      green 43/43 because the freshness gate compares the RENDER to the
+      TEMPLATE and never the template to the CODE.
+      VCR-ISA-001 already proved the fix works — #667 made the shipped
+      sel_dsl::RULES table EMIT the Rocq model, so selector/model drift became
+      unrepresentable rather than merely tested-for.
+      DO: inventory all 57, rank by rot-risk (does a stale copy cause a wrong
+      ANSWER, or only a wrong doc?), and convert the top-ranked ones to
+      generated-from-one-source. Fixing the FEATURE_MATRIX freshness gate so it
+      can see template-vs-code drift is in scope and is the highest-leverage
+      single item, because it is the gate that hid three of the others.
+      Report the inventory even for the ones not converted — an unconverted
+      mirror that is NAMED is a known risk; an unnamed one is the next #975.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-MIRRORS
+
+  - id: RQ-58-OBJECT-REC
+    type: system-arch-component
+    title: "Record: object 0.39 -> 0.40 is a breaking 0.x-minor on the crate the differentials depend on"
+    status: implemented
+    description: >
+      #938. Currently failing Test AND Clippy, with auto-merge disabled by hand
+      during v0.57 — because the 0.x-minor hold COMMENTED but did not ENFORCE
+      (filed as #965, and it is a gate-that-cannot-fail instance in its own
+      right).
+      `object` is not incidental: it is what the execution differentials read
+      ELF symtabs with, and what #959 moved `disasm_words` onto to kill a
+      host-dependent `synth disasm` parse. A breaking bump landing unverified
+      would surface as oracle failures far from their cause.
+      Per the 0.x-minor rule this needs a FULL suite green — including the
+      feature-gated paths (`--features z3-solver`), since a feature-gated build
+      hides unhandled match sites. Either land it with that evidence or pin
+      `object` with a stated reason. #965 (make the hold enforce) is the
+      companion and should land first or alongside.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-OBJECT
+
+  - id: RQ-58-RETIRE-REC
+    type: system-arch-component
+    title: "Record: Retire the hand-written arms for the 50 DSL-covered ops — the first deletion"
+    status: implemented
+    description: >
+      THE HEADLINE. VCR-SEL-001's 50 rules are the SHIPPED lowering path for
+      their covered ops (CLAUDE.md, byte-invisible flip). The hand-written arms
+      they replaced are still in instruction_selector.rs. Delete them.
+      This is the safest possible deletion and that is precisely why it goes
+      first: the DSL path ALREADY emits these bytes on main, so removing the
+      superseded arm must be BYTE-IDENTICAL across every frozen anchor and every
+      differential. If it is not byte-identical, that is a finding — it means
+      the flip did not cover what it claims, and the finding outranks the
+      deletion.
+      METHOD: one op per commit, anchors + differentials green per commit, so a
+      bisect lands on a single op. Report lines deleted per op and the running
+      selector total.
+      EXPECTED RESIDUAL, named in advance: some arms will be reachable from the
+      OTHER selector (#197 — `--relocatable` forces the direct path,
+      `select_with_stack`). An arm that is dead on one path and live on the
+      other is NOT deletable yet; say which those are rather than deleting them
+      and discovering it downstream. That set is the input to RQ-58-SPLIT.
+      LANDED (v0.58): all 36 flag-guarded sites deleted (21 select_default +
+      15 select_with_stack; one op/group per commit), each commit gated on a
+      688-row corpus byte-identity manifest (156 scripts/repro fixtures x 4
+      configs — m4f/m4 relocatable, m4f self-contained, r5 relocatable —
+      declines pinned too) against the pre-deletion origin/main baseline plus
+      the 10 frozen anchors. BYTE-IDENTICAL THROUGHOUT — no finding of the
+      "flip does not cover what it claims" class surfaced. The SYNTH_SEL_DSL
+      lever and the four mirror-pin tests retired as vacuous in the final
+      functional commit; the #258 imm-fold holdout re-pinned as
+      cmp_imm_fold_residual_path_stays_handwritten_258. Selector code region
+      18,582 -> 17,897 (-685), absorbing wildcards 63 -> 56 (-7), whole file
+      29,839 -> 28,495; ratchet re-banked. RESIDUAL (the RQ-58-SPLIT input,
+      measured not guessed): select_with_stack's i32 add/sub/mul/and/or/xor
+      arms (hand-written imm-fold shapes, never DSL-wired), its i32.rotl arm,
+      and its i32-comparison imm-fold (#258 cmp/cmn) fallback emission;
+      select_default's blind-Cmp i32 comparison + i32.eqz arms and its
+      fixed-pair i64 mul/shl/shr_u/shr_s/rotl/rotr/clz/ctz/popcnt arms
+      (production-unreachable via compile paths — select_with_stack matches
+      those ops before its fallthrough — but live via the pub select() API).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-RETIRE
+
+  - id: RQ-58-SELDSL-REC
+    type: system-arch-component
+    title: "Record: Un-stall VCR-SEL-001: 50 -> 70 rules, and each one DELETES its arm"
+    status: implemented
+    description: >
+      The rule count has been 50 since v0.50 — seven releases flat — while the
+      selector it replaces grew 1,197 lines. Restart it, under the new
+      definition of done.
+      Each new rule must land WITH the deletion of the hand-written arm it
+      supersedes, in the same PR. A rule that ships without its deletion is the
+      pattern that produced the current state and is not accepted here.
+      Pick the next 20 ops by SUBTRACTION VALUE, not by ease: prefer ops whose
+      hand-written arm is large, wildcard-adjacent, or duplicated across the two
+      selectors. State the selection criterion and the lines deleted per rule.
+      HONEST CONSTRAINT: some ops will not be expressible in the DSL as it
+      stands. That is a real finding about the DSL's expressiveness and should
+      be reported as such — with the specific construct that defeats it —
+      rather than quietly reducing the target from 20.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-SELDSL
+
+  - id: RQ-58-SELECT973-REC
+    type: system-arch-component
+    title: "Record: ARM select on an i64-comparison with computed arms returns the then-arm — and CI never compiles ARM fixtures"
+    status: implemented
+    description: >
+      #973, found in v0.57 only because a lane compiled the repro corpus for
+      ARM. The miscompile: `select` on an i64-comparison condition with COMPUTED
+      arms always returns the then-arm — the spill reload puts the then-value
+      into the live else-arm register and both `it` arms move the same one.
+      Proven independent of #974 (identical 44/49 on binaries built before and
+      after that fix).
+      THE BIGGER FINDING IS THE SECOND HALF: it surfaced only because someone
+      compiled ARM fixtures, WHICH CI NEVER DOES. A whole backend's fixture
+      surface is uncompiled in CI. Fixing the miscompile without closing that
+      gap leaves the next one equally invisible, so BOTH are in scope: the fix,
+      red-first with an execution differential, AND an ARM leg for the corpus
+      sweep with a declared floor.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-SELECT973
+
+  - id: RQ-58-SHIPVERIFY-REC
+    type: system-arch-component
+    title: "Record: Every published synth is built WITHOUT --features verify — the verifier ships in no artifact a user can obtain"
+    status: implemented
+    description: >
+      #1000, filed from a toolchain-wide CLI survey. `synth verify` exists in the
+      tree and in `--help`, and fails closed with an exemplary message — but the
+      capability is in NO shipped artifact. Reproduced by the reporter on the
+      layer build (0.55.0) AND the current release (0.57.0), whose four platform
+      tarballs all lack the feature.
+      For a compiler whose entire argument is verified code generation, the ASIL-D
+      translation-validation path being unobtainable is the gap worth closing
+      first. It is also uncomfortably on-theme for v0.58: we ship a verifier
+      nobody can run.
+      THE ISSUE'S OWN ESCAPE HATCH IS DEAD, MEASURED. #1000 offers "or, if the Z3
+      dependency makes that undesirable for the default artifact, publish a
+      variant". There is no Z3 dependency. `cargo tree -p synth-cli --features
+      verify` resolves **ZERO** z3 nodes; adding `synth-verify/z3-solver` resolves
+      2. `verify = ["synth-verify"]` and nothing more; `z3-solver = ["z3"]` is a
+      separate opt-in with `optional = true`, and even then links the SYSTEM
+      libz3 rather than bundling (#553). Ordeal (pure Rust QF_BV) has been the
+      default engine since v0.27.0. So this is a release-workflow change, not a
+      trade-off.
+      README.md carried the sentence that kept the escape hatch alive — "the CLI
+      `verify` feature currently also enables the feature-gated Z3 differential
+      oracle (statically linked)" — false since v0.27.0 and corrected alongside
+      this artifact. That sentence is the finding as much as the build flag is:
+      it is the same prose-that-stopped-being-true class the v0.57 cold review
+      kept turning up, and it was load-bearing on a release decision.
+      SCOPE, three parts:
+      (1) Build the released binaries with `--features verify` — all four platform
+      tarballs and the npm channel.
+      (2) NON-VACUITY GATE, the part that matters most: a released-artifact smoke
+      test that actually RUNS `synth verify` on a module synth just compiled, and
+      asserts a verification verdict rather than the capability-missing error.
+      Without it, "we shipped the feature" silently regresses to "we shipped the
+      help text" — exactly the class this release exists to close. Red-first:
+      demonstrate it fails on a binary built WITHOUT the feature.
+      (3) Move the capability check AHEAD of the banner. Today the four
+      `Translation validation:` lines — including `Strategy: Per-rule SMT
+      verification (ASIL D path)` — print BEFORE the tool discovers it cannot
+      verify, so a log-scraper finds the ASIL-D strategy line in a run that
+      verified nothing. Exit code is already correct (1).
+      DELIBERATELY OUT OF SCOPE, named: #1000's items on `synthesize` vs `compile`
+      description overlap, `--format json`, and help-line width. Real, minor, and
+      not this artifact's subject.
+      IMPLEMENTED by PR #1002 (merged 2026-08-19): release builds carry
+      --features verify, the released-artifact smoke gate runs `synth verify`
+      and asserts a verdict (red-first demonstrated on a featureless binary),
+      and the capability check precedes the banner. Re-graded here by the
+      RQ-58-WILDCARD lane — the ledger had drifted behind the merge.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-SHIPVERIFY
+
+  - id: RQ-58-SPLIT-REC
+    type: system-arch-component
+    title: "Record: instruction_selector.rs is 29,616 lines — split it along the seam that already exists"
+    status: implemented
+    description: >
+      18,481 lines of code plus 11,135 of tests in ONE file. Nobody can hold it,
+      which is why wildcards accumulate in it and why two selectors could
+      diverge inside it unnoticed (#946's own scanner got this wrong: it claimed
+      `--relocatable` forces `select_default`, when it forces the DIRECT
+      selector, which IS `select_with_stack` — direct is not default).
+      The seam is not invented, it is already there: the two-selector split
+      (#197). Separate the shared lowering core from the two path-specific
+      layers so the difference between them is READABLE rather than
+      archaeological.
+      GATE: byte-identical output across all frozen anchors and differentials.
+      A pure move must not change a single emitted byte, and if it does the
+      move is wrong. Commit per moved unit so a bisect is meaningful.
+      SEQUENCING: runs AFTER RQ-58-RETIRE, so the file is smaller and the
+      dual-path residual it names is known before anything moves.
+      SCOPE HONESTY: this is the lane most likely to be partially completed. A
+      half-finished split with a stated boundary is acceptable; an unstated one
+      is not.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-SPLIT
+
+  - id: RQ-58-VERIFYWIRE-REC
+    type: system-arch-component
+    title: "Record: synth verify still declines shift rules for a gap #975 closed"
+    status: implemented
+    description: >
+      #981. `i32.shl` reports `declined immediate-shift-encoding`, and the
+      stated reason — "SMT modeling of the variable-shift register encoding is
+      an open gap" — became false in v0.57: #975 modelled LslReg/LsrReg/AsrReg/
+      RorReg faithfully as Rm<7:0> (ARMv7-M A7.7.68/70/12/117) and moved five
+      lowerings Invalid -> Verified. The comments were corrected at release
+      assembly; the WIRING was deliberately left, because rewiring the rule
+      table is a verification-surface change and not release work.
+      Route the shift rules to the modelled ops and remove the decline, or
+      narrow it to whatever sub-case genuinely remains and state THAT reason.
+      RED-FIRST, and the trap is specific: "verify still passes" is not the
+      evidence. The evidence is the DECLINED COUNT dropping and the newly
+      checked rules returning Verified FOR THE RIGHT REASON — #975's own
+      measurement is the template, since it found i32.add returning Verified
+      when it should not have.
+      Worth stating because it is the general lesson: a decline that is too
+      conservative is INVISIBLE. Nothing reds, no test fails, the tool quietly
+      checks less than it could while its stated reason drifts from the truth.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-VERIFYWIRE
+
+  - id: RQ-58-WILDCARD-REC
+    type: system-arch-component
+    title: "Record: 105 wildcard arms in the instruction selector — the same class as #946, unmeasured"
+    status: implemented
+    description: >
+      instruction_selector.rs carries 105 `_ =>` arms. v0.57 fixed exactly one
+      instance of this class (writes_sp, 175 of 222 variants absorbed, #969) and
+      found it was LIVE — three priced ops reached it — while the numbers
+      happened to be right for a reason nothing checked.
+      The selector's wildcards are the same shape with a worse consequence: a
+      missed op there is a MISCOMPILE or a silent decline, not a loose bound.
+      #615 (the A32 silent-NOP class) is the precedent and the pattern to reuse:
+      expand-or-loud-reject, plus a no-wildcard tripwire that fails to COMPILE
+      when a new variant appears.
+      DO NOT sweep all 105 blindly. Rank them first: which absorb WasmOp
+      variants (miscompile risk), which absorb internal enums (lower risk),
+      which are genuinely total. Convert the miscompile-risk set; state the
+      count converted and the count deliberately left with a reason. A partial
+      conversion with an honest denominator beats a claimed sweep — that is the
+      #935 lesson applied to refactoring.
+      EXPECT to find live holes. v0.57's writes_sp lane expected latent and
+      found live.
+      IMPLEMENTED (fix/selector-wildcard-arms-946): found live and EXECUTED —
+      wasm_stack_effect said if/br_if/br_table have no stack effect (each
+      pops an i32), its wildcard absorbed memory.copy/memory.fill as (0, 0)
+      (each pops 3), and call arguments were never popped; every stale entry
+      shifted infer_i64_locals' width stack, so an i64 local set past one of
+      those shapes was inferred i32 and single-word stored (hi half dropped;
+      unicorn vs wasmtime returned 32/0 where wasmtime returns 1), shared
+      with the RV32 selector (#312). Fixed + fully enumerated (279 variants,
+      no wildcard — a new WasmOp variant fails to compile), tripwire
+      tests/selector_stack_effect_no_wildcard_946.rs, executed fixtures in
+      the #973 corpus sweep, 8 silent last-variant refinement maps converted
+      to loud unreachable!(). Ratchet 56 -> 55 banked; +94 lines waived in
+      claims.yaml with the classification of the 55 that remain.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-58-WILDCARD

@@ -5,44 +5,7 @@ artifacts:
     status: proposed
     title: "The board CAN answer 'is this still broken?' — and the answer for the pinned set is YES, which refutes verify-and-close as a strategy"
     description: >
-      MAINTAINER-REQUESTED mid-release: reduce the open-issue count as far as evidence allows.
-      The plan was a verify-and-close sweep over the 54 open issues. THAT PLAN IS REFUTED AS A
-      STRATEGY, with numbers, and the refutation is the deliverable.
-
-      THE PINS ANSWER THE QUESTION #1373 SAYS THE BOARD CANNOT. #1428's audit established that
-      all six non-empty `KNOWN*`/`PINNED*` tables are exact in BOTH directions — they go RED
-      when a pinned defect is FIXED. So a PASSING differential is positive evidence the defect
-      is STILL LIVE, not evidence it is stale. Re-measured against this release's binary rather
-      than taken from the issue:
-
-        false_reject_1229_differential      PASS — 130 false-rejections of valid WASM
-        invalid_accept_1207_differential    PASS — 38 wrongly-accepted invalid modules
-        aarch64_operand_class_1231_diff     PASS — 4 operand-class confusions
-        ra003_join_1230_differential        PASS — 3 remaining declines
-
-      Closing any of those as "verified fixed" would be a FALSE closure of a CI-proven live
-      defect. So issue reduction on this board comes from FIXING, from the unpinned remainder,
-      and from capability lanes — never from re-verification.
-
-      AND ONE ISSUE WAS RE-RUN DIRECTLY AND REPRODUCES EXACTLY. #1447: a float-typed `if`-result
-      at minimum complexity. On this release's binary, `(if (result T))` with no parameters and
-      two constant arms gives i32 COMPILES, i64 COMPILES, f32 DECLINED, f64 DECLINED — the same
-      split the issue reports, with the same message, including the part that blames
-      "function too complex" for a zero-parameter two-constant function.
-
-      ONE ISSUE IS VERIFIED CLOSEABLE, pending the tag. #1085 ("an artifact can be 'implemented'
-      in vX.Y on evidence that shipped in vX.Y-1") has a CI-wired gate: R7, labelled
-      `# ---- R7 git archaeology (#1085)` in `scripts/status_evidence_check.py`. It landed in
-      commit b2abf951, whose FIRST tag is v0.61.0, it carries `class R7EvidenceRelease` whose
-      module docstring records that disabling R7 kills at least one test, and the live gate
-      prints 84 release-scope archaeology checks with 0 skipped and 0 failures. Closure cites a
-      TAGGED release, so this is recorded here and acted on at v0.83.0, not at a merge.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a legitimate
-      outcome: run any two of the four differentials above; if either FAILS in the direction of
-      "a pinned divergence VANISHED", that defect was fixed and the strategy claim here is wrong
-      for it. And `python3 scripts/status_evidence_check.py` must print `(0 skipped)` on the
-      archaeology line, or #1085's gate is loud-skipping and the closure evidence is vacuous.
+      The open-issue board shall record for every open issue either a closure citing a tagged release or a precise remaining note.
     tags:
       - feature-loop
       - process

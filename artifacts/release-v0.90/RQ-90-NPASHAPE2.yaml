@@ -5,34 +5,7 @@ artifacts:
     status: implemented
     title: "A dynamic native-pointer-abi access whose offset lands in the static region is refused for the whole module"
     description: >
-        SILENT MISCOMPILE, #1568 shape 2. Under --native-pointer-abi, in a
-        module with no stack-pointer global, a dynamic access whose memarg
-        offset lands in the static data region reads raw address base + offset
-        (R11 = 0), not the module's data. v0.89 (RQ-89-NPARESIDUE) fixed shape
-        1, measured six options for shape 2, found none both sound and narrow,
-        and left the choice to the maintainer. DECIDED 2026-11-06 by the
-        maintainer and gale (#1568 comment 6684974404): a loud refusal of the
-        whole module, with a named diagnostic giving the function, the memarg
-        offset and the static-region bounds, a non-zero exit and no object
-        (#1102-style, not a skip --allow-skipped-exports can cover), and a
-        positive control plus a near miss in synth's tests.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: With
-        h.Linked from scripts/repro/npa_const_addr_differential.py, compile
-        `(module (memory (export "mem") 1) (data (i32.const 0x1000)
-        "\11\22\33\44") (func (export "anchor") (result i32) (i32.load
-        (i32.const 0x1000))) (func (export "dyn") (param i32) (result i32)
-        (i32.load offset=0x1000 (local.get 0))))` and call dyn(0) against
-        wasmtime. If it returns 0x44332211 or the compile refuses, it is gone.
-
-        MEASURED 2026-11-06 on main c20d37b2 (synth 0.89.2 debug build from
-        that tree): LIVE. Compile rc 0, a 755-byte object; anchor 0x44332211 =
-        wasmtime; dyn(0) faults on an unmapped read (UC_ERR_READ_UNMAPPED) where
-        wasmtime returns 0x44332211.
-
-        CITATION: #1568 is where the matter was analysed. The number names
-        where it was analysed, not an open scope.
+      Under `--native-pointer-abi`, `synth compile` shall exit non-zero and write no object for a module without a stack-pointer global that has a dynamic access whose memarg offset lands in the static data region, naming the function, the offset and the region bounds.
     tags:
       - feature-loop
       - bug

@@ -1,0 +1,296 @@
+# Narrative records split from the requirements in artifacts/release-v0.76.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-76-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Recurring N/A: feature-loop steps 1-2 (spar AADL -> WIT) deferred again on spar#445 — filed, not waived"
+    status: proposed
+    description: >
+      Feature-loop steps 1-2 generate WIT from an AADL model in spar. They have been
+      N/A every release since the dependency was recorded, blocked upstream on
+      spar#445. This artifact exists so the deferral stays VISIBLE to the conformance
+      gate rather than becoming an exemption by habit.
+
+      DELIVERABLE: re-verify spar#445 at the v0.76 cut and record the DATE, the state
+      and the last-updated stamp. If it is still open and unchanged, the N/A is filed
+      again with its consecutive count; if it has moved, steps 1-2 come back into
+      scope and this artifact says so.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-76-ARCHMODEL
+
+  - id: RQ-76-CAPTURE-REC
+    type: system-arch-component
+    title: "Record: The graph-alloc differential hand-mirrors four shipped digests — and the remedy the issue itself proposes passes on the exact stale value it exists to catch"
+    status: implemented
+    description: >
+      `scripts/repro/vcr_dec_001_graph_alloc_differential.py` pins four anchors as
+      hand-copied `(fixture, sha256, .text length)` triples, duplicating
+      `crates/synth-cli/tests/frozen_codegen_bytes.rs`. RQ-66-BOTHWRONG re-froze
+      `flight_seam` 706 -> 718 in the Rust golden; this second copy was not updated and
+      main went red for five merges. Exactly ONE of the four was stale, so three kept
+      agreeing and nothing looked systemically wrong.
+
+      THE FILE'S OWN HEADER SAYS THE MIRROR IS THE DEFECT, and proposes an interim
+      check: confirm every mirrored hash appears in
+      `grep -o '"[0-9a-f]\{64\}"' frozen_codegen_bytes.rs`. MEASURED, THAT REMEDY IS
+      VACUOUS. The Rust file holds TEN `#[test]` blocks and FIFTEEN distinct hashes;
+      the mirror holds four. The grep is satisfied by a hash from ANY block — including
+      the escape-hatch block's PRE-flip golden. Presence-in-FILE is not presence-in-
+      `oracle_001`, so the check passes on precisely the stale value it was written to
+      catch.
+
+      SPLIT STATE, so the lane is not mis-scoped: the ACTUALS are already derived —
+      `_extract_text` parses the emitted ELF, and the non-vacuity leg derives entirely
+      from three live compiler runs. Only the EXPECTEDS are hand-copied; nothing in the
+      file reads the Rust golden.
+
+      DELIVERABLE: derive the expecteds from the shipped artifact — parse the NAMED
+      test function's cases, or have the Rust side EMIT the pins to a generated file
+      both read, the `VcrSelRulesGenerated.v` pattern (#667) this repo already calls
+      North Star invariant 1. Also correct the header's issue citation: it says "Filed
+      as #1254", and #1254 is a DIFFERENT, OPEN issue about RV32 immediate folding.
+      That is a wrong number, not the sanctioned closed-issue convention.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-76-CAPTURE
+
+  - id: RQ-76-CLOSUREMAIN-REC
+    type: system-arch-component
+    title: "Record: `issue_closure_check.main()` and `open_issues_now()` are the undriven callers — an EMPTY `gh` read makes one direction vacuous and the other state a falsehood"
+    status: implemented
+    description: >
+      v0.75 drove `closed_since` against a recorded `gh` response and closed that gap.
+      Two callers stayed undriven, and the function's own docstring says so: `main()`,
+      whose EXIT CODE is what every caller consumes, and `open_issues_now()`, the live
+      state source the authorised and held-open directions are judged against.
+
+      THE DOCSTRING STATES THE FAILURE MODE MORE LOOSELY THAN THE CODE SUPPORTS, and
+      the correction is the interesting part. `open_issues_now` returns None on every
+      failure it anticipates — OSError, non-zero rc, parse failure — and `main()`
+      guards `is None` and falls back. The unhandled case is `gh` SUCCEEDING and
+      returning an empty array: a silent auth downgrade, a pagination change, a repo
+      rename. Then it returns `set()`, which is not None, so no fallback fires.
+
+      The docstring predicts "every issue would read as closed". Measured against
+      `check()` it SPLITS: the authorised direction goes VACUOUS AND SILENT, because
+      `n in open_issues` is false for every n so no warning is ever raised; and the
+      held-open direction goes RED FOR THE WRONG REASON, asserting of a live issue that
+      it "is not open". One half checks nothing and the other half states a falsehood
+      about an external reporter's issue. That is worse than disclosed.
+
+      DELIVERABLE: drive `main()` against a recorded response and assert its EXIT CODE
+      in both directions, and make `open_issues_now` distinguish EMPTY from UNREADABLE
+      — or make the gate refuse to judge the state-dependent directions on an empty
+      read.
+
+      NOT THE FIX: extracting the empty-check into a tested helper. v0.73 extracted
+      `decide()`, v0.74 extracted `fidelity_exit()`, and v0.75 was a whole release
+      about that reflex.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-76-CLOSUREMAIN
+
+  - id: RQ-76-FALCON-REC
+    type: system-arch-component
+    title: "Record: cpetig's reported module still declines: six functions carry a value-carrying branch at f32, which AArch64 lowers and ARM misreports as an integer-path error"
+    status: implemented
+    description: >
+      EXTERNAL REPORTER (cpetig). Three releases have hardened the ORACLE around this
+      issue; the REPORTED defect is still open, and v0.75's own measurement says the
+      decline matrix is IDENTICAL on all three legs after its fixture-nonce work. v0.75
+      held the issue open rather than letting the tag close it, which is correct and is
+      not delivery.
+
+      CURRENT REMAINING FAILURE, as last measured: `opt.wasm` compiles 10 of 17
+      functions. One decline is #1069 (VFP spill-slot pool); the other SIX are
+      GI-FPU-002 on functions that each contain a `block` with an f32 RESULT — a
+      value-carrying branch at float type. ARM handles this at i32, names it at i64
+      (#509), and MISREPORTS it at f32/f64 as an integer-path error. AArch64 handles
+      all four. A minimal eight-line repro compiles and runs under wasmtime and synth
+      refuses it.
+
+      THE PROVENANCE PROBLEM IS THIS RELEASE'S OWN THEME. The 10-of-17 figure was
+      measured at v0.72 and RESTATED unchanged since, and it is NOT re-derivable in
+      this repository: the modules live only in the reporter's `errors.zip`, which
+      RQ-70-FALCONCORPUS named exactly. The committed proxy is a hand-written `.wat`
+      plus a twelve-cell decline matrix that is itself hand-authored. So the repo's
+      evidence about an external reporter's module is a recording nobody can refresh —
+      which is why this lane belongs to this theme and not merely to the backlog.
+
+      DELIVERABLE, in priority order: (a) re-derive the figure against the reporter's
+      attached modules and publish the date and commit, or state plainly that it is
+      UNVERIFIED and stop restating it; (b) move the f32/f64 value-carrying-branch
+      decline, or correct the DIAGNOSTIC so it names the real cause instead of an
+      integer-path error.
+
+      The reporter has said this no longer blocks them and that the target axis is
+      irrelevant — m7, m7dp and m4f behave identically. It is scoped on correctness
+      merit, not urgency.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-76-FALCON
+
+  - id: RQ-76-GHSHAPE-REC
+    type: system-arch-component
+    title: "Record: The merge-gate driver asserts what this repo BELIEVES `gh` and `git` emit — the gate and its test share one authored model, so a schema change leaves both agreeing and blind"
+    status: implemented
+    description: >
+      v0.75's RQ-75-CALLSITE drove `merge_gate.gate()` and `main()` — the two functions
+      the merge ritual actually runs — and ended at 34 checks. It names its own
+      residual: "the recorded strings are hand-written, so they assert what THIS file
+      believes `gh` and `git` emit, not what they actually emit. A `gh` schema change
+      would leave every test here green and the real gate broken."
+
+      WHY THAT IS LOAD-BEARING. `merge_gate.py` decides whether a release may merge,
+      and its entire input surface is `subprocess.run` results from `gh api` and `git`.
+      The driver replaces that seam with a `_Recorder` mapping argv to hand-written
+      stdout. The same author wrote the gate's model of `gh` and the test's model of
+      `gh`, so if that shared model is wrong both halves agree and the suite is green
+      while the gate is blind. The failure is invisible BY CONSTRUCTION, which is the
+      one property a gate must not have.
+
+      IT IS A CLASS, NOT A FILE. A census of `scripts/**/*.py` — files enumerated with
+      `pathlib.Path.glob`, detection by an `ast` walk over module-level
+      `Assign`/`AnnAssign` whose value is a Dict/List/Tuple/Set of constants, matched
+      on SHAPE not name — found 353 module-level literal tables across 173 files at
+      the planning commit b369aeea, of which 15 were judged CI-wired drivers whose
+      recordings stand in for a live tool.
+
+      THOSE THREE FIGURES ARE **UNVERIFIED**, and the divergence is disclosed
+      specifically rather than as a caveat, because a general caveat is not a
+      disclosure. NO CENSUS SCRIPT IS COMMITTED, so the predicate above is prose and
+      cannot be re-run. A cold reviewer implemented that stated predicate at the same
+      commit b369aeea and got **362 tables across 190 files**, not 353 across 173 —
+      close enough to show the shape of the claim is right, far enough to show the
+      prose does not pin the predicate (module-level is ambiguous about class bodies
+      and `if TYPE_CHECKING` blocks; "of constants" is ambiguous about nested
+      containers). The file-count half is checkable and MOVED: `scripts/**/*.py` is
+      263 at b369aeea and **264** on the shipping tree, so even that number was only
+      true at the commit it was measured on — the same later-lane staleness
+      RQ-76-RECORDSHAPE records for its step count. The "15 CI-wired drivers /
+      thirteen remain authored" split is a JUDGEMENT about which recordings stand in
+      for a live tool, not a derivation, and is not claimed as one.
+
+      This is the artifact's own theme turned on the artifact: a hand-asserted count
+      of hand-written tables is itself a hand-written table. v0.77 should commit the
+      census as a script so the number derives from the tree it describes, and that
+      follow-up is named here rather than left implicit.
+
+      DELIVERABLE: capture the recordings from a live call — committed, re-runnable,
+      carrying a shape check that REDS when the live response gains a field the
+      recording lacks — or disclose the SPECIFIC measured divergence rather than the
+      general caveat. A captured recording goes stale, and a stale capture is a
+      fiction with a better provenance story, so the acceptance case is the shape check
+      going red, not the capture existing.
+
+      NOT THE FIX: writing richer recordings by hand. That moves the fiction one field
+      further out.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-76-GHSHAPE
+
+  - id: RQ-76-MUTRETIRE-REC
+    type: system-arch-component
+    title: "Record: The mutation survey has no RETIRED state, so a site legitimately eliminated by a fix can only be recorded as something it is not"
+    status: implemented
+    description: >
+      The survey's outcome vocabulary cannot express "this mutation site no longer
+      exists because the code it mutated was correctly deleted". A site removed by a
+      fix must therefore be recorded under a state that misdescribes it, and the
+      `mutants_untested` ratchet reads that record.
+
+      WHY IT BELONGS TO THIS THEME. The survey's frames and oracle outcomes are
+      hand-authored tables driven by a hand-authored driver — one of the drivers the
+      census judged CI-wired (that count is a JUDGEMENT, not a derivation; see
+      RQ-76-GHSHAPE's UNVERIFIED note). A vocabulary that cannot express a
+      real outcome is the same defect as a recording that cannot express a real input:
+      the instrument constrains what the measurement is allowed to say, and the
+      constraint is invisible in the result.
+
+      DELIVERABLE: either add the state and re-derive the ratchet against it, or
+      publish the measurement showing how many sites are currently mis-stated and why
+      no state change is warranted. Both are acceptable outcomes; asserting the
+      vocabulary is adequate without measuring is not.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-76-MUTRETIRE
+
+  - id: RQ-76-PINDEBT4-REC
+    type: system-arch-component
+    title: "Record: The pin debt stood still through v0.75 — the ratchet was green all release while the debt it measures did not move"
+    status: proposed
+    description: >
+      `known_open_pins` is a `direction: down` ratchet over the suppression tables the
+      CI-wired oracles consult on the LIVE compiler. v0.75 closed no pin and added
+      none, so the ratchet was GREEN for the whole release while the debt stood — which
+      is precisely the comfortable state it was built to expose, and the fourth release
+      running that this lane has had to say so.
+
+      The live value is NOT restated here. Read it from `claims.yaml` on the tree being
+      planned, with `claim_check.py claims.yaml --metric`; a second copy of a pinned
+      number in prose is how the "first reduction" falsehood survived v0.74 in four
+      places at once, including inside a 75/75-passing ledger.
+
+      WHAT MAKES THIS HARD, recorded so it is not re-litigated: every remaining entry
+      is an oracle observing a live wrong answer on the shipped compiler, so each is
+      closed by a COMPILER FIX and by nothing else. Re-attribution does not move it,
+      and a case-preserving pin merge leaves the total unchanged while dropping the
+      count — which the ratchet cannot catch and which is a REVIEW-TIME obligation.
+
+      DELIVERABLE, and it may legitimately be a refutation: either close a pin with a
+      compiler fix, or publish the measured reason no pin in the current population is
+      closable within a release, naming the cheapest candidate and what its predicate
+      would have to be. Saying so with evidence is the deliverable; a silent green
+      ratchet is not.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-76-PINDEBT4
+
+  - id: RQ-76-RECORDSHAPE-REC
+    type: system-arch-component
+    title: "Record: The pool tripwire's driver can only build a job shape the real workflow never has — 262 `uses:`, 133 `with:` and 54 `if:` steps are untested, not unreachable"
+    status: implemented
+    description: >
+      v0.75's RQ-75-APTSHAPE fixed a POSITION blindness in the tripwire and drove its
+      decision against recorded job dicts for the first time. The recording is the
+      residual.
+
+      MEASURED AT THE PLANNING COMMIT, and the tense matters: at that point the only
+      job factory in
+      `scripts/test_ci_pool_tripwire.py` produces `{name, runs-on, steps}` with steps
+      of `{name, run}`. `yaml.safe_load` of the live `.github/workflows/ci.yml` gives
+      71 jobs and 751 steps carrying, by count: `uses` 262, `with` 133, `if` 54,
+      step-level `env` 41, job-level `env` 7, `needs` 1, `timeout-minutes` 7+2,
+      `id` 1, `continue-on-error` 1.
+
+      STATED AS COUNTS DELIBERATELY. An earlier draft of this measurement reported the
+      key UNIONS as though every job carried them; re-derived, ZERO of 71 jobs carry
+      all six job keys and ZERO of 751 steps carry all nine. Quoting a union as if it
+      described an instance is the v0.70 class and is corrected here rather than
+      shipped.
+
+      AND THE DEFECT IS NOT WHERE IT FIRST APPEARED TO BE. `job_text()` is a fully
+      general recursion and WOULD collect a string sitting in a step's `with:` or a
+      job-level `env:` — confirmed by execution: a synthetic job carrying
+      `steps[0].with.run = "sudo apt-get install -y z"` IS flagged, as is one carrying
+      it in a job-level `env:`. So those paths are UNTESTED, NOT UNREACHABLE, and the
+      recording is the only thing between the gate and its own coverage.
+
+      DELIVERABLE: drive the decision against job shapes the real file actually
+      contains, including a `uses:`+`with:` installer and a job-level `env:`. Carries
+      the remaining disclosure too — the `apt` spelling question is settled only by
+      EXECUTING the install step under `no_new_privs`, which is a separate ask and is
+      to be disclosed if not delivered.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-76-RECORDSHAPE

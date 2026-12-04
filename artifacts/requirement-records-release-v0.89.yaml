@@ -1,0 +1,720 @@
+# Narrative records split from the requirements in artifacts/release-v0.89.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-89-ARCHMODEL8-REC
+    type: system-arch-component
+    title: "Record: The architecture model step of the feature loop is filed or performed, not waived again"
+    status: proposed
+    description: >
+        The feature loop's architecture steps (spar AADL model and the WIT
+        derived from it) have been marked not applicable release after release;
+        a recurring not-applicable is a backlog item, not an exemption.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Run the
+        recurring-filing check for v0.89; if it finds a current filing or the
+        step performed, the lane is satisfied.
+        CITATION: #1136 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+
+        RE-MEASURED AT RELEASE PREP, 2026-10-28: FILED, NOT PERFORMED.
+        scripts/recurring_na_filing_check.py, rc 0, failures 0, finds this artifact as
+        the visible v0.89 filing. It passes BECAUSE this record exists, so it says the
+        N/A is visible, not that the step was done. No spar AADL model and no derived WIT
+        was produced in v0.89. The step's blocker, spar#445 (undeclared property sets
+        are accepted silently), is OPEN and was last updated 2026-09-03. #1136 is OPEN
+        and its last comment is from 2026-09-22. Awaited: spar#445 upstream, or a
+        maintainer decision to model without it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-ARCHMODEL8
+
+  - id: RQ-89-BRF32-REC
+    type: system-arch-component
+    title: "Record: The f32 branch rendezvous slot lives inside a reserved frame"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, live in v0.88.0 on cortex-m4f and cortex-m7dp, both
+        self-contained and --relocatable. RQ-76-FALCON (#1318) carries an f32
+        over br/br_if/br_table to a block join through a frame slot: every edge
+        stores to it and the join reloads it. The slot came from the shared
+        spill pool via alloc_vfp_local_frame_slot, but compute_local_layout
+        reserves that pool only for a function that touches i64 or on a retry
+        rung. Otherwise the pool's base is just the end of the frame fields.
+        With no other frame use, no `sub sp` was emitted and the slot was the
+        prologue's saved R4, so the caller got R4 back holding the float's bits.
+        In a function with a call, the slot was a #204 param-backing slot, so
+        the result was a WRONG VALUE. With an odd number of 4-byte frame locals
+        the slot fell in the rounding padding and was correct by luck.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers. Compile the
+        #1614 reproducer (f/g) for cortex-m7dp --all-exports. Execute f() and
+        g(0)/g(1) under unicorn with R4..R8 canaried by the caller. If R4 comes
+        back unchanged and S0 matches wasmtime, the defect is gone.
+        CITATION: #1614 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-BRF32
+
+  - id: RQ-89-BRVALUE-REC
+    type: system-arch-component
+    title: "Record: br_table/br_if with a value-carrying branch in an operand position is correct on both selectors"
+    status: implemented
+    description: >
+        br_table and br_if with a value-carrying branch, or an if, in an operand
+        position produce wrong results on both selectors (spec br/br_if/br_table
+        operand cases).
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Execute the
+        operand-position cases from the spec br, br_if and br_table files on
+        both selectors against wasmtime; report each case's outcome.
+        CITATION: #1215 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-BRVALUE
+
+  - id: RQ-89-CENSUSFLOAT-REC
+    type: system-arch-component
+    title: "Record: The spec-suite compile census compiles ARM float code: cortex-m4f and cortex-m7dp legs, exact-pinned"
+    status: implemented
+    description: >
+        The spec-suite compile census compiles its ARM leg with `--cortex-m`,
+        which is cortex-m3 with no FPU, so every f32/f64 function is declined
+        before its float code is lowered and no float codegen change on ARM can
+        move a census pin. #1594 and #1603 shipped while this leg was blind.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers. Compile the
+        257 spec files on cortex-m4, cortex-m4f and cortex-m7dp with the
+        census's own classify(). If the FPU targets move no file and no
+        function, the blind spot does not exist: report that and stop.
+        CITATION: #1609 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-CENSUSFLOAT
+
+  - id: RQ-89-EXTRACTOR2-REC
+    type: system-arch-component
+    title: "Record: extract_r1_numbers.py extracts hex quantities and stops leaking range ends and finding labels"
+    status: implemented
+    description: >
+        Round 2 of the v0.88 cold review found three gaps in the round-1 number
+        extractor beyond the two #1553 named: hex quantities are missed, the end
+        line of a ranged citation leaks, and finding labels are read as numbers.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Run the
+        extractor's self-test with a hex quantity, a ranged citation and a
+        finding label added; if each is handled, the lane is moot.
+        CITATION: #1575 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-EXTRACTOR2
+
+  - id: RQ-89-FALCON6-REC
+    type: system-arch-component
+    title: "Record: The reporter's falcon blocker is re-measured on the current release from their own modules"
+    status: implemented
+    description: >
+        #1318 is an open externally reported blocker. Its figure goes stale with
+        every release, and hardening an oracle around it is not progress on it.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Re-run the
+        reporter's own modules on the current release binary (refetching the
+        attachment needs the maintainer's approval each time); report the figure
+        against the last one recorded.
+        CITATION: #1318 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+
+        HELD OPEN (maintainer decision, 2026-10-29): #1318 is not closed at the
+        v0.89.0 tag. The fix is delivered, but its execution evidence (step 1000
+        of 1000 against wasmtime) is not re-derivable from the tree, because the
+        harness falcon_exec.py and the reporter's module are not committed. v0.90
+        commits the harness first, then closes #1318. Only the closure is held;
+        the status stays delivered.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-FALCON6
+
+  - id: RQ-89-FALCONSTEP-REC
+    type: system-arch-component
+    title: "Record: VCR-RA-003 models S16..S31, so a correct wide-file call staging is no longer refused"
+    status: implemented
+    description: >
+        LOUD REFUSAL of correct code on main 9f123a65, not wrong code. The
+        external reporter's module (#1318) had its `step` export refused under
+        the reporter's own command. The validator reported VCR-RA-003
+        VfpSpillSlotAliased { slot: 20, first_store: 10139, overwriting_store:
+        10144, stale_reload: 10147 } on the vfp-wide-file+pool-grow(218) rung.
+        Bisected: ee994d6c (#1596 FLOATZERO) is the first refusing commit, and
+        ce348045 and efb0f28a compile it.
+
+        The emitted stream holds ONE value in slot 20, not two. 10139 stores
+        S5 to [sp,#20] (the caller-saved preserve before a bl). 10143 stores
+        S16 to [sp,#64] (the #1593 wide-file argument staging). 10144 stores
+        the untouched S5 to [sp,#20] again (S5 is also an argument). 10147
+        reloads it. The #881 slot check treats a same-word, same-version
+        re-store as benign. But liveness::vfp_reg_words mapped only S0..S15
+        and D0..D15, and fell to a `_ => return None` arm for S16..S31. So
+        vfp_word_effect of the S16 store was None, and the check widened that
+        to "every word redefined". The identical re-store then read as a second
+        value. The same gap had a real hole in the other direction: an
+        F32Store from S16..S31 never entered the slot tracking, so a high-bank
+        store over a live slot was invisible.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: compile the
+        reporter's module with `synth compile in.wasm --target cortex-m7
+        --relocatable --all-exports --embedder-data-init --embedder-global-init`;
+        if rc is 0 with all 17 functions and step runs bit-identical to
+        wasmtime on the reporter's workload, the refusal is gone.
+        CITATION: #1318 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+
+        HELD OPEN (maintainer decision, 2026-10-29): #1318 is not closed at the
+        v0.89.0 tag. The fix is delivered, but its execution evidence (step 1000
+        of 1000 against wasmtime) is not re-derivable from the tree, because the
+        harness falcon_exec.py and the reporter's module are not committed. v0.90
+        commits the harness first, then closes #1318. Only the closure is held;
+        the status stays delivered.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-FALCONSTEP
+
+  - id: RQ-89-FLOATZERO-REC
+    type: system-arch-component
+    title: "Record: A float local written on only one path reads wasm's 0.0 at the join"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, live in v0.88.0 on the default ARM path: a float
+        (f32/f64) local written on only ONE path (one if arm, skipped by a
+        br_if, a loop accumulator) and read after the join was not
+        zero-initialised. Its home was born at the first local.set in op order
+        and read stale contents on every path that skipped that write. A VFP
+        register on the base rung read a temp's leftover. A frame slot on the
+        vfp-frame-locals rung, and so also on vfp-wide-file, read stack garbage.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: compile the
+        #1594 reproducer (r_cond) for cortex-m4f --relocatable and execute
+        r_cond(1.0, 0) against wasmtime; if it returns 4.5 on every machine
+        state (zeroed and garbage stack and registers), the defect is gone.
+        CITATION: #1594 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-FLOATZERO
+
+  - id: RQ-89-GATEPLACE-REC
+    type: system-arch-component
+    title: "Record: Decide whether the wrong-code differentials become required checks"
+    status: proposed
+    description: >
+        The three new wrong-code differentials (#1436, #1563, #1568) and the
+        moved island floor are potent but sit outside the required status
+        checks, so a pull request can merge with any of them red. Changing the
+        required set is a branch-protection decision for the maintainer; this
+        lane carries the measured cost and the maintainer's decision.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Read the
+        required contexts with gh api repos/pulseengine/synth/branches/main/prot
+        ection/required_status_checks/contexts and map each of the four gates to
+        its job; if every one is already covered by a required context, the lane
+        is moot.
+        CITATION: #1573 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+
+        RE-MEASURED AT RELEASE PREP, 2026-10-28, and NOT moot. The required contexts are
+        nine: Format, Clippy, Test, Z3 Verification, Claim Check, Version Pin Sweep,
+        Bazel Build & Proofs, Kani Verification, Rivet Validation. Every occurrence of
+        the four gates in .github/workflows/: vfp_home_alias_1436_differential.py and
+        island_offset_invariant_345.py run only in the ci.yml job litpool-islands-345
+        ("Constant islands place a reachable literal pool"), and
+        verwidth_1563_differential.py and npa_const_addr_differential.py only in
+        trap-semantics-oracle ("trap-semantics oracle (#665 unreachable + #666 rem_s)").
+        Neither job is a required context, so all four can still be red on a merged PR.
+        The v0.89 wrong-code oracles sit in the same kind of place, each found by every
+        `<name>.py` occurrence in the workflows: trap-semantics-oracle (#1439's extended
+        vfp_local_pressure_1069, #1593, #1594, #1318 high bank, #1565, the #1568
+        matrix), litpool-islands-345 (#1566), repro-sweep-selector-oracle (#1215) and
+        aarch64-oracle (#1584). None of them is a required context. #1573 is open with
+        no comments; the decision is the maintainer's and is awaited.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-GATEPLACE
+
+  - id: RQ-89-IMPMULTI-REC
+    type: system-arch-component
+    title: "Record: An imported memory 0 beside a defined memory is refused loudly rather than sized from the defined one"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, found by the RQ-89-MEM64 lane and delivered inside its PR:
+        a module that IMPORTS memory 0 and DEFINES memory 1 passed the #406
+        multi-memory gate, which counted defined memories only, so memory 0 took
+        memory 1's size. The module compiled rc=0, memory.size 0 was wrong, and
+        out-of-bounds accesses under bounds checking returned data where wasmtime
+        traps.
+
+        This record exists so the release closure gate can see the delivery. The
+        gate authorises closure from an artifact's `issue:` field, and
+        RQ-89-MEM64's names #1209 only. The evidence below is RQ-89-MEM64's,
+        cited and not re-run; nothing new was built for this record.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: compile a
+        module that imports memory 0 as (memory 1) and defines memory 1 as
+        (memory 2), and execute `memory.size 0` against wasmtime; if it is
+        refused with a diagnostic, or returns 1, the defect is gone.
+        CITATION: #1582 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-IMPMULTI
+
+  - id: RQ-89-IMPSIZE-REC
+    type: system-arch-component
+    title: "Record: An imported memory 0 is sized from its own declaration, or refused loudly"
+    status: implemented
+    description: >
+        A module whose only memory is IMPORTED compiled rc=0 on RV32 and AArch64
+        and sized memory 0 as zero pages: memory.size returned 0 where wasmtime
+        returns the import's pages, and AArch64 trapped in-bounds loads. Memory 0's
+        size was read from the first DEFINED memory, and an imported memory is not
+        in that list. The same blind spot let an imported `(pagesize 1)` memory skip
+        the custom-page-size refusal (the residual RQ-89-PAGESIZEAPI recorded on
+        #1339). An imported memory 0 must be sized from its declaration where that
+        is sound, and refused with a diagnostic where it is not.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: compile
+        `(module (import "env" "m0" (memory 1 1)) (func (export "size0") (result
+        i32) (memory.size 0)) (func (export "ld") (param i32) (result i32)
+        (i32.load (local.get 0))))` with -b riscv and -b aarch64, execute size0 and
+        an in-bounds ld against wasmtime with the import supplied as
+        Memory(Limits(1,1)); if both agree, the defect is gone.
+        CITATION: #1584 is where the matter was analysed; the page-size residual
+        was analysed on #1339. The numbers name where it was analysed, not an open
+        scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-IMPSIZE
+
+  - id: RQ-89-INTALIAS-REC
+    type: system-arch-component
+    title: "Record: An integer local rewritten on one path of an if/block is read stale on the other"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, filed 2026-10-21: an integer local written on one
+        path of an if or block is read stale on the join, the integer twin of
+        the float home-register class fixed for #1436. A module compiles cleanly
+        and returns a different value than wasmtime.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Compile the
+        reproducer recorded on #1566 with the current binary and execute it
+        against wasmtime; if every export already matches, the defect is gone
+        and the lane is moot, reported with the module and its outputs.
+        CITATION: #1566 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-INTALIAS
+
+  - id: RQ-89-JOINALIAS-REC
+    type: system-arch-component
+    title: "Record: An if/else join register no longer aliases a local's home register"
+    status: proposed
+    description: >
+        SILENT MISCOMPILE: an if/else join register can alias a local's home
+        register, so f(0) returns 18 where wasmtime returns 9. Its relation to
+        #1566 is to be measured, not assumed: they may share one cause or be
+        two.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Run the #1189
+        reproducer and the home-alias class differential against the current
+        binary; if the reproducer matches wasmtime, report that with its
+        outputs, and state whether #1566's fix is what moved it.
+        CITATION: #1189 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-JOINALIAS
+
+  - id: RQ-89-MATRIXGEN-REC
+    type: system-arch-component
+    title: "Record: The #1568 matrix generator is committed and its figures re-derive from the tree"
+    status: implemented
+    description: >
+        The #1568 fix's before/after figures came from a generator that was
+        never committed, so they cannot be re-run, and the published
+        decomposition of its 162 modules was false.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Search the
+        tree for the generator; if it is present and reproduces the published
+        figures, report that and close.
+        CITATION: #1574 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-MATRIXGEN
+
+  - id: RQ-89-MEM64-REC
+    type: system-arch-component
+    title: "Record: memory64 modules are refused loudly rather than accepted and silently wrong"
+    status: implemented
+    description: >
+        memory64 modules are accepted and silently wrong on both selectors: data
+        segments with i64 offsets are dropped. Supporting memory64 is not
+        required; accepting it silently is not acceptable. A loud refusal is a
+        correct outcome.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Compile a
+        memory64 module with an active i64-offset data segment; if synth refuses
+        it with a diagnostic naming memory64, or executes it correctly against
+        wasmtime, the defect is gone.
+        CITATION: #1209 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-MEM64
+
+  - id: RQ-89-MEMLAYER6-REC
+    type: system-arch-component
+    title: "Record: The reporter's multi-memory --native-pointer-abi blocker is re-measured from their latest comment"
+    status: implemented
+    description: >
+        #1145's reporter names --native-pointer-abi's missing per-memory
+        layering as the blocker. Name it from their latest comment, not from our
+        summary.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Read the
+        reporter's latest comment on #1145 and compile their two-tenant shape
+        with --native-pointer-abi; report whether it is refused, compiled, or
+        executes correctly.
+        CITATION: #1145 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-MEMLAYER6
+
+  - id: RQ-89-NPAOFFSET-REC
+    type: system-arch-component
+    title: "Record: A relocated constant plus a memarg offset is relocated on its effective address under --native-pointer-abi"
+    status: implemented
+    description: >
+        SILENT WRONG CODE under --native-pointer-abi in modules WITH a
+        stack-pointer global, the shape gale ships. The selector relocated a
+        constant address by ONE of its parts: a constant at or above the
+        stack-pointer init became __synth_wasm_data + C, and a memarg offset at
+        or above it became __synth_wasm_data + offset. The mixed split
+        retargets each relocation to the __synth_wasm_seg_K holding its
+        addend, which is that one part. When the memarg offset moved C + offset
+        out of that part's data region, the access read the wrong region. When
+        both parts qualified, both were relocated and the access faulted. With
+        C = 0 the addend already was the effective address, which is why that
+        form was always correct.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: compile the
+        #1580 repro with --native-pointer-abi --relocatable and execute it
+        against wasmtime; if `x` and `y` both return 0x38373635, report that
+        and close.
+        CITATION: #1580 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-NPAOFFSET
+
+  - id: RQ-89-NPARESIDUE-REC
+    type: system-arch-component
+    title: "Record: The two --native-pointer-abi shapes v0.88 left wrong are fixed or refused loudly"
+    status: implemented
+    description: >
+        v0.88 fixed or refused every positional constant address under --native-
+        pointer-abi and left two shapes wrong on #1568: a constant pointer that
+        reaches the access through a local, and a dynamic access whose memarg
+        offset lands in the static region of a module with no stack-pointer
+        global. Refusing modules without a stack-pointer global outright was
+        measured to cost reach and was not taken; the remedy must keep that
+        reach or say what it costs.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Build both
+        shapes as modules, compile with --native-pointer-abi and execute against
+        wasmtime; if both already match or are refused with a diagnostic, report
+        the outputs and close the residue.
+        CITATION: #1568 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-NPARESIDUE
+
+  - id: RQ-89-NPM8-REC
+    type: system-arch-component
+    title: "Record: The npm package publishes the release version, or its blocker is re-measured and named"
+    status: proposed
+    description: >
+        The npm package has not published since 0.69.0; 0.86.0 and 0.87.0 return
+        404, re-measured at the v0.88 cut. The blocker sits outside this
+        repository and must be re-measured, not carried.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Read the
+        registry for the current release version with a User-Agent; if it is
+        published, the lane is delivered. Use an older published version as the
+        positive control.
+        CITATION: #1460 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+
+        RE-MEASURED AT RELEASE PREP, 2026-10-28T10:58Z, and STILL BLOCKED outside this
+        repository, but the blocker has MOVED. The registry, read with the User-Agent
+        `synth-release-check (+https://github.com/pulseengine/synth)`: dist-tags
+        latest 0.69.0 (39 versions, last modified 2026-09-18); 0.86.0, 0.87.0 and
+        0.88.0 each HTTP 404; the positive control 0.69.0 HTTP 200. The secret: the
+        repository has no NPM secret; the organisation's NPM_TOKEN (visibility all) was
+        updated 2026-10-22T18:10:53Z, after the v0.88 cut. The run that followed, Release
+        NPM 39835362813 (workflow_dispatch, 2026-10-22), got past the auth preflight and
+        failed in "Publish to npm" with `E403 ... This token can only publish to a staging
+        area. Run npm stage publish to publish this version, then approve it.
+        (E_STAGE_REQUIRED)`. So the token is no longer rejected outright; it is a
+        staged-publish token, and either the token type or the workflow's publish command
+        has to change. That is the maintainer's call, outside this release.
+
+        RE-MEASURED 2026-10-29T13:32Z, after #1606 (d5cf52b7): the registry is
+        unchanged. latest is 0.69.0, last modified 2026-09-18; 0.88.0 and 0.89.0
+        return HTTP 404; the 0.69.0 control returns 200. NPM_TOKEN is still the
+        2026-10-22T18:10:53Z secret, and no Release NPM run has happened since
+        39835362813. #1606 changes release-npm.yml in three ways. A workflow_run
+        trigger now publishes only for a successful Release run started by a push
+        to this repository (event push, head repository is this one). The tag
+        test is anchored (`^vX.Y.Z$`). checkout and setup-node are pinned to
+        commit SHAs. The publish command is still `npm publish --access public`,
+        so the E_STAGE_REQUIRED rejection of the staged-publish token is not
+        addressed. Still blocked: either the token type or the publish command
+        has to change.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-NPM8
+
+  - id: RQ-89-PAGESIZEAPI-REC
+    type: system-arch-component
+    title: "Record: A custom page size is refused by the published synth-core API, not only by the CLI"
+    status: implemented
+    description: >
+        A custom page size is refused only by the CLI. A caller of the published
+        synth-core library still has it silently ignored. Custom page sizes
+        permit only 1 and 65536.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Call synth-
+        core's compile entry point directly with a page-size-1 module, without
+        the CLI; if it returns an error naming the page size, the defect is
+        gone.
+        CITATION: #1339 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-PAGESIZEAPI
+
+  - id: RQ-89-REINTERP-REC
+    type: system-arch-component
+    title: "Record: The f64<->i64 bit-casts deliver their 64-bit pattern where the next consumer reads it"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, live in v0.88.0 on every cortex-m7dp path: a function
+        returning i64.reinterpret_f64 of an f64 value returned garbage in R0:R1.
+        The direct selector (select_with_stack, which every ARM f64 function
+        reaches) had no lowering for either bit-cast, so both fell to the
+        register-blind select_default fallback. That fallback moved a D-register
+        chosen by its own counter into core registers chosen by its own
+        allocator, then pushed an unrelated i32-tagged placeholder register.
+        The #1603 reproducer emitted `vmov r3, r4, d0` then `mov r0, r5`, with
+        R5 never written and R1 untouched.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers. Compile the
+        #1603 reproducer, `(func (export "ri") (param i32) (result i64)
+        (i64.reinterpret_f64 (f64.load (local.get 0))))`, with --target
+        cortex-m7dp --relocatable --all-exports. Execute ri against wasmtime
+        with garbage caller-saved registers. If R0:R1 equals the loaded 64-bit
+        pattern on every vector, the defect is gone.
+        CITATION: #1603 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-REINTERP
+
+  - id: RQ-89-RELOCSINGLE-REC
+    type: system-arch-component
+    title: "Record: --relocatable is honoured on the single-function path, or refused loudly"
+    status: implemented
+    description: >
+        On the ARM single-function path (-n/--func-name), --relocatable is
+        accepted and ignored: synth exits 0 and writes an ET_EXEC image with its
+        own Reset_Handler, byte-identical to the same command without the flag.
+        Reproduced on the 0.87 tree before this plan was written; --all-exports
+        --relocatable on the same module correctly writes ET_REL. The reporter
+        measured 75 test assertions blocked by it.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Compile the
+        two-export module from #1565 with -n a --relocatable and read e_type
+        from the output; if it is ET_REL (1), the defect is gone. Use --all-
+        exports --relocatable on the same module as the positive control (it
+        must read 1).
+        CITATION: #1565 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-RELOCSINGLE
+
+  - id: RQ-89-SELWRAP-REC
+    type: system-arch-component
+    title: "Record: The optimized path's i64 select feeding i32.wrap_i64 returns the right value"
+    status: proposed
+    description: >
+        On the optimized path, an i64 select whose result feeds i32.wrap_i64
+        returns the wrong value (spec select.wast, as-convert-operand).
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Execute the
+        as-convert-operand case from select.wast through the optimized path and
+        wasmtime; if they agree, report it and close.
+        CITATION: #1213 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-SELWRAP
+
+  - id: RQ-89-SWEEPMUTANT-REC
+    type: system-arch-component
+    title: "Record: mutation_survey.py applies mutants only to a shadow copy, stops when its parent dies, and a residue check keeps a mutant from being committed"
+    status: implemented
+    description: >
+        In v0.89, four lanes found a mutation_survey.py mutant in their working tree
+        after a local CI sweep's per-command timeout killed the survey's wrapper shell.
+        One example was encode_thumb2_movw(10, ...) changed to 9 in
+        crates/synth-cli/src/main.rs, which is the CONTROL/startup-r10-seeded-into-r9
+        mutant; arm_backend.rs was hit too. The survey wrote each mutant into the live
+        checkout and relied on a SIGTERM handler to restore it. Two kills bypass that
+        handler. First, a sweep timeout SIGKILLs only the bash wrapper, so python is
+        orphaned and keeps mutating the live tree. Second, a SIGKILL that lands
+        mid-Edit runs no handler at all. A committed mutant that the suite does not
+        kill passes CI silently.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A refutation is a
+        legitimate outcome and is reported with numbers. Start
+        `bash -c "python3 scripts/mutation_survey.py reach --only <site> | tee ..."`.
+        As soon as the first mutant is on disk, SIGKILL the bash wrapper, which is what
+        subprocess.run(timeout=) does. If no orphan survives and the tree is clean,
+        the lane is moot.
+        CITATION: #1611 is where the matter was analysed. The number names where it
+        was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-SWEEPMUTANT
+
+  - id: RQ-89-WASTFLOAT-REC
+    type: system-arch-component
+    title: "Record: synth-test's WAST parser counts the float assertions it cannot grade instead of dropping them"
+    status: implemented
+    description: >
+        synth_test::WastParser drops every assert_return whose arguments or
+        results are not i32/i64, logs only at debug level, and increments no
+        counter. On the vendored spec suite that is most of the value-checking
+        assertions, so a consumer that grades results gets a confident zero for
+        every float file.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Parse one f32
+        spec file with WastParser and read whether any counter or declined count
+        reports the dropped assertions; if it does, the defect is gone.
+        CITATION: #1570 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-WASTFLOAT
+
+  - id: RQ-89-WIDEFILE11-REC
+    type: system-arch-component
+    title: "Record: The vfp-wide-file rung emits sign-correct code under execution"
+    status: implemented
+    description: >
+        The vfp-wide-file ladder rung emits sign-wrong code, and it is the only
+        rung with no pool-grow retry and no execution check.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Execute the
+        #1439 reproducer on the vfp-wide-file rung against wasmtime; if the
+        signs agree, report the outputs and state whether the rung now has an
+        execution check.
+        CITATION: #1439 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-WIDEFILE11
+
+  - id: RQ-89-WIDESTAGE-REC
+    type: system-arch-component
+    title: "Record: The vfp-wide-file rung stages float call arguments from the right register into the staging area"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, a v0.89 regression of a loud refusal: on ARM Thumb-2 a
+        function that reaches the vfp-wide-file recovery rung and makes a call
+        with staged float arguments compiles rc=0 and is wrong. Staging slot n
+        is stored from register s(n mod 16) instead of the wide-file register,
+        and staging slots 16 and up overlap live frame slots. It is the second
+        site of the S16..S31 to S0..S15 wrap that PR #1585 fixed in the register
+        pool (#1439). v0.88.0 refuses the same shape.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Compile a
+        function with more than 16 simultaneously live f32 values and a call
+        whose float arguments are computed into S16..S31 on the current binary,
+        confirm from SYNTH_RECOVERY_STATS that it is produced by vfp-wide-file,
+        and execute it against wasmtime; if every row agrees, the defect is gone.
+        CITATION: #1593 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-WIDESTAGE

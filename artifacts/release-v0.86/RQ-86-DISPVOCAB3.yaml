@@ -5,21 +5,7 @@ artifacts:
     status: implemented
     title: "The disposition vocabulary's two questions are separated, and the classifier's reach is stated as a relationship"
     description: >
-        Carried. v0.85 re-derived the live figures rather than trusting the plan's, and its
-        second round then refuted the correction's own multiplier: the out-of-population
-        remainder is dominated by artifacts carrying no verdict field at all, not by declared
-        non-verdicts, and the factor by which the earlier wording was wrong is unstateable
-        without naming a denominator.
-
-        SO THE REMEDY IS TO SEPARATE THE TWO QUESTIONS — an allow-list membership test and a
-        semantic test — and to state the classifier's reach as a RELATIONSHIP rather than as a
-        multiplier over an unnamed denominator.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: re-derive the iterated set, the reached set,
-        and the composition of the remainder at this release's commit, naming the denominator
-        for every ratio stated. The figures are live and have moved every release they were
-        measured; a carried figure here is a stale one.
+      The disposition census shall print every ratio it states with the denominator named on the same line.
     tags:
       - feature-loop
       - process

@@ -5,19 +5,7 @@ artifacts:
     status: implemented
     title: "A release lane survives a dependabot auto-merge, or the hold window is stated"
     description: >
-        A dependabot auto-merge stales every open lane PR because CHECK2 is branch
-        CURRENCY, forcing release lanes sequential. v0.86 consolidated six PRs into one
-        to escape it. Either the release flow tolerates a moving base or the hold window
-        is stated.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Count open dependabot PRs with auto-
-        merge ENABLED during a release window; a zero means the hazard is not live that
-        cycle.
-        CITATION: #1269 established CHECK2's branch-currency semantics, which is the MECHANISM
-        this lane is about — it is not a subject match, and no issue states this hazard directly.
-        The hazard itself was measured by the release loop: one action bump landed and all six
-        open lane PRs went behind at once, which is why v0.86 consolidated them.
+      The release hold-window report shall print the serialized-lane hold window in minutes as the median completed CI-run time multiplied by the lane count.
     tags:
       - feature-loop
       - process

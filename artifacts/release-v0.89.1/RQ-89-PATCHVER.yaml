@@ -5,21 +5,7 @@ artifacts:
     status: implemented
     title: "The release tooling reads a patch release (vX.Y.P, P >= 1) as its own release, not as its minor"
     description: >
-        The v0.89.1 patch ships #1622 to gale with its own records in
-        artifacts/release-v0.89.1/. Four release gates could not read that
-        directory: each keyed a release by (major, minor) only, so a patch was
-        folded into its minor. A patch's records would have been audited, closed
-        and windowed as v0.89's.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: with a record
-        in artifacts/release-v0.89.1/, run status_evidence_check.py,
-        issue_closure_check.py --release v0.89.1 and loop_conformance_check.py
-        v0.89.1 on main dd2b791a and report which release each one reads.
-        CITATION: #1622 is the patch this tooling was fixed for. The number names
-        where it was analysed, not an open scope. The compiler change
-        delivered for #1622 is RQ-89-MEMK64; this record is the tooling that lets
-        the patch carry that record, so it declares no separate scope.
+      `status_evidence_check.py`, `issue_closure_check.py` and `loop_conformance_check.py` shall each key a patch release vX.Y.P as its own release, not as its minor.
     tags:
       - feature-loop
       - process

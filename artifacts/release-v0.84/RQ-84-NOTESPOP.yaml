@@ -5,20 +5,7 @@ artifacts:
     status: proposed
     title: "The release-notes generator states its population or refuses"
     description: >
-        It diffs a base extracted from the paths `rivet.yaml` declares as `sources:` against the
-        LIVE project root, which additionally resolves `externals:` out of an untracked,
-        gitignored store. The two sides do not share a population definition, so every external
-        artifact reads as ADDED: at the v0.83 cut the generator reported over three thousand
-        additions of which all but seventeen belonged to sibling repositories. Its own banner
-        says the lists must not be hand-edited, which turns a population defect into a published
-        one. Options to WEIGH rather than assume: extract BOTH sides from the declared source
-        paths, or REFUSE when the head resolves externals the base cannot.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: run the generator and a SYMMETRIC diff (both
-        sides extracted from the declared `sources:` paths, passing the project roots so
-        `rivet.yaml` is present on each) and compare the added counts. If they AGREE, the defect
-        is already gone and this lane is moot.
+      The release-notes generator shall extract both sides of its artifact diff from the paths `rivet.yaml` declares as `sources:`.
     tags:
       - feature-loop
       - process

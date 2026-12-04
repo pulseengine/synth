@@ -5,13 +5,7 @@ artifacts:
     status: implemented
     title: "The recurring architecture filing is visible to the matcher that counts it"
     description: >
-        Recurring N/A, now ordinal twenty-five. v0.86 found the filing INVISIBLE to its
-        own matcher for want of a tag.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Derive the ordinal by artifact
-        identity AND run the step matcher — a filing that is not SEEN has not been
-        filed.
+      The step matcher `find_filed_steps12_decision` shall return the recurring architecture filing scoped to the release being cut.
     tags:
       - feature-loop
       - process

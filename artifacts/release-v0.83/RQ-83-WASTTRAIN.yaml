@@ -5,53 +5,7 @@ artifacts:
     status: proposed
     title: "The wasm-tools graph collapses from THREE upstream trains to TWO, and the survivor is a sibling's pin rather than synth's declaration"
     description: >
-      THIS LANE EXISTS BECAUSE A RELEASE NOTE WAS ABOUT TO BE HALF TRUE. RQ-83-RANGEWIDEN moved
-      wasmparser, wasm-encoder, wit-parser and wit-component to 0.261 together, and the obvious
-      note was "that addresses #465". Measuring first showed #465 names SIX crates, not four:
-      its body lists `wat` and `wast` beside the other four, and both were still behind —
-      `wat = "1.252"` and `wast = "259.0"` on main after RANGEWIDEN landed.
-
-      SO THE REAL SUBJECT IS THE GRAPH, NOT THE FLOOR LIST. #465's ask is "cutting down on
-      duplicated internal dependencies (see cargo tree)", and the lock carried THREE upstream
-      trains: 261, 259 and 252.
-
-      MEASURED, with the bump applied: `wat` -> 1.261 and `wast` -> 261.0 collapses the graph to
-      TWO trains and eliminates train 259 ENTIRELY — `wasm-encoder 0.259.0`, `wasmparser 0.259.0`
-      and `wast 259.0.0` all leave the lock.
-
-      AND THE SURVIVOR IS NOT SYNTH'S TO FIX BY DECLARATION. Train 252 persists as a single
-      `wasmparser 0.252.0`, pulled by `scry-sai-core 3.3.0`, which pins it in its OWN manifest.
-      After this lane every crate synth DECLARES is on train 261; the remaining duplicate lives
-      outside synth's Cargo.toml and is a scry matter.
-
-      THE BOUNDARY WAS CHECKED BEFORE THE EDIT, not after: `wat` and `wast` are real
-      dependencies of `synth-test` ALONE, and `synth-test` is NOT among the twelve crates in
-      `CRATES_TO_PUBLISH` (read ARRAY-BOUNDED from `= &[` to the matching `];`). So a `wast`
-      major move touches no published crate boundary. CORRECTED BY COLD REVIEW ROUND 1 — THE
-      PRECEDING TWO SENTENCES ARE FALSE AND THE BOUNDARY IS TOUCHED. Re-measured with `tomllib`
-      over every `crates/*/Cargo.toml`: FOUR manifests declare one or both — `synth-cli`
-      [dependencies] wat + wast, `synth-test` [dependencies] wat + wast, `synth-core` [dev-
-      dependencies] wat, `synth-synthesis` [dev-dependencies] wat — and `synth-cli` IS in
-      `CRATES_TO_PUBLISH`, entry 12 of 12 by a bracket-depth walk from `= &[` to the MATCHING
-      `];`. So a PUBLISHED crate's manifest carries this major bump.
-      AND ROUND 1'S OWN MITIGATION WAS FALSE TOO, recorded because it is this release's second
-      theme landing on the review itself. It reported "zero `wast::` uses in `synth-cli/src`, so
-      nothing breaks". `crates/synth-cli/src/main.rs` uses both: `use wast::parser::{self,
-      ParseBuffer};` and `use wast::{Wast, WastDirective};` at lines 27-28, plus
-      `wat::parse_bytes`/`parse_file` at 2066, 4216, 9178 and 10667.
-      WHAT IS TRUE IS THE EXECUTION EVIDENCE RATHER THAN THE MANIFEST READING: the bump compiles
-      and passes against real use of the new major. `cargo test --workspace` under the bump is
-      rc=0 with 3159 passed and 0 failed, `cargo fmt --check` rc=0, CI's exact clippy rc=0 with
-      zero warning lines, and `Test` is SUCCESS among the nine required contexts on the release
-      candidate. The boundary claim was wrong; the safety of the bump rests on execution.
-
-      #465 IS cpetig's AND IS CLOSED AND SETTLED, so conduct rule 1 binds: this finding belongs
-      in the release notes and NOT on that thread. It is recorded here for the notes to draw on.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact:
-      `git show origin/main:Cargo.toml | grep -E '^(wat|wast) *='` — if both already read 1.261
-      and 261.0 the bump landed elsewhere and this lane is moot; and a train census over
-      `Cargo.lock` must find MORE THAN ONE train, or there is nothing left to collapse.
+      Every wasm-tools crate declared in synth's manifests shall resolve to a single upstream release train in `Cargo.lock`.
     tags:
       - feature-loop
       - deps

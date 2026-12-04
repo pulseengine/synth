@@ -60,12 +60,7 @@ artifacts:
     type: system-req
     title: Bazel-hermetic kiln-builtins stub build
     description: >
-      The kiln-builtins-stub.a shall be buildable via Bazel as a
-      hermetic target using the ARM cross-compilation toolchain from
-      the Bazel toolchain registry. The Bazel rule shall produce a
-      static archive (.a) containing the stub symbols for the configured
-      ARM target triple. This enables CI to build and link firmware.elf
-      without requiring a locally installed arm-none-eabi-gcc.
+      The kiln-builtins stub static archive shall build on a CI runner that has no arm-none-eabi-gcc installed.
     status: draft
     tags: [cross-compilation, bazel, hermetic, kiln-builtins]
     links:

@@ -5,55 +5,7 @@ artifacts:
     status: implemented
     title: "RV32 --target declares an extension set that instruction selection and e_flags obey"
     description: >
-        Before this lane `--target` named an RV32 profile that nothing
-        downstream read. `rv32i`, `rv32imc`, `rv32imac` and `esp32c3` gave
-        byte-identical objects, so `rv32i` shipped `mul`/`remu` (M extension)
-        that an RV32I core cannot execute, and every object claimed RVC in
-        `e_flags` (#1744, found independently by gale on 0.89.0).
-
-        MEASURED FIRST, per extension, on the selector's op set (`RiscVOp`):
-        I (+ Zicsr) is everything but eight ops; M is `mul`/`mulh`/`mulhsu`/
-        `mulhu`/`div`/`divu`/`rem`/`remu`, reached from i32.mul, i32.div_*/
-        rem_*, i64.mul (the limb product) and i64.popcnt (its SWAR collapse
-        multiplies); A is NOTHING: `RiscVOp` has no LR/SC/AMO, every wasm
-        atomic operator is declined before selection (loud skip; a shared
-        memory is refused outright, #1315), and atomic.fence is declined the
-        same way; C is NOTHING: the encoder emits only 32-bit forms; F/D are
-        nothing (floats are declined on RV32).
-
-        THE FIX. `synth_backend_riscv::isa::Rv32Profile` parses the target's
-        extension string (`i`, `im`, `imc`, `imac`, `gc`; `g` = imafd;
-        malformed strings refused) and classifies every `RiscVOp` by an
-        EXHAUSTIVE match with no wildcard. After selection, a function whose
-        EMITTED stream contains an op outside the profile is refused with a
-        diagnostic naming the target, the missing extension, the function and
-        the op (#1744), so a lowering that reaches M indirectly cannot slip
-        past a per-wasm-op list. The refusal is the per-function decline every
-        other RV32 refusal uses: an exported function makes the compile exit
-        non-zero (#952). `e_flags` carry EF_RISCV_RVC iff the profile has C
-        (0 for rv32i/rv32im, 0x1 for rv32imc/esp32c3/rv32imac/rv32gc), set on
-        both the backend's and the CLI's ELF paths. Target names were already
-        parsed (rv32i, rv32im, rv32imc, rv32imac, esp32c3 = rv32imc, riscv32 =
-        rv32imac); they now mean something. `synth riscv-runtime` resolves
-        an RV32 name through the same parser (cold review 12, F2), so it
-        accepts rv32im, esp32c3 and riscv32 too, and prints the profile's own
-        `-march`: rv32imc for the ESP32-C3, where it printed rv32imac before
-        (the C3 has no A extension). `RISCVVariant` gains RV32IM and RV32IMC
-        so the generated startup names the profile.
-
-        WHY REFUSE rather than lower M away under rv32i: refusal is the
-        smallest correct option. A software multiply/divide is a
-        data-dependent loop with its own trap sequence and WCET story, and a
-        libgcc helper call (`__mulsi3`, `__udivsi3`, ...) clobbers every
-        caller-saved register at a site the selector does not treat as a call
-        and needs a runtime library the self-contained image does not link.
-        No known consumer targets an M-less RV32 core; gale's ESP32-C3 is
-        RV32IMC.
-
-        WHAT DOES NOT CHANGE: code. A profile changes only refusal and the
-        RVC bit. rv32imc and rv32imac objects remain byte-identical to each
-        other, now because the decode gate proves no A instruction is
-        emitted, not because the profile was ignored.
+      `synth compile -b riscv --target` shall emit only instructions inside the extension set of the named profile, as checked by `synth_oracle::rv32_isa` decoding over the oracle's probes.
     tags:
       - feature-loop
       - riscv

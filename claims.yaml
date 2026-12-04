@@ -6662,7 +6662,7 @@ claims:
   # the stack executable), and the oracle's PINNED baseline CPU model (the
   # unpinned default runs above-baseline instructions, REVIEW_2 X2).
   - id: SYNTH-X86-SKELETON-RQ91
-    doc: artifacts/verified-codegen-roadmap.yaml
+    doc: artifacts/requirement-records-verified-codegen-roadmap.yaml
     text: "DECISION, 2026-11-18: the maintainer put x86-64 in scope"
     evidence:
       - kind: file-exists

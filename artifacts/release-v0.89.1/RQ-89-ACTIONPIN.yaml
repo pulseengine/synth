@@ -5,37 +5,7 @@ artifacts:
     status: proposed
     title: "Most GitHub Actions references are pinned to commit SHAs, and dependabot groups version-locked families into one PR each"
     description: >
-        Three CI-configuration PRs landed on main after the v0.89.0 tag and
-        therefore ship in v0.89.1, and a fourth configuration change ships
-        inside PR #1624. None touches the compiler (no file under crates/). They are recorded here because one of them carries a
-        delivery-typed subject (`fix(dependabot): ...`), which the release
-        window's attribution rule (R10) requires to name a release artifact,
-        and because the patch notes describe them.
-
-        PR #1626 rewrites tag-pinned `uses:` references in .github/workflows
-        (its description says every one; verified-by below measures two it
-        missed) to a
-        commit SHA with the version as a comment (`owner/action@<sha> # vN`),
-        the organisation rule. PR #1625 adds dependabot `groups:` so a
-        version-locked family (wasm-tools, wasmtime) and all github-actions
-        pins each arrive as one PR instead of one per directory. PR #1627
-        dropped `package-ecosystem` from the actions group, which dependabot's
-        validator rejects inside `groups:`, and scoped that group by name shape
-        (`^[^@]+/`); that config still did not parse, because dependabot
-        rejects a top-level `groups:` key. What ships is the third commit of
-        PR #1624 (89f4c37c, folded in from PR #1628): each group is defined
-        under the updates entry it belongs to, `github-actions-all` (pattern
-        `"*"`) under github-actions, and `wasm-tools-family` (now including
-        `wast`) and `wasmtime` under cargo.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: grep
-        .github/workflows for a `uses:` reference that is not pinned to a
-        40-hex SHA, excluding local `./` actions.
-        CITATION: no issue tracks these three pull requests. #965 is where this
-        repository's dependabot policy was last analysed (the 0.x-minor hold);
-        it is CLOSED, so citing it here authorises nothing that is still open.
-        The number names where it was analysed, not an open scope.
+      Every remote `uses:` reference in `.github/workflows` shall be pinned to a 40-hex commit SHA.
     tags:
       - process
       - ci

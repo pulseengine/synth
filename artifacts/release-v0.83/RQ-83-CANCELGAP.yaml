@@ -5,44 +5,7 @@ artifacts:
     status: proposed
     title: "A CANCELLED check-run satisfies BOTH merge gates while providing no evidence"
     description: >
-      FOUND BY v0.82's OWN THEME, INSIDE v0.82's OWN RITUAL. CHECK3 asks for zero non-advisory
-      FAILURES and cancelled is not a failure; CHECK3b asks for zero non-advisory PENDING and cancelled
-      is completed. So the conjunction "verified" is false.
-
-      THE SHAPE IS NARROWER AND WIDER THAN THIS ARTIFACT FIRST SAID, both corrected by driving
-      `decide()` OFFLINE — which is what its own docstring says it exists for. NARROWER: a
-      CANCELLED **required** context was ALREADY refused, by CHECK1, because `missing` tests
-      `!= "SUCCESS"` rather than listing bad states. The hole was precisely the NON-REQUIRED
-      half. WIDER: `TIMED_OUT` shares it, and so did every other state the module never named.
-      The six-case matrix, measured before any code changed:
-
-        all nine required SUCCESS                 -> GATEOK   (baseline)
-        + a CANCELLED NON-REQUIRED check          -> GATEOK   <- the gap (PR #1493's shape)
-        + a TIMED_OUT NON-REQUIRED check          -> GATEOK   <- a second gap, unnamed here
-        a CANCELLED REQUIRED check                -> GATEFAIL (CHECK1 names it `missing`)
-        + a FAILED NON-REQUIRED check             -> GATEFAIL (CHECK3)
-        + a SKIPPED NON-REQUIRED check            -> GATEOK   (legitimate; paths-filters) MEASURED: `Mach-O host-link oracle, NATIVE
-      arm64-macOS (RQ-64-MACHO)` was CANCELLED on PR #1493 with `runner=` empty and `steps=0` — a
-      RUNNER NO-SHOW — and the ritual printed GATEOK and merged. Reading rc WITHOUT a pipe,
-      `grep -i -E 'cancel|timed_out'` returns rc=1 with ZERO hits in BOTH `scripts/merge_ritual.sh` and
-      `scripts/tag_release.sh`; the only refusal lives in a hand-run guard, outside the repo and outside
-      CI. A gate written as "zero X plus zero Y" has a third state it never names, and the check-run
-      domain has five more. The lane adds the check to both scripts and DISTINGUISHES a no-show
-      (`steps=0`, no runner -> re-run) from a genuine cancellation.
-
-      REFUTING COMMAND, CORRECTED — the first version NAMED THE WRONG FILES. It checked
-      `scripts/merge_ritual.sh` and `scripts/test_merge_ritual.py`, but the decidable half of
-      the four checks lives in `scripts/merge_gate.py`, which the command never looked at. It
-      would have returned "premise holds" WITHOUT EXAMINING THE FILE THAT MATTERS — this
-      release's own theme one level out, a check whose TARGET is not the thing it checks.
-      Run instead, with rc read WITHOUT a pipe because a pipeline's rc is the last
-      command's:
-      `for f in scripts/merge_gate.py scripts/merge_ritual.sh scripts/tag_release.sh; do
-      grep -i -c -E 'cancelled|timed_out' "$f"; echo "rc=$?"; done`
-      — a non-zero count in `merge_gate.py` means the classification already exists and the
-      premise is dead. Measured BEFORE the lane: rc=1 and count=0 in all three, with a
-      POSITIVE CONTROL confirming the grep finds the string where it does exist (the hand-run
-      `tag_guards_v2.sh`, rc=0, 5 hits). Measured AFTER: `merge_gate.py` 25, `tag_release.sh` 3.
+      `merge_gate.decide()` shall refuse a merge when any non-required check-run is CANCELLED, as checked by `merge_gate.py --self-test`.
     tags:
       - feature-loop
       - process

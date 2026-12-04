@@ -5,56 +5,7 @@ artifacts:
     status: proposed
     title: "The wasm-tools 0.261 bump lands behind a checked narrowing, and the downstream surface MEASURED is ZERO"
     description: >
-      THE FIRST DELIVERABLE WAS THE NUMBER, AND THE NUMBER IS ZERO. v0.82's DEPS lane withdrew
-      this bump because the consumer surface behind `synth-core` had never been reached: the
-      compiler stops at the first crate that fails, so its four errors were a FLOOR of unknown
-      height. This lane measured it. With the bump applied and a checked narrowing at the four
-      sites, `cargo check --workspace --all-targets` exits 0 with ZERO errors — the surface
-      beyond `synth-core` is EMPTY, and the whole job was those four sites.
-
-      AND THE CONSTRAINT THAT HELD THIS FOR TWO RELEASES WAS MEASURED IN THE WRONG UNITS. The
-      carried figure was "~5 GiB free against a ~12 GiB workspace build", which blocked this
-      lane in v0.82 and the measurement in this artifact's own previous revision. That 12 GiB is
-      a FULL build — codegen, linking, every rlib and binary. The measurement actually required
-      is a `cargo check`, which does no codegen: `cargo check -p synth-core` costs 78 MB and 7.5 s,
-      and `cargo check --workspace --all-targets` costs 629 MB and 14 s. The disk constraint was
-      real and the inference from it was wrong by a factor of twenty, so UNPROVEN was recorded
-      where a two-minute command would have answered. That is this release's theme pointed at
-      this lane's own instrument: the budget was compared against a number describing a
-      different operation.
-
-      THE SITES, and the shape of the fix. wasmparser 0.261.0 widened its section-range types
-      from `Range<usize>` to `Range<u64>`; `arena_bind.rs` indexes a `&[u8]` with them. One
-      helper, `section_span(range, wasm) -> Result<Range<usize>>`, REFUSES rather than
-      truncating, and the four call sites route through it:
-
-        :493  &wasm[reader.range()]   -> &wasm[section_span(reader.range(), wasm)?]  FunctionSection
-        :501  &wasm[reader.range()]   -> &wasm[section_span(reader.range(), wasm)?]  GlobalSection
-        :520  &wasm[range.clone()]    -> &wasm[section_span(range.clone(), wasm)?]   CodeSectionStart
-        :554  data: &wasm[range]      -> data: &wasm[section_span(range, wasm)?]     copy_raw
-
-      `as usize` is what the helper exists NOT to be. It would turn a malformed 4 GiB-plus
-      section offset into a wrong-bytes read — the silent-miscompile class this project exists
-      to prevent — and on a 64-bit host it would compile and run and be wrong. The helper
-      refuses on an over-wide value AND on a range past the buffer end, both citing #965.
-
-      THE COMPILER-INVISIBLE SITE IS A NAMED RESIDUAL, NOT A FIX. `dwarf_line.rs:129`,
-      `code_base = range.start as u32`, accepts BOTH `Range<usize>.start` and `Range<u64>.start`
-      and truncates identically under each — proven with a compiled probe, so it is PRE-EXISTING
-      and NOT introduced by this widening. It is deliberately left alone, with the reason
-      recorded rather than the work done: `code_base` is a `u32` public field whose consumer
-      (`synth-cli/src/main.rs:7828`) subtracts it from `op_offsets`, themselves `u32`, so a
-      module whose code section starts past 4 GiB shares no address space with its own op
-      offsets at all. The fix is therefore not a wider type, and any guard added here would be
-      an untestable branch changing behaviour for no module synth can compile.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact:
-      `grep -c 'wasmparser = "0.261"' Cargo.toml` — if 0 on the delivering branch the bump is
-      not actually applied and this artifact's central claim is false; and
-      `cargo check --workspace --all-targets` must exit 0, or the measured zero is wrong.
-
-      MEASURED, AND NEITHER REFUTED: the declared floor reads `wasmparser = "0.261"` and
-      `cargo check --workspace --all-targets` exits 0 with 0 error lines and 0 warning lines.
+      `arena_bind.rs` shall refuse, citing #965, a wasm section range that exceeds `usize` or extends past the module buffer at its four section-slice sites, instead of truncating it.
     tags:
       - feature-loop
       - process

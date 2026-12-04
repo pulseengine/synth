@@ -1,0 +1,672 @@
+# Narrative records split from the requirements in artifacts/release-v0.79.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-79-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Recurring N/A, seventeenth filing: feature-loop steps 1-2 (spar AADL -> WIT) skipped again, blocker still open"
+    status: proposed
+    description: >
+      The feature loop's rule on itself: if a conditional step is marked N/A for the same
+      reason THREE features running, file it — that pattern is how a real MC/DC gap and a
+      missing attestation chain stayed hidden across roughly twenty features. Steps 1-2
+      (model the architecture in spar, GENERATE the WIT from it) have now been skipped for
+      SEVENTEEN consecutive releases.
+
+      THE ORDINAL IS DERIVED, NOT COUNTED BY HAND, AND THE DERIVATION IS STATED WITH THE
+      COMMIT IT IS TRUE AT, because the first version of this sentence was itself wrong.
+      It said `ls artifacts/release-v*/RQ-*ARCHMODEL*.yaml | wc -l` "returns 16". That was
+      true only before THIS artifact's own file existed; run at any commit that contains
+      it, the same command returns 17. The reproducible form: there are 16 PRIOR filings,
+      v0.63 through v0.78 inclusive with no gaps, so this is the SEVENTEENTH, and the
+      command returns 17 at this commit. The derivation is written here because an ordinal
+      asserted from memory is the kind of number this project has had to correct — and the
+      correction needed was the repo's own "a number is invalidated by the edit that
+      writes it", landing on the sentence that exists to prevent it.
+
+      THE BLOCKER IS STILL OPEN AND WAS RE-CHECKED AT THIS CUT, state before body:
+      **pulseengine/spar#445 is OPEN** — "spar accepts property associations from
+      UNDECLARED property sets silently (rc=0) — a typo'd or invented property is
+      indistinguishable from a satisfied one". That is not an inconvenience, it is a
+      disqualifying one for this purpose: synth's whole case is that the model DRIVES the
+      build rather than sitting beside it, and a modelling tool that cannot distinguish an
+      invented property from a satisfied one would let synth generate WIT from an
+      architecture nobody validated. Adopting it in that state would manufacture exactly
+      the untraceable-evidence problem the loop exists to prevent.
+
+      SO THE DEFERRAL IS CORRECT AND THE FILING IS THE DELIVERABLE. What this artifact
+      must NOT become is a silent annual ritual: the honest form is a visible `feature-loop`
+      tagged artifact naming the blocker, its state, and the date it was re-checked. KEEP
+      THE `feature-loop` TAG — v0.69's ARCHMODEL lost it, and the filing that exists to
+      keep a deferral VISIBLE became invisible to the conformance gate, which is the exact
+      failure this artifact is a defence against.
+
+      AND IT HAPPENED AGAIN, TO THIS ARTIFACT, BETWEEN THE PLANNING PR AND THIS CORRECTION.
+      As first written it carried only [process, feature-loop] — satisfying HALF the
+      conjunction — so `find_filed_steps12_decision("v0.79")` returned `RQ-63-ARCHMODEL`,
+      a SIXTEEN-release-old filing, marked stale. That is the FOURTH occurrence (v0.65,
+      v0.69, v0.75, v0.79) and the fourth to be caught before a tag. The tags are not
+      decoration: the matcher is deliberately SHAPE-based rather than id-based so the
+      citation goes to an artifact that actually exists, and the cost of that design is
+      that an incomplete tag set fails SILENTLY by matching someone else's filing. Do not
+      assert the tag set from memory — run the matcher.
+
+      REFUTING COMMAND: `gh issue view 445 --repo pulseengine/spar --json state`. If it is
+      CLOSED, the deferral's stated ground is gone and steps 1-2 must be attempted or
+      declined on a NEW ground — never carried on a stale one.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-ARCHMODEL
+
+  - id: RQ-79-FEATURESET2-REC
+    type: system-arch-component
+    title: "Record: The flag-off capability count is DERIVED but not PINNED — so it can grow back silently"
+    status: proposed
+    description: >
+      v0.78 built `scripts/shipped_feature_census.py` and wired it into the required Claim
+      Check job on both axes. It derives, from the shipped source rather than from a
+      hand-written list: 38 environment flags, of which FOUR are capabilities that ship
+      OFF by default (plus two modifiers), 0 undetermined; and on axis 2, four features
+      are off the default build with THREE in neither delivered binary.
+
+      WHAT IS MISSING IS THE RATCHET. The census PRINTS those numbers; nothing PINS them.
+      This project has measured the consequence of exactly that gap repeatedly — a derived
+      figure with no pin is a figure that moves in a direction nobody notices, and
+      `sel_dsl_rules` sat flat at 80 for twelve releases behind a green gate. So the
+      deliverable is a `claims.yaml` pin, slack-free, in the shape the theme demands:
+      the flag-off capability count is a CEILING that must FALL, so a release that hides
+      a new capability behind a default-off flag is red unless it says so in a waiver.
+
+      AND THE COUNT IN THE ISSUE TITLE IS WRONG, which is worth saying because the issue
+      is this loop's own filing and not a reporter's. #1437 is titled "5 capabilities ship
+      flag-off". The census derived FOUR: `SYNTH_SHADOW_ALLOC` is MEASURE-ONLY — it
+      changes what is observed, not what is emitted — and counting it inflated the figure.
+      Any lane working this must take 4 from the census and not 5 from the title.
+
+      THE SECOND HALF IS A DECISION, NOT A MEASUREMENT: each of the four flag-off
+      capabilities gets a written disposition — ship it, or state why it stays off with
+      the evidence that would flip it. Two of them (`SYNTH_GRAPH_ALLOC`,
+      `SYNTH_SPILL_ON_EXHAUST`) are register-allocation capabilities, and v0.78's
+      BLOCKERCLASS lane established that the obligation on them is NAMED and NOT
+      discharged: before any release claims reach from flipping either, it must show the
+      SELECTOR's `free_callee_saved` decline disappearing on named modules, not the
+      ALLOCATOR's. Two decline sites, two files, two code paths, one shared NAME.
+
+      REFUTING COMMAND: `python3 scripts/shipped_feature_census.py` and read the figure it
+      prints. If it is not 4 capabilities, the pin value in this lane is stale before it
+      lands — take the census's number, never this artifact's.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-FEATURESET2
+
+  - id: RQ-79-FLOATREACH-REC
+    type: system-arch-component
+    title: "Record: Two minimal float reach gaps, bisected — and one wildcard match arm that misdescribes the f64 value it also covers"
+    status: proposed
+    description: >
+      The theme pins reach as a FLOOR that must RISE. These are the two smallest, best-bounded
+      increments available, both found by bisection while hunting #1436, both filed with
+      controls already written, and both on ARM Cortex-M with a hardware FPU.
+
+      #1448 — TWO OR MORE FLOAT LOCALS MUTATED INSIDE A LOOP DECLINE. Bisected on 2026-10-01
+      at main `f8f2d72b`: one f32 local mutated in a loop and used twice in the tail COMPILES;
+      two locals mutated in the loop DECLINE; the same arithmetic with NO loop COMPILES; two
+      locals present but only one mutated inside COMPILES; the f64 twin DECLINES; the i32 twin
+      COMPILES. So the discriminator is narrow and specific — not the local count, not the
+      tail expression, not the parameter, not integers. THAT SHAPE IS WHAT CONTROL AND
+      ESTIMATION MATH IS: a loop updating two or more float accumulators, and a quaternion
+      integration is four. This is the ordinary body of the code this backend exists to
+      compile, not an exotic corner.
+
+      #1447 — A FLOAT-TYPED `if`-RESULT IS CATEGORICALLY UNREACHABLE. `(if (result f32))` with
+      ZERO parameters and two constant arms declines on all THREE FPU-bearing Cortex-M targets it was
+      measured on (m4f, m7, m7dp) — not "every", because `has_single_precision_fpu` is
+      `M4F | M7 | M7DP | M55` and `cortex-m55` was never tried — relocatable and self-contained alike. `(if (result i32))` and
+      `(if (result i64))` at the identical shape COMPILE, and `-b aarch64` COMPILES it. The
+      message says "function too complex" about a zero-parameter two-constant function.
+
+      THE SHARED DIAGNOSTIC DEFECT, and it is independent of the reach work and far cheaper.
+      `pop_float` (`crates/synth-synthesis/src/instruction_selector.rs:3216`) handles
+      `FloatSpilled | DoubleSpilled` BY NAME, with an accurate `#881` missed-reload-site
+      message — and then falls through to a WILDCARD `Some(_)` whose message asserts "the
+      stack top was an integer value — invalid wasm or an unlowered mixed int/float
+      sequence". The wildcard covers `Reg`, `Spilled` and `Double`, and a cold review
+      narrowed this correctly: `Reg` and `Spilled` ARE the integer variants by their own doc
+      comments, so the message is ACCURATE for two of the three. The conclusion rests on
+      `Double` alone (an f64 in a D-register), for which "an integer value" is simply wrong.
+      THE EMPIRICAL HALF IS WITHDRAWN: the witness offered was a two-float-locals loop with
+      an `f32.gt` exit condition, called a module containing "no integer anywhere". It is
+      not — `f32.gt` YIELDS an i32 and `br_if` consumes one — and in a module with no f64
+      values `Double` cannot be on the stack, leaving exactly the two variants for which the
+      message is right. So that witness is the worst available one for this claim. What
+      stands is the static argument via `Double`. The module does validate under
+      `--features all`. One arm is matched by name and tells the truth; its neighbour guesses.
+      This repo already records the no-wildcard-arm concern for #615's silent-NOP class.
+
+      NOT THE SAME AS #1267 / #1426 / #1318, stated explicitly because that umbrella now holds
+      several distinct defects and conflating them has cost this project time before: those are
+      register-file and spill-slot-pool EXHAUSTION, reached under pressure, with a different
+      sub-message. These two fire at MINIMUM pressure — two locals and two constants. Compare
+      the SUB-MESSAGE, never the error code.
+
+      THE ORACLE LANDS FIRST, and here that is not a formality: both fixes would ACCEPT input
+      that is refused today, so there is no byte-identity baseline to compare against — the
+      v0.72 blind-by-construction negative control applies exactly. Each needs an EXECUTION
+      differential over the newly-accepted shapes before the acceptance lands.
+
+      REFUTING COMMAND: compile the minimal reproducer in #1448 (two f32 locals mutated in a
+      loop) and the one in #1447 (`(if (result f32))`, no params, const arms). Both rc=1 today.
+      Delete one local, or swap f32 for i32, for the controls that must compile. IN ZSH PASS
+      COMPILER FLAGS AS AN ARRAY — a quoted flag string becomes ONE argument and every row of
+      a probe matrix reads DECLINED for a reason unrelated to the code; that produced a full
+      page of false declines here until a must-compile control caught it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-FLOATREACH
+
+  - id: RQ-79-JESSDIVERGE-REC
+    type: system-arch-component
+    title: "Record: An externally reported SILENT MISCOMPILE: the quaternion integrates correctly, then the rotation sees identity"
+    status: proposed
+    description: >
+      PROMOTED TO THE v0.79 HEADLINE by the maintainer on 2026-10-01, over the PAGESIZE
+      capability, because a silent miscompile reported from outside is the class this project
+      exists to prevent and it outranks a reach gain.
+
+      THE REPORT (#1436, jess). A synth-lowered `falcon-cascade/ekf@0.10.0#estimate`
+      (synth 0.64.0) diverges from wasmtime over the same module: 10 of 14 state words
+      bit-exact, FOUR wrong — and they are exactly the ones the accelerometer reaches THROUGH
+      the quaternion rotation. On ARM `vel-n` is EXACTLY `ax*dt` and `vel-e` exactly `ay*dt`:
+      the UNROTATED values. The quaternion INTEGRATION is bit-exact. So the lowered code
+      integrates attitude correctly and then applies an IDENTITY rotation.
+
+      THE ELIMINATION IS UNUSUALLY COMPLETE AND SHOULD NOT BE REDONE: argument passing (6 flat
+      f32, the args demonstrably arrive), loom (the pre-loom module diverges bit-identically),
+      a 93-value `az` sweep (best 10/14; no single value explains it), the harness's memory
+      paint, and THE EMULATOR — QEMU 11.1.1 `mps2-an500` and Renode 1.16.1 on an RT1176 model
+      agree BIT-FOR-BIT on all 31 parked words, including the four wrong ones. Two
+      independently written Cortex-M7 implementations, same bits, both disagreeing with
+      wasmtime. Repro digest-pinned in jess; record AFD-125.
+
+      WHAT THIS RELEASE RULED OUT, measured rather than argued. The obvious hypothesis was the
+      home-register alias class (#1189) on the VFP path: an identity rotation from a correctly
+      integrated quaternion is what reading an INITIAL-value copy looks like, since the identity
+      quaternion (1,0,0,0) rotates nothing. It is REFUTED on every shape synth accepts —
+      `select` with a re-read, a `block` result with a re-read, a `br_if`-carried value with a
+      re-read, `get`-`set`-`use`, an f32 local carried through a loop, and an f32 local live
+      across a call are ALL bit-exact against wasmtime (24 executions, 0 divergences, with a
+      passing i32 twin and an f32 passthrough as positive controls IN the run).
+      THAT RUN IS NOT COMMITTED, and this is stated here rather than left for a reader to
+      discover: it happened in-session and nothing in the tree reproduces it. `grep -rl 1436
+      scripts/repro/ crates/*/tests/` is empty, and the shipped `join_alias_1189_*` and
+      `home_alias_class_1189_*` differentials carry no f32 leg at all (main/i64/call in the
+      join family, promo in the home-alias family). So
+      the figures above are a RECORD, not a re-derivable fact, and the refutation they
+      support cannot currently be checked by anyone else. Committing that oracle is a v0.80
+      obligation — and under rule 4 it would still not be progress on #1436.
+      THE FIRST done-when CLAUSE IS UNMET. It asks that the divergence be re-measured on the
+      CURRENT compiler rather than inherited from the 0.64.0 report, and it sits BEFORE the
+      either/or, so the honest-reporting escape does not cover it. No such re-measurement
+      was performed. Nothing in the gate notices — and the reason first given here was
+      itself false, in the same commit that added the field it denied: this artifact DOES
+      carry `landed: "#1449"`. The real reason is that R11's failure branch requires a
+      `landed:` with NO `disposition:`, and this artifact has both, so the rule is satisfied
+      and never looks at whether a done-when clause was met.
+
+      AND THE "MISSING f32 LEG" OF THE ALIAS DIFFERENTIAL IS A REAL GAP. This paragraph
+      first claimed the opposite — that it was a CONSEQUENCE rather than an oversight,
+      because `(if (result f32))` does not compile (#1447) so an f32 fixture would be
+      entirely `EXPECTED_SKIPS` with nothing to execute. A cold review refuted that and the
+      detail is recorded in `verified-by:` below: the generator enumerates nine join shapes
+      and only one is an `if`, so an f32 port would have six or seven EXECUTING legs. The
+      families also differ and were collapsed here: `join_alias_1189_*` carries main, i64
+      and call fixtures, while the `promo` fixture belongs to `home_alias_class_1189_*`.
+      Neither family has any f32 leg, which is what makes the gap real.
+      Writing that leg would have produced a green oracle measuring nothing.
+
+      SO THE SEARCH SPACE NARROWED RATHER THAN CLOSED, and the remaining candidate is named:
+      the 14-field / 56-byte RETURN AREA marshalling. The four wrong fields are adjacent in the
+      record and the correct ones are too, which is a layout-shaped signature rather than an
+      arithmetic one. NOT YET TESTED, and it must not be asserted until it is.
+
+      RULE 4 APPLIES AND IS THE REASON THIS ARTIFACT EXISTS. jess's defect is STILL OPEN; a
+      release whose only work on it was hardening oracles around it does not count as progress.
+      So this artifact reports what was RULED OUT and what was not reached, rather than
+      presenting the elimination as delivery. Nothing was posted to #1436 — the finding is a
+      refutation of an internal hypothesis, which belongs in the release notes and not in a
+      reporter's inbox (rule 1).
+
+      REFUTING COMMAND: re-run jess's own oracle on the CURRENT compiler before building on any
+      of this — `hardware/renode/cascade-invoke/run-ekf-oracle.sh` in jess, plus
+      `tools/cascade-differential/ekf_ref.py <module> 16` for the wasmtime reference. The report
+      is against synth 0.64.0 and the tree is now fifteen releases later; if the four fields are
+      bit-exact today the premise is dead and jess should hear THAT, briefly and first.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-JESSDIVERGE
+
+  - id: RQ-79-LADDER-REC
+    type: system-arch-component
+    title: "Record: Re-measure the acceptance ladder — reach has now had no live number for fifteen releases"
+    status: proposed
+    description: >
+      CARRIED from v0.78 at `disposition: partial`, and the carry is the point: v0.78
+      delivered the PROVENANCE half (both the ladder header and
+      `partial_census_1017.py --help` now say the 243-module corpus is EXTERNAL to this
+      repo and name its last known path `$WORK/corpora/wasm-243`) and recorded the
+      MEASUREMENT half as blocked. The ladder still reads "v0.63", measured 2026-09-06 at
+      `e3a09ac2`.
+
+      WHY IT MATTERS MORE THIS RELEASE, not less. (This sentence was written in the
+      planning PR and is superseded: on 2026-10-01 the maintainer promoted #1436 to the
+      headline over PAGESIZE, because an external silent miscompile outranks a capability
+      gain. The reach argument below is unaffected.) v0.79's capability lane is PAGESIZE, a
+      reach increment. The theme pins reach as a FLOOR that must RISE — and a floor cannot
+      be pinned against a denominator measured on a tree now fifteen releases old. v0.78
+      declined to pin the reach floor FOR THAT REASON and said so; repeating the decline
+      without attacking the block is how a deferral becomes a permanent exemption.
+
+      THE BLOCK IS AN ACCESS PROBLEM, NOT CORPUS LOSS, and that distinction was v0.78's
+      actual finding: `$RELEASE_HOST` resolves and answers on port 22 but returned
+      `Permission denied (publickey,password,keyboard-interactive)` on 2026-09-30.
+      Attempting passwords was declined rather than tried, and that stays declined.
+
+      SO THE DELIVERABLE IS SCOPED TO WHAT THIS MACHINE CAN DO: either the volume mounts
+      and the committed tool re-measures, or the lane states plainly that reach has no
+      live number and names what a human would have to do (mount the volume, or add this
+      machine's key to the host). A `must` that reports a blocker is honest; a `must`
+      whose predicate silently cannot be evaluated is the shape v0.78 had to rescope.
+
+      AND ONE HONESTY REQUIREMENT THE FILE ALREADY MEETS AND MUST KEEP MEETING: the
+      `+no-optimize` rung is STRUCTURALLY INERT and labelled so, never reported as a
+      measured `+0` — every ladder invocation passes `--relocatable`, which forces the
+      direct selector, so that rung can only ever report zero. A rung that cannot move
+      reported as zero is the gate-that-cannot-fail class living inside a measurement
+      harness.
+
+      REFUTING COMMAND: `head -6 docs/status/ACCEPTANCE_LADDER.md` and `ls
+      $WORK/corpora/wasm-243 2>&1 | head -1`. If the header names a recent release
+      the premise is dead; if the path lists, the block is gone and the measurement is
+      simply owed.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-LADDER
+
+  - id: RQ-79-ORDEAL-REC
+    type: system-arch-component
+    title: "Record: A soundness advisory in the verification ENGINE — bump it, and measure that no verdict moved"
+    status: implemented
+    description: >
+      GHSA-xfxf-qxr3-435x / ordeal#182. Every published ordeal release from 0.2.0 through
+      0.22.0 bit-blasted `bvshl`, `bvlshr`, `bvashr` and rotations with too few
+      barrel-shifter stages when the operand width is NOT a power of two. An affected query
+      could answer `unsat` to a satisfiable goal WITH A CERTIFICATE THAT RE-CHECKS, because
+      the LRAT checker certifies the CNF it was handed and the CNF was the wrong encoding.
+
+      THAT IS WHY THIS OUTRANKED ITS PRIORITY. ordeal is synth's DEFAULT translation-
+      validation engine, and the failure mode is a verification outage shaped exactly like a
+      verification success — the class this project has recorded five separate times as "a
+      green that is true about the wrong subject". synth pinned `=0.19.0`, inside the range.
+
+      SYNTH WAS NOT AFFECTED, AND THE POINT IS THAT IT WAS MEASURED. The static reading is
+      that every shift/rotate site in `synth-verify` operates on 32- or 64-bit values; the
+      non-power-of-two widths that DO occur (11, 23, 31, 52, 63) appear only as `extract`
+      results and equality constants in IEEE-754 field classification, never as a shift
+      operand. Upstream states the same bound independently: "Widths 1, 2, 4, 8, 16, 32, 64
+      and 128 are unaffected. Their encoding is unchanged." But a reading is not a
+      measurement, and the byte-identical encoding at power-of-two widths is exactly what
+      makes the empirical test DECISIVE: if synth only shifts at 32/64 then every verdict
+      must be identical across the bump, and any moved verdict would be the finding.
+
+      THE PIN'S OWN PROTOCOL WAS FOLLOWED because the pin's comment demands it — build ALL
+      CI feature sets including `z3-solver`, run the solver-heavy suites against a WALL
+      CLOCK (the failure mode of a solver bump here is a HANG, not an error: ordeal 0.12
+      hung div/rem trap VCs for 4-6 hours), and read the upstream CHANGELOG. Bumped to
+      0.22.1, the MINIMAL fix, not the latest 0.24.0: for a 0.x solver a minor bump is a
+      breaking bump and this dependency is the verification engine.
+
+      ONE THING THE LANE ALSO CAUGHT: dependabot's open PR proposed `=0.22.0` — the LAST
+      AFFECTED version. Not dependabot's error (it was opened before 0.22.1 existed) but
+      merging it would have landed an affected engine. Closed with that reason rather than
+      left to be picked up on a tidy-up pass.
+
+      REFUTING COMMAND: `grep ordeal crates/synth-verify/Cargo.toml` and
+      `cargo tree -p synth-verify | grep ordeal`. If the pin is below 0.22.1 the bump has
+      not landed. And re-run `cargo test -p synth-verify` at BOTH pins on ONE tree before
+      believing any claim that verdicts are unchanged — a single-pin pass proves nothing
+      about a difference.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-ORDEAL
+
+  - id: RQ-79-PAGESIZE-REC
+    type: system-arch-component
+    title: "Record: No backend reads the declared page size — and the >=32 B scoping asked for is SPEC-INVALID, so the whole capability is (pagesize 1)"
+    status: proposed
+    description: >
+      synth REFUSES `(pagesize N)` and the refusal is correct and well-worded; it is not
+      to be reverted. But it closed by making a silent wrong answer loud, not by
+      implementing the capability, and the capability is now a binding constraint on a
+      decision gale has already made.
+
+      WHY IT IS A REACH LANE AND NOT A FEATURE REQUEST. gale's seam decision keeps the
+      Component Model boundary as the privilege boundary, and meld established that
+      unforgeability is a property of the DOMAIN boundary rather than of the handle — so
+      tenant and supervisor must sit in SEPARATE memory domains. Separate domains cost a
+      whole 64 KiB page each because nothing reads the declared size, so two tenants cost
+      128 KiB before anything else. On the reporter's bench that means the WB55 (192 KiB)
+      holds two and the **G474 (96 KiB) cannot** — and the G474 is the board attached to
+      the developer machine. Packing is NOT the lever: `--pack-rebase` was measured to
+      recover ONE page, because the payload's reserved extent dominates by two orders of
+      magnitude.
+
+      SCOPED BY THE REPORTER, AND TAKE THE CHEAP VERSION: powers of two >= 32 bytes is
+      sufficient, because ARMv7-M PMSA requires an MPU region to be a power of two >= 32 B
+      and size-aligned anyway, so a finer page buys nothing. `__synth_mem_size_N` and the
+      RESERVATION must move TOGETHER — that symbol is what an embedder programs one MPU
+      region from (#1145), so moving one without the other turns the over-grant from
+      silent into subtle.
+
+      NOT ASKED FOR, on the reporter's own reasoning, and do not substitute it:
+      `__synth_mem_used_N` is better for fitting and worse for trust, because a derived
+      extent needs a derivation an embedder has to believe while a declared page size is
+      stated by the module and needs none.
+
+      MEASURED PREMISE at the v0.78 cut: `page_size_log2` is ALREADY decoded onto
+      `WasmMemory` (`synth-core/src/wasm_decoder.rs:67`) and used ONLY to refuse
+      (`synth-cli/src/main.rs:3704`), so nothing needs re-parsing. BUT IT CHANGES EMITTED
+      CODE: `memory.size` lowers to a division by a literal `65536`
+      (`synth-backend-aarch64/src/selector.rs:2557`) and `synth-memory` sizes every
+      descriptor from a hardcoded `WASM_PAGE_SIZE`. THE ORACLE LANDS FIRST — this is a
+      reach increment, and accepting more while checking less is refused by name.
+
+      THE SCOPING ABOVE IS REFUTED BY THE SPEC, MEASURED 2026-10-01, AND THE LANE IS
+      RESCOPED RATHER THAN RE-AIMED. "Powers of two >= 32 B" is not implementable, because
+      the custom-page-sizes proposal does not permit it. The authority is this repo's OWN
+      vendored suite, not a third-party validator:
+      `tests/spec-testsuite/proposals/custom-page-sizes/custom-page-sizes-invalid.wast`
+      asserts `(memory 0 (pagesize 32))` INVALID by name, alongside 2, 4, 8, 16, 64, 128,
+      256, 512, 1024, 2048, 4096, 8192, 16384 and 32768. Across the proposal's four `.wast`
+      files the only sizes exercised as LEGAL are `pagesize 1` (19 occurrences) and
+      `pagesize 65536` (14). So the permitted set is exactly {1, 65536}, and 65536 is the
+      default — meaning THE ENTIRE CAPABILITY IS `(pagesize 1)`, byte-granular sizing.
+
+      Checked against implementations too, with the lineage stated rather than implied:
+      `wasm-tools validate --features all` and `wasmtime 41.0.0 -W custom-page-sizes=y`
+      both reject every intermediate power of two — but wasmtime VENDORS wasmparser from
+      wasm-tools, so those are two front-ends on ONE validator and are not independent
+      readings. The vendored spec suite is what makes this a spec fact. Note also that
+      `wasm-tools parse` ASSEMBLES all of them: the declaration reaches the bytes
+      (`flags=0x09`, `log2` byte appended) and only VALIDATION rejects it, so "it
+      assembles" is not evidence of legality.
+
+      WHAT SURVIVES, AND IT IS THE PART THAT MATTERS TO THE BOARD. `(pagesize 1)` sizes a
+      memory in BYTES, so a tenant declaring N pages gets N bytes instead of a 64 KiB page.
+      That is a finer lever than the rejected ask, not a coarser one, and it still answers
+      the G474: two tenants of roughly 20 KiB each fit in 96 KiB where two 64 KiB pages
+      cannot. The ARMv7-M PMSA constraint does NOT go away — an MPU region must still be a
+      power of two >= 32 B and size-aligned — so the RESERVATION must round the declared
+      byte count UP to an MPU-legal extent while the module's declared size does not.
+      THAT TENSION IS THE LANE'S REAL DESIGN QUESTION and it must be answered explicitly,
+      because `__synth_mem_size_N` is what an embedder programs one region from: reporting
+      the declared byte count while reserving a rounded extent re-creates #1315's
+      over-grant in miniature, and reporting the rounded extent tells the module something
+      it did not declare. Name the choice and its consequence; do not let it be implicit.
+
+      MEASURED STARTING POINT, two memories, `-t cortex-m3 --relocatable --all-exports`:
+      `__synth_mem_count = 0x2`, `__synth_mem_size_0 = __synth_mem_size_1 = 0x10000`. The
+      region table is emitted for MULTI-memory modules only; a single-memory module gets no
+      `__synth_mem_*` symbols at all, so any oracle asserting over that table needs two
+      memories or it measures nothing.
+
+      REFUTING COMMAND, CORRECTED — and the correction is the point. The original said
+      "compile a module declaring `(pagesize 1)`; if it no longer refuses, this premise is
+      stale", which CANNOT DISCRIMINATE: 1 byte is below the 32 B floor the lane first
+      asked for, so under that scoping `(pagesize 1)` would have had to keep refusing even
+      after the capability landed, and the command would report "still refuses" in both
+      worlds. Under the corrected scope `(pagesize 1)` IS the capability, so it is now the
+      right probe for the opposite reason. Use BOTH legs: `(pagesize 1)` must flip from
+      REFUSE to ACCEPT with `__synth_mem_size_N` equal to the declared byte count, and
+      `(pagesize 32)` must refuse FOREVER — as spec-invalid input, with a diagnostic that
+      says so rather than repeating the "no backend reads it" text, because after the
+      capability lands that sentence is false.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-PAGESIZE
+
+  - id: RQ-79-PINDEBT7-REC
+    type: system-arch-component
+    title: "Record: The pin-debt figure compares two different denominators, and the re-ask it asks for is already performed on every push"
+    status: proposed
+    description: >
+      RQ-66-PINDEBT pinned `known_open_pins` `direction: down` so that a release ending
+      with more suppressions than it began is red, and so that adding a pin is paid for by
+      closing one or by a written waiver. Measured live at the v0.79 planning cut
+      (`claim_check.py claims.yaml --metric`): `known_open_pins` = 84 against a baseline of
+      27 — **+57** against a must-FALL ratchet, with **6 waivers** carrying it. The
+      companion `known_open_pinned_cases` tracks at 157.
+
+      AND THE "SAFEGUARD BECOME A TOLL BOOTH" READING THIS ARTIFACT FIRST CARRIED IS REFUTED
+      BY THE WAIVERS' OWN TEXT. Four of the six record pins being CLOSED BY FIXES — roughly
+      120 pins in total: RQ-66-BOTHWRONG closed 77 (104 -> 27), RQ-67-CALLEESAVE 38 across
+      three tables (321 cases), RQ-67-HIGHWORD 4 (26 cases), RQ-74-PINDEBT2 one more
+      (85 -> 84, "the number went DOWN because a pin was CLOSED BY A FIX"). The two RISES are
+      each labelled measurement expansion in the ledger's own words — "THE PIN DEBT DID NOT
+      GROW -- ITS MEASUREMENT DID" — because previously-unoracled findings (prose only, not
+      pinned, not in ci.yml, not tested) gained red-first oracles.
+      SO THE REAL DEFECT IS THE COMPARISON, NOT THE TREND. `baseline: 27` was set when the
+      population was NARROWEST, immediately after those 77 closed, and the measurement has
+      since widened by about 106 counted wrong answers across six new oracles. "84 against a
+      baseline of 27" therefore sets a WIDE population against a NARROW one — two tallies with
+      different denominators, which this repo's own rules forbid. The figure is not evidence of
+      accumulation; quoting it as debt growth without saying the denominator moved is the
+      error.
+
+      #1373 CARRIES THE OTHER HALF and it is the one that makes this actionable: of 40 open
+      pinned issues, **28 were never revisited**. A pin says "this returns the wrong answer
+      today, issue #N" — exact in both directions, which is its virtue — but nothing
+      re-asks whether it is STILL wrong. Some fraction of the 84 are plausibly already
+      fixed by unrelated work, and a suppression that hides a fixed bug also hides whatever
+      else goes wrong behind it.
+
+      THE RE-ASK AS FIRST SCOPED IS ALREADY PERFORMED — CONTINUOUSLY, BY THE ORACLES
+      THEMSELVES — and that is the lane's most useful result. Every one of the six non-empty
+      tables pins EXACT IN BOTH DIRECTIONS, in their own words: `invalid_accept_1207` reds on
+      "a cell that moves in EITHER direction (a false accept fixed, or a decline that
+      regresses to an accept)"; `selector_parity_197` "is RED when a pinned count MOVES in
+      either direction"; `ra003_join_1230` and `self_contained_boot_sweep_1189` say the same.
+      And the oracles RAN and PASSED on main `e0cfef85` — `RQ-66-UNWATCHED`, `selector
+      parity`, `RQ-66-WATCHED` and `Claim Check` all success — checked rather than assumed,
+      because a green that never ran is not evidence.
+      A PIN THEREFORE CANNOT BE STALE WHILE ITS ORACLE IS GREEN. "All 84 still wrong" is not
+      a measurement waiting to be made; it is the continuously verified present state, and
+      re-running the oracles would re-derive what CI already asserts on every push.
+
+      SO THE REAL GAP IS #1373's OTHER HALF: 28 OF 40 OPEN PINNED ISSUES WERE NEVER
+      REVISITED. The pins prove the defects REPRODUCE; nothing tracks whether a FIX was ever
+      ATTEMPTED, and an exact self-verifying pin is precisely what makes leaving one
+      comfortable. That is the original RQ-66-PINDEBT worry — "nothing made a pin TEMPORARY" —
+      now carrying evidence instead of suspicion. `stale_pin_check.py` covers only the
+      adjacent case, a pin whose ISSUE closed while the divergence persists (RQ-73, built
+      from the #1229 specimen where the board said fixed and the oracle disagreed).
+
+      AND THE FIGURE'S COMPOSITION MATTERS MORE THAN ITS SIZE, derived with the checker's own
+      `_pin_table` and `_top_level_bindings` after a hand-rolled walk disagreed three times.
+      Nine dict-LITERAL tables contribute 45 entries; ONE DictComp contributes 39 —
+      `invalid_accept_1207`'s `KNOWN` is a 13-fixture x 3-backend product whose `DECLINES` set
+      holds exactly one cell, so 38 are real false-accepts and 1 is a correct decline. FOUR of
+      the ten declared tables are EMPTY, and THREE of those four are from the original
+      population — not all four, which a cold review showed is arithmetically impossible:
+      the original population has four members and one of them (`selector_parity_197`'s
+      `KNOWN`, 20 entries) is NON-empty, so at most three empties can come from it. The
+      fourth empty table is `i64_result_pair_1189_differential`'s `KNOWN`, which entered
+      the population in v0.66 via RQ-66-WATCHED and is empty because RQ-67-HIGHWORD closed
+      #1240 and deleted its entries. THREE of the four emptied because a fix closed the
+      pins. THE FOURTH DID NOT, and an earlier draft of this sentence said "in every case
+      the pins were closed by fixes", which read an emptied suppression table as progress —
+      inside the artifact whose whole subject is pin-debt honesty.
+      `home_alias_audit_corpus_1189.py:41-43` says it in its own words: the #1222
+      declared-width gate "removed the HIT, not the miscompile — `checkRange` still compares
+      `$to` at R1:R2 ... so #1226 stays OPEN and is simply no longer visible to this audit;
+      no line here can see it". #1226 is OPEN today. `:165-173` adds that "the write that
+      made #1226 visible is gone while the wrong homing remains. A #1226 fix will not flip
+      anything HERE." So one empty table means the defect became INVISIBLE to its oracle,
+      which is the opposite of debt being paid. `_pin_table`'s docstring calls each key "one hand-written decision", which
+      is not what it counts for a comprehension — 14 decisions there produce 39 keys, so 84
+      entries correspond to roughly 59 decisions. THIS IS NOT GROUNDS TO LOWER THE NUMBER:
+      every one of those 38 cells is an observed wrong answer. Quote the figure as OBSERVED
+      WRONG ANSWERS, never as hand-written decisions.
+
+      THE TRIPWIRE IS LOCATED AND CLAUDE.md WAS NOT ACCURATE (see `verified-by:`) — the "could not find it" note this
+      artifact first carried was a true statement about the WRONG LAYER. It is not code in
+      `scripts/claim_check.py`; it is a `count-eq` pin at `claims.yaml:3133`, inside
+      `SYNTH-KNOWN-OPEN-PINS-RQ66`:
+      `^(?:KNOWN|PINNED)[A-Z0-9_]*\s*(?::[^=\n]*)?=\s*\{` over `scripts/repro/**/*.py`,
+      `expect: 12`. In this repo a tripwire of this kind is DATA in the ledger interpreted by
+      a generic engine, so grepping the implementation for it finds nothing and invites
+      exactly the wrong conclusion. VERIFIED POTENT, three mutations each applied against a
+      backup copy: a matching `KNOWN_NEWTHING = { ... }` turns it RED ("count drifted: derived
+      13 != documented 12"); `SUPPRESSED_CASES = { ... }` stays GREEN; and
+      `KNOWN_VIA_DICT = dict(...)` stays GREEN. The documentation named THREE escapes, not
+      two, and only ONE of the three is real as described: `dict(...)` genuinely escapes the
+      regex. A dict COMPREHENSION escapes neither layer, and `.update()` escapes neither but
+      is silently counted as ZERO — see `verified-by:`. So "both documented escapes are REAL", and the
+      pin's own comment already says so — "NARROW ON PURPOSE, documented so the narrowness is
+      a choice and not a blind spot" — naming the review obligation. So the documentation
+      describes a mechanism that IS there, and the re-ask is NOT outranked.
+
+      REFUTING COMMAND: `python3 scripts/claim_check.py claims.yaml --metric | grep
+      known_open`. If `known_open_pins` is at or below its baseline, this premise is dead.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-PINDEBT7
+
+  - id: RQ-79-RITUAL2-REC
+    type: system-arch-component
+    title: "Record: tag_release.sh's two known weaknesses are guarded BY HAND every release — commit the guards"
+    status: proposed
+    description: >
+      v0.78 gave `merge_ritual.sh` a bounded wait that prints TIMEOUT instead of hanging,
+      plus `scripts/test_merge_ritual.py` (11 assertions, wired into Claim Check) which
+      extracts the SHIPPED loop and runs it against a stub `gh`. That closed the merge
+      half. The TAG half is still carried in an operator's head, and that is the defect.
+
+      TWO WEAKNESSES, guarded by hand at every tag for many releases:
+
+      W1 — `git fetch -q origin main` at `scripts/tag_release.sh:21` has its return code
+      UNCHECKED. A fetch that fails leaves the script comparing against a STALE
+      `origin/main`, so every downstream "HEAD == origin/main" assertion is true about the
+      wrong tree. This is precisely the class this project has recorded as "a green that is
+      TRUE about the WRONG SUBJECT", and it is in the release script.
+
+      W2 — THE TAG IS CREATED BEFORE THE G1-G4 DECISION (`:28`-`:72`). The gates compute
+      `G1`/`G2`/`G3`/`G4` and only then decide, so a REFUSAL leaves the tag object sitting
+      there. The hand remedy is to delete it GATED ON `git ls-remote --tags origin` rather
+      than on a return code — because a local tag that was never pushed and a pushed tag
+      are different situations with the same rc, and deleting on rc alone can remove a tag
+      that is already public.
+
+      THE FIX IS NOT "BE CAREFUL": it is to move the tag creation AFTER the gate decision
+      and to check the fetch, with a test in `test_merge_ritual.py`'s shape — extract the
+      shipped code, run it against a stub, and assert the REFUSAL path leaves no tag. A
+      weakness documented in a brief is a weakness that survives the brief.
+
+      THIRD ITEM, SMALL AND MEASURED THIS RELEASE. `loop_conformance_check.py:356` reads a
+      DECLARED `Commit reviewed: <sha>` line from the cold-review record and demotes its
+      hex-token harvest to a FALLBACK (`:365`) — the fix that closed #1161 in v0.63. The
+      v0.78 record spells its header `**Release commit: ...**`, which does NOT match that
+      regex, so step 7 silently took the weaker fallback path. Nothing was wrong with the
+      v0.78 record's CONTENT; the gate just certified it by the weaker route. v0.79's
+      record writes `Commit reviewed:` verbatim.
+
+      REFUTING COMMAND: `grep -n 'git fetch' scripts/tag_release.sh` and check for an `rc`
+      test on the following line, and confirm `git tag` still precedes the `G1..G4`
+      decision. If either has been fixed, drop that half rather than re-describing it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-RITUAL2
+
+  - id: RQ-79-VARVE-REC
+    type: system-arch-component
+    title: "Record: varve install refuses the pinned layer on 2 of 5 REPORTED runs — the reporter also locates it in the rollback CHECK, and BOTH halves are unconfirmed: this lane's own fleet data shows nothing flickering"
+    status: proposed
+    description: >
+      Step 0 of the feature loop resolves every tool through a pinned varve layer, so that
+      no release is built by a toolchain mixture no single layer ever produced. `varve.toml`
+      pins `realm = "pulseengine"`, `channel = "rolling"`, `layer = "2026.09.2"`.
+
+      THE DEFECT, as reported: `varve install` refuses the pinned layer on 2 of 5 runs with
+      an IDENTICAL message and an UNMODIFIED pin. Identical message plus unmodified input
+      plus non-deterministic outcome is the signature of a check reading state that is not
+      the pin — and the reporter located it in the ROLLBACK check rather than in resolution.
+      That matters for scoping: a flaky install is an annoyance, but a rollback check that
+      intermittently refuses a layer it earlier accepted is a check whose verdict is not a
+      function of its subject, and a toolchain gate with that property can also pass when
+      it should refuse. The failing direction is the loud one; the silent direction is what
+      makes this worth a `must`-adjacent look rather than a retry loop.
+
+      TWO THINGS NOT TO DO, recorded so they are not re-litigated. Do not work around it by
+      bypassing varve — the refusal outside a pinned project is the FEATURE (a shim exits 1
+      rather than falling back to an ambient binary), and routing around it is how the
+      mixed-toolchain hazard comes back. And do not reach for `VARVE_TRUST_ROOT`: the realm
+      is authoritative and cannot be overridden by the ambient environment, which is exactly
+      why it is preferred over the env var.
+
+      THE DELIVERABLE FOR SYNTH IS NARROW AND HONEST, because the defect is not in this
+      repo: reproduce the intermittency with a run count that can distinguish 2-in-5 from
+      noise, capture the identical message and the layer digest on both outcomes, and report
+      it upstream with that evidence. If synth cannot reproduce it at this cut, that is the
+      report — `report-tool-friction` exists so the next release does not re-hit a
+      workaround nobody wrote down.
+
+      REFUTING COMMAND: run `varve install` five times and record the outcomes with `varve
+      which synth` beside each. A clean 5-of-5 does not refute a 2-in-5 intermittency, so
+      say the run count rather than concluding from one pass — a rate read off a single
+      instant is not a property of the pool.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-VARVE
+
+  - id: RQ-79-WIDEFILE2-REC
+    type: system-arch-component
+    title: "Record: Root-cause the wide-file sign error, give #1267 the execution oracle it never had, and only THEN extend the ladder"
+    status: proposed
+    description: >
+      v0.78 found the recovery ladder's LAST rung (`vfp-wide-file`, #1267) is the only one
+      with no pool-grow retry, BUILT the retry, measured a real reach gain, and REVERTED
+      it — because the #1069 execution differential showed every NEGATIVE input
+      disagreeing with wasmtime in exactly the sign bit. #1267 has encoding tests and NO
+      execution oracle; nothing in `scripts/repro/` covers it.
+
+      THE ORDER IS FIXED AND IS THE WHOLE POINT: (a) root-cause the sign error; (b) give
+      #1267 an execution differential; (c) only then add the retry and flip
+      `wide60_declines_and_the_ladder_dies_on_the_wide_file_rung_1426`, which is a tripwire
+      that fails the moment the rung lands. Doing (c) first is "accept more and check
+      less" — and on the external reporter's module that rung is reached TWICE and rescues
+      neither call, so extending it blind would convert two loud declines into
+      possibly-wrong code.
+
+      WHAT IS ALREADY DERIVED, so the lane does not re-measure it: the defect is in the
+      WIDE-FILE path and not in pool growth, because `live24` in the same differential
+      exercises `vfp-frame-locals+pool-grow` and is bit-exact. And the reach on offer is
+      SIX locals, not twelve — v0.78's round 2 measured the wall at 66 after an earlier
+      draft promoted an untested docstring figure of 72 into the headline.
+
+      REFUTING COMMAND: `cargo test -p synth-backend --test vfp_local_pressure_1069 wide60`.
+      It passes today. If it fails with "stage 3 must have NO grow retry today", the rung
+      has landed and every figure in #1439 must be re-measured before anyone trusts the
+      reach gain.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-79-WIDEFILE2

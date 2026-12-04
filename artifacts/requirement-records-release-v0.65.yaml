@@ -1,0 +1,447 @@
+# Narrative records split from the requirements in artifacts/release-v0.65.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-65-ALIASCLASS-REC
+    type: system-arch-component
+    title: "Record: #1189 closed ONE aliasing site — where else does synth push a home register uncopied?"
+    status: implemented
+    description: >
+      #1190 fixed the if/else join whose result register could BE a
+      register-homed local's home. The lane's measured blast radius (18 shapes
+      x 4 legs) is the reason this artifact exists rather than the fix being
+      the end of it — it corrected the issue's own scope TWICE, both times
+      WIDER, and it named the underlying mechanism rather than the instance:
+
+        `local.get` of a register-homed local pushes THE HOME REGISTER
+        UNCOPIED. Any later write to that register through a different path is
+        a silent overwrite of the local.
+
+      The if/else join was one consumer of that mechanism. The artifact's
+      question is how many others exist.
+
+      TWO MEASURED FACTS THAT MAKE THIS URGENT rather than tidy-up:
+
+      (1) The self-contained path was hit too, wherever the OPTIMIZED selector
+      declines and falls back to the direct one — so "relocatable-only" was
+      wrong, and the fallback edge is exactly where nobody looks.
+
+      (2) RV32 is clean ONLY BECAUSE `local.get` copies there. That is an
+      accident of implementation, not a design decision: a future RV32 "alias
+      params on the vstack" byte-saving optimization would recreate the exact
+      #1189 miscompile. #1190's oracle carries RV32 legs so that specific
+      change is now guarded — but the general shape is not.
+
+      THE DELIVERABLE IS AN ENUMERATION, not a refactor. Every site where a
+      home register reaches the operand stack uncopied, and for each one either
+      a guard or a PINNED STRUCTURAL REASON it is safe — the same treatment
+      #1190 gave its clean rows, which is what turned "these happen to work"
+      into "these work for a stated reason a test watches".
+
+      A NARROW RESULT IS A GOOD RESULT. If the enumeration finds the if/else
+      join was the only reachable consumer, say so with the evidence. What is
+      not acceptable is a broad rewrite of local handling justified by one
+      repro — that is how this project would inject the miscompiles it exists
+      to prevent.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-65-ALIASCLASS
+
+  - id: RQ-65-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Feature-loop steps 1-2 (spar AADL -> WIT) — carried again on an EXTERNAL blocker, re-verified at plan time"
+    status: proposed
+    description: >
+      CARRIED FROM v0.64, which carried it from v0.63. The substance is
+      unchanged; see RQ-63-ARCHMODEL for the analysis, which is not restated
+      here so there is one source for it.
+
+      BLOCKER RE-VERIFIED AT v0.65 PLAN TIME, not carried forward on the
+      previous record: spar#445 — "spar accepts property associations from
+      UNDECLARED property sets silently" — is still OPEN with no activity since
+      2026-09-03.
+
+      This is an EXTERNAL blocker in a sibling repository, and that is a
+      different kind of deferral from a scope decision. Nothing here went
+      stale, nothing got harder, no measurement expired. It cannot proceed
+      because the tool it depends on silently ACCEPTS input it should refuse —
+      and building an architecture model on a parser that will not tell you
+      when you got it wrong produces exactly the unfalsifiable artifact this
+      programme exists to avoid.
+
+      FIFTH CONSECUTIVE RELEASE recording steps 1-2 as N/A, tracked by #1136.
+      The loop's own rule says a recurring N/A is a backlog item, not an
+      exemption, and the precedent it cites paid off: witness MC/DC was N/A
+      four releases running, was filed as #912, and #978 made it real.
+
+      Worth restating because it is easy to miss: the conformance gate does NOT
+      accept this prose as evidence. `loop_conformance_check` derives its step
+      1-2 slot as NA-FILED only when a release-SCOPED artifact exists — so the
+      N/A is discharged by this artifact being FILED and SCOPED, never by
+      asserting "synth is a Rust compiler, not AADL-architected". That
+      assertion is true, and has still never been examined, which is the point
+      of #1136.
+
+      OBSERVED AT v0.64 AND WORTH CHECKING THIS RELEASE: the conformance check
+      resolved its step 1-2 slot by citing `RQ-63-ARCHMODEL` in
+      `artifacts/release-v0.63/`, not the v0.64 artifact. The slot was
+      satisfied either way, but a check that matches the FIRST
+      programme-scoped artifact rather than the one for the release under test
+      would let a future release inherit a satisfied slot without filing its
+      own. That is the "gate that cannot fail" shape and it should be measured.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-65-ARCHMODEL
+
+  - id: RQ-65-DECLINE-REC
+    type: system-arch-component
+    title: "Record: Turn the optimized path's SILENT WRONG ANSWERS into LOUD DECLINES — the mechanism already exists and half of it was already written"
+    status: implemented
+    description: >
+      ADDED MID-RELEASE, after RQ-65-PARITY executed the spec suite for the
+      first time and found eleven defects. v0.65 cannot safely land eleven
+      codegen fixes — each needs red-first plus byte-identity — but several do
+      not need a lowering at all. They need a DECLINE, and the decline
+      mechanism is already there.
+
+      THE EVIDENCE THIS IS THE RIGHT SHAPE, from the tree itself
+      (`optimizer_bridge.rs`, the #372 guard):
+
+        "the optimized path also has no IR opcode for full-width
+         `i64.load`/`i64.store` — IT WOULD DROP THEM TO A STUB (`ld64` -> `bx
+         lr`). Decline so the backend falls back to the direct selector, which
+         lowers them to a correct lo/hi register-pair access."
+
+      That comment describes #1208 EXACTLY — "drop them to a stub (`bx lr`)" is
+      the measured symptom, 90 assertions returning garbage on spec
+      `address.wast` m1. The predicate matches `I64Load | I64Store` and nothing
+      else, so the NARROW forms — `i64.load8/16/32_{s,u}` — fall straight
+      through into the stub the comment warns about. The failure mode was
+      known, documented, and fixed for half the family.
+
+      SO THE FIX IS AN EXTENSION OF AN EXISTING GUARD, not new lowering: two
+      lines of predicate, a fallback that is already proven correct for the
+      full-width siblings, and a decline reason in the same voice as #120/#188/
+      #372/#374.
+
+      SCOPE — per defect, decide and SAY WHICH:
+        (a) DECLINE IS CORRECT AND SUFFICIENT: the direct selector already
+            lowers the shape correctly, so falling back is a complete fix. This
+            is the #1208 case and probably others.
+        (b) DECLINE IS CORRECT BUT COSTS REACH: falling back is right but the
+            module then compiles on the slower path or declines outright.
+            Record the reach cost measured, not estimated.
+        (c) DECLINE IS NOT ENOUGH: the direct selector is ALSO wrong (#1209,
+            #1210, #1211, #1214, #1215 are wrong on BOTH), so there is nothing
+            correct to fall back to. Those are NOT this artifact's work — say
+            so and leave them pinned for the next release.
+
+      WHY THIS IS THE RIGHT TRADE FOR THIS COMPILER, and not a cop-out: synth's
+      stated differentiator is LOUD-DECLINE-OVER-SILENT-MISCOMPILE. A function
+      that returns whatever was in R0:R1 is the exact opposite of that. Trading
+      acceptance for honesty is the trade this project says it makes; here it
+      is, with the numbers.
+
+      AND THE DOC CLAIM IS ALREADY FALSE, MEASURED — this artifact owns that
+      too, because it is the same defect seen from the doc side. ARCHITECTURE.md
+      states the honesty rule as "a construct without a lowering **declines
+      loudly** with a machine reason - never silent wrong code". Compiled on
+      main (af819788), a module whose whole body is `local.get 0; i64.load8_u`:
+
+        optimized (default)       .text body = e12fff1e  -- `bx lr`, and that
+                                  is the ENTIRE function
+        direct (`--no-optimize`)  push / add ip,fp,r0 / ldrb r0,[ip] /
+                                  mov r2,#0 / ... -- a real zero-extended load
+                                  into the lo/hi pair
+
+      exit 0, no decline, no warning. A construct without a lowering producing
+      silent wrong code is the sentence's own excluded case.
+
+      THE LEDGER PIN COULD NOT HAVE CAUGHT IT, which is the structural half and
+      the reason this is recorded rather than quietly fixed.
+      `SYNTH-ARCH-LOUD-DECLINE` binds the phrase "declines loudly" to evidence
+      that `fn is_intentionally_ignored` exists in `wasm_decoder.rs`. The
+      decoder decodes `i64.load8_u` perfectly well; the failure is one layer
+      down, in LOWERING. The evidence lives in a different layer than the
+      property it asserts, so the pin is green BY CONSTRUCTION -- "could this
+      check fail?" applied to the honesty claim itself, and the answer is no.
+
+      SO THE DELIVERABLE INCLUDES re-pointing that pin at evidence that CAN
+      fail on a lowering-layer silent miscompile (the decline predicate this
+      work extends, or the RQ-65-PARITY pin counts for the shapes involved),
+      and correcting the ARCHITECTURE.md sentence if a class-(c) residual
+      leaves it overbroad. Per the standing rule: when evidence genuinely
+      weakened, the PUBLIC CLAIM changes -- never the ledger.
+
+      NOT A LICENCE TO DECLINE BROADLY. Every decline costs reach, and reach is
+      part of correctness (the North Star's second invariant). Each one must
+      name the defect it prevents and the fallback that makes it safe. A
+      decline added without a measured defect behind it is a reach regression
+      wearing a safety costume.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-65-DECLINE
+
+  - id: RQ-65-FLOORSHAPE-REC
+    type: system-arch-component
+    title: "Record: DELIVERY_FLOOR is 28 against a live 64 — half the delivery history could vanish and the gate stays green"
+    status: implemented
+    description: >
+      #1183, surfaced by the RQ-64-SCOPEGAP lane while converting the staleness
+      citation floor to an equality, and deliberately NOT fixed there because
+      the answer is not the same.
+
+      Two non-vacuity floors in `status_evidence_check.py` carry large slack:
+
+        DELIVERY_FLOOR   pinned 28   live 64   (56 % slack)
+        PROGRAMME_FLOOR  pinned 379  live 400  (5 %)
+
+      `DELIVERY_FLOOR` exists to catch exactly the failure its own message
+      names — "shallow checkout or scan rot; the floor never comes down to
+      pass". At 28 against 64, MORE THAN HALF the delivery history could
+      disappear and the gate stays green. A shallow checkout fetching 30
+      commits is the canonical case and it would pass.
+
+      This belongs in v0.65 because it is the same question as the release
+      theme, asked of the gates instead of the codegen: how much could be wrong
+      without anyone noticing?
+
+      EQUALITY IS THE WRONG FIX HERE, and saying why matters. RQ-63-FLOOREQ
+      concluded the emulation floor's fix is equality not a bigger number, and
+      RQ-64-SCOPEGAP applied the same to STALENESS_CITATIONS — correctly,
+      because that count moved twice in seven release intervals. These two are
+      different in kind: both count things that GROW MONOTONICALLY with every
+      merge, so an equality pin would need bumping in essentially every PR.
+      That is churn that buys nothing and that people route around — the exact
+      failure the ratchet docs warn about ("a gate people cannot move honestly
+      is a gate they route around").
+
+      MEASURE THE CHURN FIRST, as SCOPEGAP did before choosing. Then pick a
+      shape that can see a real loss without churning: a ratcheting floor
+      raised automatically at release time (derived, not hand-maintained), a
+      RELATIVE floor against the previous release, or `direction: track`.
+
+      AND PROVE IT DISCRIMINATES: simulate a shallow checkout (`git fetch
+      --depth=30`) and show the gate reddens. A floor nobody has watched fire
+      is a floor we are guessing at.
+
+      CORRECTION AT IMPLEMENTATION (2026-09-09), kept beside the finding
+      rather than edited into it. Re-derived on main: live 67 delivery
+      commits (not 64) against the pinned 28, 408 artifacts (not 400)
+      against 379. And the canonical case above is WRONG about the old gate:
+      only 4 of the last 30 first-parent commits are id-first, so a
+      `--depth=30` clone scores 4 and the old floor of 28 ALREADY reddened
+      it. The old gate's real blind window was first-parent depth 79..203 —
+      28 hits are first reached at depth 79 — where a clone passes while
+      losing 39 of the 67 delivery commits and every one from v0.56-v0.61.
+      The red-first below is therefore run at depth 79 (old green, new red)
+      as well as at 30 (both red), because a demonstration on a depth the
+      old gate already caught would prove nothing about the new shape.
+
+      THE MEASUREMENT, with the checker's own instruments at every release
+      tag v0.56.0..v0.64.0 and HEAD (scripts/floorshape_1183_churn.py):
+      delivery 2, 2, 3, 3, 10, 26, 37, 53, 61, 64, 67, 67 — 65 moves in 11
+      release intervals (0/1/0/7/16/11/16/8/3/3/0); programme 275, 287, 289,
+      290, 301, 322, 331, 367, 385, 391, 401, 408 — 31 moves in 11 intervals
+      (2/1/1/2/3/2/7/7/3/2/1), never a decrease at any of the 129
+      first-parent commits touching artifacts/. Against STALENESS_CITATIONS'
+      2 moves in 7 intervals, an equality at HEAD would cost 6 delivery bumps
+      and 3 programme bumps per release, each a claims.yaml diff on the
+      most merge-contended file (the RQ-64-FLOORPROSE measurement).
+
+      THE SHAPE CHOSEN, per count. What is CONSTANT between releases is
+      pinned as an equality and re-derived from git on every run: main
+      history is immutable and shipped release artifacts are frozen, so
+      "id-first delivery commits reachable from the previous minor's tag"
+      (A1, ANCHOR_DELIVERY) and "artifacts in the tree at that tag" (A2,
+      ANCHOR_PROGRAMME) cannot change until the tag does. Below = truncated
+      history or instrument rot; above = rewritten history; a repository
+      declaring itself shallow is red outright. The live floors are DERIVED
+      from the anchor (A3): slack is one release's growth, bounded and
+      measured, instead of unbounded. The move is once per release and
+      FORCED (A0): the anchor must be the window's own previous tag, one
+      minor of lag warns with the three lines to paste, two is red. The two
+      counts differ in one respect and get one extra rule for it: the
+      programme count is tree-derived, so a shallow checkout cannot touch
+      it and its loss class is a single file going invisible — which a SUM
+      floor structurally cannot see behind growth elsewhere. So it gets
+      per-file rules instead: P3 (every yaml under artifacts/ at any depth
+      is one the glob scans) and P4 (every scanned yaml contributes >= 1
+      artifact, R0 generalized). Measured 89/89 visible and only the five
+      comments-only _release.yaml empty, so both cost nothing today. The
+      `direction: track` and relative-floor candidates were rejected on the
+      measurement: track is the equality at HEAD (the churn above), and a
+      relative floor derived with the same instrument cannot see that
+      instrument rot — a rotted regex lowers both sides.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-65-FLOORSHAPE
+
+  - id: RQ-65-FUNCN-REC
+    type: system-arch-component
+    title: "Record: Two synth aarch64 objects cannot be co-linked — func_N is STB_GLOBAL, and v0.64 shipped the host-library story that needs it"
+    status: implemented
+    description: >
+      #1180. `crates/synth-backend-aarch64/src/elf.rs` builds `st_info` as a
+      literal — `0x12` = (STB_GLOBAL << 4) | STT_FUNC — for every function
+      symbol, including the internal `func_N` that are pure implementation
+      detail. ARM has had `SymbolBinding::Local` with ELF-correct locals-first
+      ordering since #656. The consequence:
+
+        ld.lld: error: duplicate symbol: func_1
+
+      WHY NOW, AND NOT BEFORE: v0.64 shipped the host-library story — arm64
+      Linux linked and EXECUTED under three loaders, and a Mach-O MH_OBJECT
+      that Apple's ld links and macOS runs 17/17 vs wasmtime. "Ship synth
+      output as a normal host library" is now demonstrated for ONE object.
+      This is the next thing standing between that and a library anyone can
+      actually use two of.
+
+      MEASURED, NOT ASSUMED: the #1189 oracle co-links two objects after
+      `llvm-objcopy --regex --localize-symbol='func_[0-9]+'` and all 17
+      wasmtime-first comparisons still match — so the code and relocations are
+      already correct and the binding is the ONLY obstacle. v0.64's Mach-O work
+      also confirmed the shape is shared across containers: two Mach-O objects
+      collide on `_func_1` exactly as the ELF pair does.
+
+      DO NOT IMPLEMENT IT TWICE. #656 already solved locals-first ordering and
+      `sh_info` for ARM. A second hand-written copy in the aarch64 writer is
+      the mirror the North Star forbids — and v0.64's `ObjectPlan` refactor
+      already established the shared-plan pattern for exactly this. Note the
+      cold review's finding: the plan does NOT currently carry binding, which
+      is why a fix applied to one writer alone would make the containers
+      diverge. Adding binding TO THE PLAN is the shape that closes both.
+
+      The #1179 and #1190 oracles pin the current behaviour bidirectionally, so
+      a fix reddens them until the documented limitation moves in the same PR.
+      That is deliberate: move the pin and the doc together.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-65-FUNCN
+
+  - id: RQ-65-MUTANTS-REC
+    type: system-arch-component
+    title: "Record: Nobody knows what fraction of the code generator any oracle would catch being wrong — measure it by mutation"
+    status: implemented
+    description: >
+      THE HEADLINE ARTIFACT of v0.65, and the question #1189 forced.
+
+      That silent miscompile survived because the then-arm is correct BY
+      ACCIDENT: the join register already held the value the join wanted, so
+      the aliasing write was a no-op on that path. Every test taking the
+      then-branch passed. It was found by a lane STRENGTHENING an oracle, not
+      by anything failing.
+
+      So: synth has ~19,740 selector lines, 191 repro scripts, 61 CI jobs, an
+      emulation floor of 325,121 and 645 Qed — and NO MEASUREMENT of what share
+      of its emitted-code decisions that apparatus would catch if they were
+      wrong. The apparatus has never been pointed at itself.
+
+      THE METHOD: mutate a codegen DECISION (swap a register, invert a
+      condition, drop a copy, change an immediate, flip a fold guard), rebuild,
+      run the oracle suite, and record whether anything went red. A mutant that
+      SURVIVES is a line of codegen that could be wrong today with nothing to
+      tell us.
+
+      SAMPLING IS EXPECTED AND MUST BE STATED. Each mutant is a full oracle run;
+      an exhaustive sweep of a 19,740-line file is not affordable. State the
+      sampling frame, the sample size and what the number does and does not
+      support. An honest "we sampled N of M, survival rate R, here is the
+      frame" is the deliverable — a fabricated exhaustive claim is the failure
+      this release is about.
+
+      CLASSIFY EVERY SURVIVOR, because "survived" has three meanings and only
+      one of them is a gap: (a) UNTESTED — reachable codegen no oracle
+      exercises, which is the finding; (b) DEAD — unreachable, which is a
+      DELETION target and feeds the subtraction ratchet; (c) EQUIVALENT — the
+      mutation does not change emitted bytes, which is not a gap at all and
+      must not be counted as one.
+
+      NOT A CODE-QUALITY EXERCISE. The output is a NUMBER plus a classified
+      survivor list, published the way the acceptance rate is published. It
+      becomes what v0.66 is scoped from.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-65-MUTANTS
+
+  - id: RQ-65-MVPCORE-REC
+    type: system-arch-component
+    title: "Record: MVP core is 14 of 114 files on arm — the scalar foundation of a compiler claiming mechanized correctness"
+    status: implemented
+    description: >
+      From synth's OWN generated census (`docs/status/SPEC_FAMILY_CENSUS.md`,
+      v0.63): MVP core 14/114 arm, 11 riscv, 21 aarch64.
+
+      Not SIMD. Not GC. Not exception handling. THE CORE — the scalar
+      instruction set every other family is built on, and the only family where
+      a compiler carrying 645 Qed has no excuse for a low number.
+
+      WHY THIS IS THE RIGHT REACH TARGET and the exotic families are not: the
+      family census (RQ-63-FAMILY) exists precisely because a single acceptance
+      percentage hides which capability is missing. SIMD at 0/59 and GC at 0/16
+      are honest declines of features synth has never claimed. MVP core at
+      14/114 is different in kind — it is the surface the proofs are ABOUT.
+
+      A CAUTION THIS RELEASE MUST CARRY, learned the hard way in v0.63: A
+      BLOCKER COUNT IS NOT A REACH ESTIMATE. RQ-63-ARMI64OFF cleared a
+      46-module blocker and gained ZERO reach; RQ-63-A64STACK cleared 77 and
+      gained 3. The census records only the FIRST decline per function, so
+      clearing a top blocker reveals the next layer rather than adding its
+      count. Scope from the ranking v0.64's RQ-64-HISTOGRAM corrected, and
+      MEASURE the delta rather than predicting it.
+
+      Pairs deliberately with RQ-65-MUTANTS: reach and oracle coverage are the
+      same question asked from two directions. Accepting more input while
+      knowing less about whether the lowering is watched would be the wrong
+      trade, and the mutation survey is what keeps this honest.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-65-MVPCORE
+
+  - id: RQ-65-PARITY-REC
+    type: system-arch-component
+    title: "Record: synth ships TWO selectors and has never compared them — the second engine is a free oracle we already built"
+    status: implemented
+    description: >
+      `select_default` and `select_with_stack` are two independent lowering
+      paths over the same WASM semantics (#197 makes the second the only path
+      for `--relocatable`). They have never been differentially compared.
+
+      This is the North Star's first invariant — "derive what you check against
+      from the artifact you ship" — pointed at something synth ALREADY SHIPS.
+      No new implementation, no hand-written mirror, no second source of truth
+      to drift: the second engine exists, is maintained, and is currently
+      unused as evidence.
+
+      PRIOR ART, and the reason this is worth doing rather than clever:
+      Endive (Bytecode Alliance, a JVM-native wasm runtime forked from Chicory)
+      makes exactly this its correctness model — its roadmap line is "Build-time
+      compiler passes all the same specs as interpreter", with separate public
+      pass badges for interpreter, compiler and WASI. Two engines, one external
+      spec suite, differential between them. They have full core-spec coverage
+      partly BECAUSE that oracle is cheap and total.
+
+      WHAT THIS IS NOT: it is not a claim that either selector is correct. Two
+      engines sharing a bug are invisible to parity, which is precisely why
+      this SUPPLEMENTS the wasmtime differential and the Rocq proofs rather
+      than replacing either. Its value is breadth at near-zero cost.
+
+      EXPECT INTENDED DIVERGENCE, and do not "fix" it. The two selectors have
+      different ABIs and different capability sets by design (#197: relocatable
+      forces the direct path; the optimized path declines and hands down). A
+      divergence is a finding ONLY if both paths accept a module and disagree
+      about the emitted behaviour. Everything else is a recorded, reasoned
+      difference — and the record is part of the deliverable, because an
+      unexplained divergence list is how a parity oracle becomes noise nobody
+      reads.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-65-PARITY

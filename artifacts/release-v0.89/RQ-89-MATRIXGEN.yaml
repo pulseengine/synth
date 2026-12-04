@@ -5,16 +5,7 @@ artifacts:
     status: implemented
     title: "The #1568 matrix generator is committed and its figures re-derive from the tree"
     description: >
-        The #1568 fix's before/after figures came from a generator that was
-        never committed, so they cannot be re-run, and the published
-        decomposition of its 162 modules was false.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: Search the
-        tree for the generator; if it is present and reproduces the published
-        figures, report that and close.
-        CITATION: #1574 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      The ci.yml job `trap-semantics-oracle` shall run the committed #1568 matrix generator with the pin `--expect ok=99,refused=63,guard=59,wrong=0`, exact in both directions.
     tags:
       - feature-loop
       - process

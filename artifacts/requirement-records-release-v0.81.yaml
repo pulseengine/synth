@@ -1,0 +1,534 @@
+# Narrative records split from the requirements in artifacts/release-v0.81.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-81-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Recurring N/A, nineteenth filing: feature-loop steps 1-2 (spar AADL -> WIT) skipped again, blocker still open"
+    status: proposed
+    description: >
+      NINETEENTH consecutive skip of feature-loop steps 1-2. THE ORDINAL IS DERIVED BY ARTIFACT
+      IDENTITY, NOT BY TAG SET, and must be stated with the commit it is true at: there are 18
+      prior filings, v0.63 through v0.80 inclusive with no gaps, so
+      `ls artifacts/release-v*/RQ-*ARCHMODEL*.yaml | wc -l` returns 19 at any commit containing
+      this file. Deriving it by tag set is WRONG — v0.77's tag-keyed census returned 14 where the
+      answer was 15, because v0.65's filing predates the five-tag vocabulary.
+
+      BLOCKER: pulseengine/spar#445 — spar accepts property associations from UNDECLARED property
+      sets silently (rc=0), so an invented property is indistinguishable from a satisfied one,
+      which is disqualifying for generating WIT from AADL. RE-CHECK ITS STATE BEFORE ITS BODY: an
+      issue body is written once and never updated, and this programme has already read a closed
+      issue's asks and nearly held it open.
+
+      THIS ARTIFACT MUST KEEP BOTH HALVES OF ITS TAG CONJUNCTION. The step 1-2 matcher needs
+      `"feature-loop" in tags` AND `tags & {aadl, spar}` AND a non-empty `issue:`. It has gone
+      INVISIBLE to the conformance gate three times (v0.65, v0.69, v0.75) because one half or the
+      other was dropped — and the whole point of the filing is to keep a deferral VISIBLE.
+
+      AND IT MUST NOT BE SILENT, which is this release's own theme landing on its own plan. A
+      recurring N/A whose artifact reports nothing is the exact shape RQ-81-SILENT is about: the
+      filing exists to say "skipped again, and here is why", so a `verified-by:` saying that is the
+      deliverable, not a formality.
+
+      REFUTING COMMAND: `gh issue view 445 --repo pulseengine/spar --json state` and
+      `python3 -c "import sys; sys.path.insert(0,'scripts'); import loop_conformance_check as L;
+      print(L.find_filed_steps12_decision('docs','v0.81'))"`. If spar#445 is CLOSED, the deferral's
+      ground is gone and the lane owes the real steps; if the matcher returns None, the tags are
+      wrong and the filing is invisible.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-ARCHMODEL
+
+  - id: RQ-81-COMPLIANCE-REC
+    type: system-arch-component
+    title: "Record: compliance.yml has not run since v0.43.0 — a bot-published release raises no on:release event"
+    status: proposed
+    description: >
+      The compliance report shipped with the release artifacts is the evidence an assessor
+      consumes, and it has not been produced for a long run of releases. The published release
+      page still shows v0.43.0's report, because it is the newest one that exists.
+
+      THIS IS NOT A FAILURE, WHICH IS WHY NOTHING CAUGHT IT. `compliance.yml` triggers on
+      `release: types: [published]`. The last release that triggered it was published by a USER;
+      every release since is published by `github-actions[bot]` via `gh release create` in
+      `release.yml` using the default `GITHUB_TOKEN`. GitHub does not start workflow runs for
+      events raised by `GITHUB_TOKEN` — a deliberate recursion guard, and a SILENT one. There is
+      no red check anywhere, because the workflow never started, and a workflow that never starts
+      has no conclusion to be red.
+
+      IT IS THE SAME CLASS AS THIS PROGRAMME'S OTHER FINDINGS: a gate that cannot fail. It is one
+      step further out than most — not an assertion that is vacuous, but a workflow with no
+      trigger. Count the releases with no report before scoping the fix; the number is the
+      argument.
+
+      TWO REMEDIES, both known, neither prescribed here: call the compliance job directly from
+      `release.yml` after the release is created (same job, different trigger, no token change), or
+      publish the release with a PAT so the event is raised by a user. The first keeps the
+      credential surface unchanged and is probably right; the second is a secret this repo would
+      then have to hold. SAY WHICH AND WHY — and if the job is called from `release.yml`, it must
+      be able to FAIL the release path, or it is a gate that cannot fail in a second way.
+
+      REFUTING COMMAND: `gh run list --workflow compliance.yml --limit 5 --json createdAt,conclusion`
+      and `gh release view v0.80.0 --json assets --jq '[.assets[].name]'`. If a compliance report
+      is attached to a recent release, this premise is dead. Note that `gh run list` UNDER-reports
+      rather than erroring, so an empty result is not by itself proof — confirm against the release
+      assets, which is the surface that matters.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-COMPLIANCE
+
+  - id: RQ-81-JESSDIVERGE3-REC
+    type: system-arch-component
+    title: "Record: The translational sub-vector: the gravity-compensation addend contributes nothing — find where it is absent, zeroed, or on the wrong axis"
+    status: implemented
+    description: >
+      CARRIED, and the mechanism has been wrong TWICE — first "an identity rotation", then
+      "a lagged or stale attitude read" — both caught by MEASUREMENT rather than review, the
+      second by the reporter's own QEMU TCG memory tracer. THAT HISTORY IS THE REASON THIS
+      ARTIFACT'S REFUTING COMMAND MUST BE RUN FIRST. Do not re-adopt either mechanism.
+
+      WHERE IT STANDS. The persistent quaternion at wasm offset 0xac18 is BIT-IDENTICAL
+      between ARM and wasmtime at ticks 1, 2, 3, 15 and 16, and over an extended 1024-tick
+      run. The attitude STATE agrees across every tick boundary; only what is computed FROM
+      it diverges. SIX fields differ in the return area and ALL SIX disagree in SIGN, over
+      exactly the translational sub-vector (pos-n/e/d, vel-n/e/d). What AGREES is exactly the
+      quaternion, the gyro passthrough and the innovation. Classified rather than counted:
+      744 masked (ARM holds the harness's 0xdeadbeef paint where wasmtime zero-inits — neither
+      wrote them, and counting them would be a vacuous positive), 0 OMITTED STORES (the
+      lowering is not dropping stores; it computes different values), 11 ULP-close, 217
+      divergent. The fit `vel-d(n)/(n*g*dt)` = 1.0000..1.0003 over sixteen ticks says ARM's
+      vel-d is UNCOMPENSATED GRAVITY, and at 64x the horizon the ratio reaches 1.0086 with the
+      estimator believing it is descending at 10.1 m/s having fallen 5.18 m, against the free-fall
+      integral 1/2*g*t^2 = 5.14 m.
+
+      THE SIGN PATTERN IS THE SIGNATURE, NOT THE MECHANISM, and the distinction binds this lane.
+      The reporter explicitly DECLINED "therefore the sign of the rotation, or of the gravity
+      subtraction, is wrong", on the ground that THE MAGNITUDES DIFFER TOO, so it is not a pure
+      inversion. What they DO name is ONE MISSING OR ZERO-VALUED ADDEND — exactly what the
+      free-fall integral predicts. Whether the addend is ABSENT, ZEROED, or LANDING ON ANOTHER
+      AXIS needs synth's disassembly, and a lane that goes looking for a flipped sign bit is
+      looking for the wrong thing. v0.80's own artifact made this mistake in its TITLE and
+      `done-when` and was corrected by its cold review.
+
+      WHERE TO LOOK, and v0.80 derived this so v0.81 does not have to. The link base is
+      D = +0x2e4, so `linked_addr = cascade.o .text offset + 0x2e4`, derived by requiring all
+      nine of the reporter's pcs to land on instructions whose KIND matches their stated role
+      (6 reads must be loads, 3 writes must be stores) — 285 offsets land on instructions and
+      the kind filter leaves exactly ONE — and confirmed independently by the operands
+      (`movw r12, #0xac10`/`#0xac14`/`#0xac18` then `ldr.w r3, [r11, r12]`). All nine pcs fall
+      inside `ekf@0.10.0#estimate`. The 208-word run 0xac9c-0xafd8 is read by pcs
+      0x2250/0x2274/0x2298 -> .text+0x1f6c/0x1f90/0x1fb4. Read those three sites against the
+      reporter's traced values.
+
+      ELIMINATED, and not to be re-opened without new evidence: the return-ABI class (#1450),
+      the VFP frame-slot class (byte-level 132/132, self-validating), and the lagged attitude.
+      NOT SUPPORTED but NOT eliminated: caller-saved S-register clobber — the analyser's
+      POSITIVE CONTROL WAS EMPTY, and the reason (synth reloads f32 from the frame rather than
+      holding it across a call) is itself the finding.
+
+      THE FOUR CONDUCT RULES BIND THIS LANE. Rule 4 in particular: hardening the oracle around
+      this defect is NOT progress on it. The lane owes a named cause, or a plain statement that
+      it did not reach one and what it tried.
+
+      REFUTING COMMAND: re-read the issue thread before building anything —
+      `gh issue view 1436 --json comments --jq '.comments[-6:][].body'` — and attribute by BODY
+      PREFIX, never by `author.login`, because the reporter relays through a shared account.
+      The module is committed at `repro/synth-1436/` on jess main (c.wasm d854e5bb..,
+      c.loom.wasm 791ab6b5..) with a QEMU recipe; no board is needed. If the thread names a
+      mechanism this artifact does not, the artifact is wrong again and must be rewritten
+      before work starts.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-JESSDIVERGE3
+
+  - id: RQ-81-LADDER3-REC
+    type: system-arch-component
+    title: "Record: The acceptance ladder is sixteen releases stale — reach still has no live number"
+    status: proposed
+    description: >
+      CARRIED from v0.78/v0.79/v0.80, undelivered three times for the SAME reason, which is
+      stated here rather than rediscovered. `docs/status/ACCEPTANCE_LADDER.md` is headed
+      "Acceptance ladder — v0.63", measured 2026-09-06 at `e3a09ac2`. CLAUDE.md's own rule:
+      "If the ladder predates the build being compared, re-measure before publishing." So
+      every statement about synth's reach made today is a statement about a tree from
+      2026-09-06, and the compliance envelope requires the acceptance rate beside any
+      performance comparison, per rung, with its date and commit.
+
+      THE BLOCKER IS ENVIRONMENTAL, NAMED, AND NOT A CODE PROBLEM. The 243-module corpus is
+      EXTERNAL to this repo, last known at `$WORK/corpora/wasm-243`. `$WORK` is
+      not mounted; `$RELEASE_HOST` resolves and port 22 is OPEN but returns
+      `Permission denied (publickey,password,keyboard-interactive)`. ATTEMPTING PASSWORDS STAYS
+      DECLINED. The provenance half was already fixed by v0.78 — the ladder header and
+      `partial_census_1017.py --help` both now say the corpus is external and name its last
+      known absolute path — so the next attempt is cheap, and what remains is a human action.
+
+      WHAT THIS LANE OWES, given it cannot measure: either the measurement (if the volume
+      becomes reachable), or the human action NAMED precisely enough to be performed —
+      which key to install where, or which host to mount — rather than a fourth repetition of
+      "blocked". A `must` artifact blocked four releases running on an unstated action is the
+      accumulation shape this project keeps having to correct.
+
+      THE REACH FLOOR STAYS UNPINNED while the ladder is stale, and the reason is recorded
+      rather than omitted: pinning a floor at the v0.63 figures pins a number measured sixteen
+      releases ago, and pinning a cost CEILING alone would let a release buy cost wins with
+      reach losses and stay green.
+
+      AND ONE HONESTY REQUIREMENT THE FILE ALREADY MEETS: a rung that CANNOT move is labelled
+      structurally inert, never reported as a measured `+0`. The `+no-optimize` rung is in that
+      state — every ladder invocation passes `--relocatable`, which forces the direct selector.
+
+      REFUTING COMMAND: `head -8 docs/status/ACCEPTANCE_LADDER.md`, then
+      `ls -d $WORK 2>&1`, then
+      `git tag --list 'v0.*' --sort=creatordate | awk 'f;/v0.63.0/{f=1}' | wc -l`. If the
+      volume is mounted, the block is gone and the lane is a measurement; if the header names a
+      recent release, this premise is dead.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-LADDER3
+
+  - id: RQ-81-PAGESIZE3-REC
+    type: system-arch-component
+    title: "Record: Honour (pagesize 1) end to end, or decline it loudly — no backend reads the declared page size today"
+    status: proposed
+    description: >
+      CARRIED from v0.79/v0.80, and v0.80 declined to half-deliver it on a stated ground that
+      still holds: the failure mode of a partial delivery is a SILENT OVER-GRANT, which is
+      #1315's own defect class. `crates/synth-core/src/wasm_decoder.rs:118` computes
+      `self.initial_pages * 65536` and ignores `page_size_log2` ENTIRELY, so a `(pagesize 1)`
+      module accepted without the rest of the change is handed 65536x the memory it declared,
+      with no diagnostic.
+
+      THE LEGAL SET IS EXACTLY {1, 65536} and this is settled from this repo's OWN vendored
+      suite, not a third-party validator: `custom-page-sizes-invalid.wast` asserts
+      `(pagesize 32)` INVALID by name. 65536 is the default, so the entire capability is
+      `(pagesize 1)` — byte-granular sizing. The reporter's ">= 32 B power of two" scoping was
+      spec-invalid and must not be re-adopted.
+
+      HONOURING IT CHANGES EMITTED CODE on three backends, which is why this is not a decoder
+      patch. Four `memory.size` lowering sites divide or shift by a hardcoded 65536: ARM
+      `LSR #16`, RV32 `li rd, bytes / 65536`, AArch64 `limit_bytes / 65536`. Scope MEASURED at
+      28 shipped sites and 6 test sites; the broad 233-site figure an earlier pass produced is
+      a TRAP, dominated by false positives — do not re-derive scope from a naive grep.
+
+      ALSO IN SCOPE, and cheap: #1339 — custom page size is refused only by the CLI, so a
+      caller of the PUBLISHED `synth-core` still gets in. A refusal that lives in one front end
+      is not a refusal.
+
+      THE ORACLE ALREADY LANDED. `scripts/repro/pagesize_oracle_1441.py` is CI-wired, carries
+      28 assertions, PROBES for the capability and AUTO-STRENGTHENS when it appears, asserting
+      EXACTLY ONE of two modes holds. Read its behaviour before touching it — it compiles
+      TWO-memory modules deliberately, because a single-memory module emits no
+      `__synth_mem_*` symbols for it to read.
+
+      REFUTING COMMAND: `python3 scripts/repro/pagesize_oracle_1441.py` and
+      `grep -n "page_size_log2" -r crates/`. If the oracle reports the capability MODE rather
+      than the refusal mode, the capability has landed and this premise is dead.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-PAGESIZE3
+
+  - id: RQ-81-PINSWEEP-REC
+    type: system-arch-component
+    title: "Record: The pre-tag version pin sweep is blind to a split-line path-dep pin and to a single-line members list"
+    status: implemented
+    description: >
+      Two blind spots in `scripts/check_version_pins.py`, the REQUIRED pre-tag gate whose whole
+      purpose is that a stale pin cannot reach a tag. Both were break-tested at the v0.79.0 cut
+      and both are LATENT rather than currently broken — which is exactly when they are cheap.
+
+      1. A PATH-DEP PIN SPLIT ACROSS LINES IS INVISIBLE (`:51`). The check requires `path` and
+      `version` on ONE line. Measured: the `[dependencies.synth-core]` block form left at a stale
+      `0.78.0` produced 0 errors; the inline equivalent produced 1 (the positive control, so the
+      harness works and the gap is real).
+
+      2. A SINGLE-LINE `members = [...]` YIELDS ZERO MEMBERS (`:85-101`, consumed at `:133`). With
+      `members` on one line the parse returns an empty list and `check_cargo_lock` iterates
+      nothing. Planted that PLUS every `Cargo.lock` entry at `0.1.0`, and the gate still printed
+      OK. A DERIVED POPULATION OF ZERO IS A REFUSAL, NOT A PASS — and here it was a pass.
+
+      AND IT HAS NO TEST AT ALL, which is the deeper half and was verified rather than assumed:
+      `ls scripts/test_check_version_pins.py` does not exist, while the gate itself is invoked at
+      `ci.yml:244` as a REQUIRED pre-tag check. 194 lines of hand-rolled parsing, two recorded
+      historical incidents (#145, #924), zero potency evidence. A gate with no test cannot be shown
+      to fail on the failure it defines, which is the condition both blind spots above live in.
+
+      THE FIX IS NAMED AND IT IS THE PROJECT'S OWN RULE: do not hand-roll a parser to measure the
+      codebase. `tomllib` is in the standard library on this MSRV's Python and reads both forms
+      correctly. Verified on the v0.80 tree: a `tomllib` walk finds 27 path-dep pins all at the
+      workspace version and 4 path-deps with no pin at all (synth-abi, synth-analysis,
+      synth-mcdc-harness x2 — the unpublished library-only crates), and 19 workspace members. The
+      line scan agrees TODAY, which is why this is latent and not a live failure.
+
+      SCOPE ALSO INCLUDES THE ZERO-POPULATION REFUSAL: whichever way the members list is read, the
+      gate must REFUSE on an empty member set rather than printing OK, and that refusal must be
+      tested by emptying the list.
+
+      REFUTING COMMAND: `python3 -c "import tomllib,pathlib;
+      d=tomllib.loads(pathlib.Path('Cargo.toml').read_text());
+      print(len(d['workspace']['members']))"` compared against the gate's own
+      `workspace_members()`. If the two agree on a tree where `members` has been rewritten to one
+      line, the second blind spot is already fixed and this premise is half dead.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-PINSWEEP
+
+  - id: RQ-81-R11CONFLICT-REC
+    type: system-arch-component
+    title: "Record: Two committed gates give CONTRADICTORY instructions for a refuted artifact — neither is wrong on its own terms"
+    status: implemented
+    description: >
+      `issue_closure_check.py` and `status_evidence_check.py` R11 instruct the operator to do
+      opposite things about one artifact, and following either one reds the other. Found by
+      running BOTH at the v0.77 cut rather than trusting a green history.
+
+      THE SHAPE. #1243 is CLOSED and was fixed in v0.66.0. v0.77 scoped it as a `must`, found it
+      already delivered, and RQ-77-FLOORREGEX records `disposition: refuted`. Then:
+      `issue_closure_check` says `CLOSED BUT NOT AUTHORISED` and instructs "Reopen it, or name it
+      in the artifact that delivered it". Taking the second remedy — flipping the artifact to a
+      claiming status so it "names" the delivery — gives
+      `R11 ... status implemented claims the outcome holds but disposition: refuted says it does
+      not — pick one`. R11 IS RIGHT: an artifact that delivered a refutation must not claim the
+      outcome holds. So the gate that wants a claiming status and the gate that forbids one are
+      both correct, and the operator is left to choose which gate to lie to.
+
+      WHY IT IS A `should` AND NOT A `must`: it is a correctness defect in the release machinery
+      with no user-visible effect, and it fires only on the narrow combination "issue closed, fix
+      shipped in an EARLIER release, artifact refuted in a LATER one". But that combination is
+      becoming common — this programme ships refutations deliberately — and an operator forced to
+      pick a gate to lie to will eventually pick the wrong one.
+
+      WHAT A FIX LOOKS LIKE, named without being prescribed: `issue_closure_check` already has an
+      `issue-scope` vocabulary and `prior_attribution` (built from every earlier release, added by
+      v0.80's CLOSEGATE lane). A third remedy — "an earlier release accounts for it, and the later
+      artifact records a refutation" — is derivable from data both gates already have. The fix must
+      not be "loosen R11": R11's rule is the correct one.
+
+      NOTE THE QUOTING HAZARD, which has fired for real. `issue_closure_check`'s own vocabulary is
+      `CLOSED BUT NOT AUTHORISED` / `HELD OPEN BY vX.Y BUT CLOSED`, so quoting its output NEXT TO a
+      bare issue reference ARMS GitHub's closer. Any commit message, PR body or issue comment in
+      this lane must BREAK THE ADJACENCY.
+
+      REFUTING COMMAND: `python3 scripts/issue_closure_check.py --release v0.77.0 --since-tag
+      v0.76.0 --allow-unclosed` and `python3 scripts/status_evidence_check.py`. If the first no
+      longer reports a non-authorised closure for that release, v0.80's CLOSEGATE work already
+      resolved it and this premise is dead — check BEFORE building on it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-R11CONFLICT
+
+  - id: RQ-81-RUNNERBLAME-REC
+    type: system-arch-component
+    title: "Record: A REQUIRED check reddened by a runner that never ran a step is indistinguishable from a content failure"
+    status: proposed
+    description: >
+      A self-hosted runner failed every job it picked up with ZERO steps recorded, and reddened
+      the REQUIRED `Rivet Validation` check on a PR whose content was clean. The signature is
+      unambiguous once you look for it and invisible if you do not: a passing `Rivet Validation`
+      takes ~16 seconds and records 11 steps; the failing one burned 10 minutes and recorded NONE,
+      so it never reached the rivet commands at all. The failure is the runner, not the diff.
+
+      THE SCOPE IS SYNTH'S SIDE OF IT, DELIBERATELY. This lane does NOT ask infra to route around
+      a runner, does not disable a required check, and does not retarget one — retargeting a
+      REQUIRED check is recorded as NOT SAFE. The maintainer's recorded non-action on the
+      neighbouring runner-health issue binds by analogy: silencing a detector is not fixing a
+      fault. What this lane owes is ATTRIBUTION — the merge ritual must be able to say "this red
+      is the runner" with evidence, rather than an operator reasoning it out each time from a
+      duration and a hunch.
+
+      WHAT THAT MEANS CONCRETELY: `steps == 0` on a job whose sibling runs on other PRs record a
+      consistent step count is derivable from the Actions API, and the merge ritual already reads
+      check runs by name and derives run ids from `details_url` (it cannot trust
+      `gh run list --commit SHA`). A ritual that reports `RUNNER-SUSPECT <job> steps=0 runner=<name>
+      (siblings record N)` beside its CHECK3 verdict turns a recurring half-hour of manual
+      forensics into a line of output — and, importantly, does NOT auto-merge past it. The red
+      stays red; what changes is that the operator is told where to look.
+
+      THE FAILURE MODE TO AVOID IS THE OBVIOUS ONE: a rule that treats `steps=0` as benign would
+      let a genuinely broken job through. The verdict is ADVISORY DIAGNOSIS, never a merge
+      permission, and the lane must demonstrate that it does not relax CHECK3.
+
+      REFUTING COMMAND: pick a recent REQUIRED check failure and ask the API for its steps —
+      `gh api repos/pulseengine/synth/actions/runs/<id>/jobs --jq '[.jobs[] | {name, conclusion,
+      runner_name, steps: (.steps|length)}]'`. If every failing job records a non-zero step count,
+      the signature is absent from current history and the lane must say so rather than building a
+      detector for a shape it cannot demonstrate.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-RUNNERBLAME
+
+  - id: RQ-81-SHEXIT-REC
+    type: system-arch-component
+    title: "Record: merge_gate.py's sh() discards every subprocess exit code — the v0.73 review fixed ONE of six call sites"
+    status: implemented
+    description: >
+      `scripts/merge_gate.py:45` defines `sh()` as `subprocess.run(args, capture_output=True,
+      text=True).stdout.strip()` — no `returncode`, no `check=True` — so a command that FATALS
+      returns the empty string, indistinguishable from one that succeeded with no output. This is
+      the "checker succeeds about work it never did" class, in the gate the merge ritual runs.
+
+      THE CLASS WAS ALREADY UNDERSTOOD HERE, WHICH IS THE POINT. The v0.73 cold review round 2
+      found this exact bug and fixed it in `squash_fidelity` (`:90-103`), which calls
+      `subprocess.run` directly and refuses on a non-zero rc, with a comment naming the incident:
+      a `git diff` that fatalled yielded an empty string, which read as 0 lines, which read as
+      FAITHFUL. The narrowing was applied to the instance, not to the class — the twin-check
+      shape, recorded in this programme's own memory.
+
+      GRADED RATHER THAN LISTED, because a report naming every call site would be WRONG and two
+      of the three first suspected turned out guarded:
+      `:317` `d["baseRefOid"].startswith(sh("git","rev-parse","origin/main")[:8])` — a failed
+      rev-parse gives `""[:8] == ""` and `str.startswith("")` is UNCONDITIONALLY TRUE, so
+      `baseRefOid_agrees` cannot be False. MITIGATED and deliberately so: `decide()` reports it
+      BESIDE CHECK2 and its comment says it is not the check. It misleads a reader; it passes no
+      gate.
+      `:68` `behind = int(sh("git","rev-list","--count", ...) or "0")` — a failed rev-list gives
+      `behind = 0`, reading as "branch current". Narrowed by `current` also requiring
+      `merge-base --is-ancestor`, whose rc IS checked, so a git-wide failure reds. The live
+      window is rev-list failing while merge-base succeeds.
+      `:600` the required-context list — NOT an exposure, checked and refuted: CHECK1 is
+      `bool(REQUIRED_CONTEXTS) and set(required) == set(REQUIRED_CONTEXTS) and not missing`, so an
+      empty list fails the set equality and is reported as `absent_from_api`. The empty case is
+      guarded on purpose, and it is the pattern the other sites want.
+
+      AND THE REASON ITS OWN TESTS CANNOT SEE IT, which makes the red-first cheap. `merge_gate.py`
+      IS tested — a CI-wired `--self-test` (ci.yml:580) proven potent by mutation against three
+      named failure modes, plus `test_merge_gate_callsite.py` (ci.yml:588). But the self-test
+      BUILDS ITS OWN REPOSITORY with a known shape, deliberately, because an earlier version read
+      the ambient repo and passed locally while failing in CI — and in that fixture EVERY GIT
+      COMMAND SUCCEEDS. A fixture that guarantees the subprocess works cannot discriminate "the
+      subprocess failed" from "it returned nothing". So the new scenario is the EXISTING fixture
+      with a command made to fatal, asserting a REFUSAL.
+
+      DO NOT LAND THIS IN A RELEASE WHOSE OWN MERGES RUN THROUGH THIS GATE without the oracle
+      first. v0.80 deliberately did not: the defect was found at its cut, PR #1473's verdict was
+      hand-checked instead (rev-list rc=0 returning 0, merge-base rc=0, baseRefOid equal to
+      origin/main, contract_size 9 — a genuine reading), and the change was deferred rather than
+      made to the instrument mid-measurement.
+
+      REFUTING COMMAND: `sed -n '45,47p' scripts/merge_gate.py` and
+      `grep -n 'sh(' scripts/merge_gate.py | grep -v 'def sh'`. If `sh()` reads a returncode, this
+      premise is dead. Then `python3 scripts/merge_gate.py --self-test` — if it already exercises a
+      failing subprocess, the coverage half is dead too.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-SHEXIT
+
+  - id: RQ-81-SILENT-REC
+    type: system-arch-component
+    title: "Record: OUT OF POPULATION IS INDISTINGUISHABLE FROM COMPLIANT — an artifact that reports nothing, and a verdict no rule classifies"
+    status: implemented
+    description: >
+      R11 exists to catch an artifact that says too little about its own delivery, and it
+      cannot see an artifact that says nothing at all. Its failure branch is
+      `elif landed_txt and status not in CLAIMING and not disp:` — it requires `landed:`
+      to be NON-EMPTY, so it fires on "you recorded a landing but did not say why you are
+      not claiming" and is silent on "you recorded nothing", which is strictly less
+      information. The rule's own error text names the incident it was written for
+      (v0.67 cut with all seven artifacts `proposed`, #1250) — and v0.67's artifacts were
+      silent in exactly the way the rule cannot see.
+
+      THE EVIDENCE IS IN v0.80's OWN HISTORY, not only in #1458's v0.79 table. TWO v0.80
+      `must` artifacts — RQ-80-PAGESIZE2 and RQ-80-WIDEFILE3 — reached the release
+      candidate with no `verified-by:` and no `disposition:`, with every structured gate
+      green at that commit. They were caught by a human re-reading the exit condition and
+      fixed in a record PR. A gate that needs an operator to remember it is not a gate.
+
+      AND THE SAME HOLE EXISTS ONE LEVEL IN, inside the gate v0.80 shipped for exactly this
+      subject (#1476, found by v0.80's own cold review and verified before filing).
+      `verdict_prose_check.py` is an ALLOW-LIST of thirteen tokens: six COMPLETE, seven
+      INCOMPLETE. A `verified-by:` whose leading word is anything else LEAVES THE POPULATION
+      rather than failing. Four escapes are constructible beside a contradicting status —
+      `NOT LANDED`, `DONE`, `NOT-DELIVERED`, `CLOSED` — and `NOT LANDED` is the sharpest,
+      because the module deliberately excludes a bare leading `NOT` and the consequence (NOT +
+      any COMPLETE word is unclassified) is written down nowhere. `--census` DOES print the
+      unclassified leads, and the live tree already has several, but NO GATE READS THE CENSUS.
+      Measured beside it: `NOT_A_VERDICT` is INERT (every member is already outside
+      COMPLETE u INCOMPLETE, so deleting the branch changes no verdict and passes all ten unit
+      tests), and the COMPLETE-beside-disposition branch — the half the motivating 28196ec7
+      instance is named for — is DEAD on the live population, because R11 reds that combination
+      first and 0 of the 539 pinned at the v0.80.0 anchor can reach it (`ANCHOR_PROGRAMME`; the LIVE count at this commit is 550).
+
+      SO THE LANE IS ONE SUBJECT, NOT TWO. A silent artifact and an unclassified verdict are
+      the same defect wearing different clothes: both leave the population, and leaving the
+      population is indistinguishable from passing. Fix the class, not the two instances.
+
+      DELIVERABLE, and either outcome is a result: a rule that REDS a release artifact
+      which reports no outcome, AND makes an unclassified verdict lead VISIBLE rather than
+      silent — red-first on a real commit, then green — or a REFUTATION
+      carrying the census of how many artifacts across every shipped release the rule
+      would red on day one, with the reason the bar cannot be moved honestly. v0.80's
+      SENTENCE lane is the template for shipping it; RQ-74-STALEMSG is the template for
+      refusing to (it measured 363 sites its proposed tripwire would have outlawed).
+
+      SCOPE CARE, learned twice. The rule must be scoped to the RELEASE WINDOW, not to
+      every artifact ever filed: 293 unscoped programme artifacts exist and they are
+      silent BY DESIGN until a release scopes them (RQ-62-ROADMAPGATE). A rule that reds
+      those is the gate nobody can move. And the population must be DERIVED, not pinned —
+      a population of zero is a REFUSAL, not a pass.
+
+      REFUTING COMMAND: `python3 scripts/status_evidence_check.py` at the ref, then
+      `python3 -c "import yaml,pathlib;
+      [print(p.name, 'SILENT') for p in sorted(pathlib.Path('artifacts/release-v0.80').glob('RQ-*.yaml'))
+      if not (yaml.safe_load(p.read_text())['artifacts'][0]['fields'].keys() & {'verified-by','disposition','landed'})]"`.
+      If that prints nothing for the CURRENT release, the gate has nothing to catch TODAY
+      and the lane must say so rather than planting a fixture — the red-first then has to
+      come from real history, the way SENTENCE used `28196ec7`.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-SILENT
+
+  - id: RQ-81-WIDEFILE4-REC
+    type: system-arch-component
+    title: "Record: Root-cause the vfp-wide-file SIGN error before re-adding the pool-grow retry v0.78 built and reverted"
+    status: implemented
+    description: >
+      CARRIED from v0.78/v0.79/v0.80. The wide-file ladder rung is the only rung with no
+      pool-grow retry, because v0.78 BUILT the retry (~20 lines), measured it on its own
+      execution oracle, found the newly-accepted code SIGN-WRONG, and reverted. Re-adding the
+      retry without a named cause would ship a silent miscompile to buy a reach number — the
+      exact trade this project exists to refuse.
+
+      ONE MECHANISM IS ELIMINATED, by v0.80, and it is eliminated rather than merely
+      unsupported. The VABS-instead-of-VMOV hypothesis is DEAD: `VMOV.F32 Sd,Sm` is
+      0xEEB00A40 and `VABS.F32 Sd,Sm` is 0xEEB00AC0, a difference of bit 7 — and for a VFP
+      TWO-REGISTER op the register fields are D=bit22, Vd=15:12, M=bit5, Vm=3:0, so bit 7 is
+      STRUCTURALLY UNREACHABLE from any register field. A wrong register number cannot produce
+      a VABS. The positive control came back empty and the REASON WAS THE RESULT.
+      (For a three-register op bit 7 IS the N qualifier; that is a different encoding class and
+      does not rescue the hypothesis.)
+
+      CANDIDATES, listed WITHOUT assertion because this artifact has already been wrong about
+      a mechanism once: the selector choosing a different op; `F32Copysign`'s expansion, which
+      really does use VABS at `crates/synth-backend/src/arm_encoder.rs:7310` but may not be
+      reached by the product nest; a spill/reload of the wrong frame slot. Each is a
+      hypothesis to be killed or confirmed by reading EMITTED BYTES, not arms.
+
+      WHAT WOULD SETTLE IT: re-apply v0.78's retry on a scratch branch, run
+      `scripts/repro/vfp_local_pressure_1069_differential.py`, and DISASSEMBLE the
+      newly-accepted function rather than inferring from the differential's verdict. A
+      narrowing owes EXECUTION evidence — "it compiles now" is a fact about the validator.
+
+      THE TRIPWIRE IS ALREADY ARMED and must stay armed:
+      `wide60_declines_and_the_ladder_dies_on_the_wide_file_rung_1426` reds the moment stage 3
+      gains a grow retry, so a future reach grab cannot land silently. Do not weaken it to
+      make room; move it in the same PR with a written reason, or leave it.
+
+      THE REACH ON OFFER IS SIX LOCALS, wall 60 -> 66 — not twelve. Stating the real figure is
+      part of the lane, because an inflated one is how a silent miscompile gets justified.
+
+      REFUTING COMMAND: `grep -n "wide60_declines" -r scripts/ tests/ crates/` and
+      `git log --oneline -S"pool grow retry" -- crates/synth-backend/` . If the tripwire is
+      gone, or a retry has landed since, this premise is dead — check BEFORE building on it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-81-WIDEFILE4

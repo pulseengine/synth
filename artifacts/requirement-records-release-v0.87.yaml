@@ -1,0 +1,436 @@
+# Narrative records split from the requirements in artifacts/release-v0.87.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-87-ARCHMODEL6-REC
+    type: system-arch-component
+    title: "Record: The recurring architecture filing is visible to the matcher that counts it"
+    status: implemented
+    description: >
+        Recurring N/A, now ordinal twenty-five. v0.86 found the filing INVISIBLE to its
+        own matcher for want of a tag.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Derive the ordinal by artifact
+        identity AND run the step matcher — a filing that is not SEEN has not been
+        filed.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-ARCHMODEL6
+
+  - id: RQ-87-ARTFLOOR-REC
+    type: system-arch-component
+    title: "Record: The artifact-load floor sits 245 below the live figure, so it cannot catch what it exists to catch"
+    status: implemented
+    description: >
+        Rivet Validation's `ARTIFACT_FLOOR` is 526 while the live CI figure is 771, so
+        the floor that exists to catch an artifact SOURCE FILE going invisible cannot
+        catch one carrying fewer than 245 artifacts. Its own comment demands the floor be
+        raised in the PR that adds artifacts and warns that slack "would have passed
+        quietly"; the count went 584 on 2026-09-18 to 771 while the floor stayed put.
+        CONFIRMED BY CI at the v0.86 cut: the Rivet Validation job's own log prints
+        `artifact-load floor=526 measured=771`, identical to an isolated-worktree run, so
+        the slack is NOT a local artefact and raising the floor is safe rather than
+        speculative. The anchors move together: `scripts/status_evidence_check.py` and
+        `claims.yaml`, two movers and four fixed, with the glob field proven load-bearing.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: re-read that line from the CURRENT job
+        log before changing anything —
+        `gh api repos/pulseengine/synth/actions/jobs/<id>/logs --allow-escape-sequences`
+        and grep it; plain `gh api` refuses on terminal escape sequences, and
+        `gh run view --log` refuses while the RUN is still in progress even when the job
+        itself is done. If `measured` has fallen to near 526 then an artifact source went
+        invisible and THAT is the defect; NEVER lower the floor to make it pass.
+        CITATION: #1064 is where the invisible-source-file defect was analysed — the floor
+        is its remedy, now slack. The number names the analysis, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-ARTFLOOR
+
+  - id: RQ-87-BASEMOVE-REC
+    type: system-arch-component
+    title: "Record: A release lane survives a dependabot auto-merge, or the hold window is stated"
+    status: implemented
+    description: >
+        A dependabot auto-merge stales every open lane PR because CHECK2 is branch
+        CURRENCY, forcing release lanes sequential. v0.86 consolidated six PRs into one
+        to escape it. Either the release flow tolerates a moving base or the hold window
+        is stated.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Count open dependabot PRs with auto-
+        merge ENABLED during a release window; a zero means the hazard is not live that
+        cycle.
+        CITATION: #1269 established CHECK2's branch-currency semantics, which is the MECHANISM
+        this lane is about — it is not a subject match, and no issue states this hazard directly.
+        The hazard itself was measured by the release loop: one action bump landed and all six
+        open lane PRs went behind at once, which is why v0.86 consolidated them.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-BASEMOVE
+
+  - id: RQ-87-CLOSEWINDOW-REC
+    type: system-arch-component
+    title: "Record: A record cannot declare an already-closed issue held open without a gate reading it"
+    status: implemented
+    description: >
+        A record can declare `issue-scope: outlives` over an issue that is ALREADY
+        CLOSED, and NO required CI context reads that field against live issue state.
+        v0.86 nearly shipped exactly that falsehood (DISPVOCAB3 over #1458, closed a
+        week before the release opened): it sat on a lane branch and was removed before
+        the squash, so it never reached main or the tag. It was caught only because the
+        closure gate was asked EARLY, out of its scripted position — in the ritual it runs after the tag
+        push and is ADVISORY, printing into a log nobody re-reads. A gate says nothing
+        outside its window, and this one's window is after the only moment it could have
+        blocked.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Plant an `outlives` over a closed
+        issue on a scratch branch and run every required context by name; if any reds,
+        the lane is moot. Then check the other edge: the gate TRACEBACKS when asked
+        before any tag exists, because `--since-tag` resolves through a remote commit
+        lookup — so "ask it earlier" has a floor, and the fix is a reachable window
+        rather than an earlier call.
+        CITATION: #1478 is a merged PR that declared `issue-scope: outlives` to express an
+        honest half-delivery; the field itself was introduced earlier, by #1356. This lane is the follow-on failure of that same mechanism — the
+        field it added can now carry a falsehood no required gate reads. The number names where
+        the mechanism was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-CLOSEWINDOW
+
+  - id: RQ-87-COMPLIANCE7-REC
+    type: system-arch-component
+    title: "Record: The compliance backlog decision is reported at its source rather than re-measured"
+    status: proposed
+    description: >
+        Blocked outside this repository: a scope decision.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Re-read the issue state at the
+        source.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-COMPLIANCE7
+
+  - id: RQ-87-DISPVOCAB4-REC
+    type: system-arch-component
+    title: "Record: The two gates accept the same disposition vocabulary they advertise"
+    status: implemented
+    description: >
+        The two gates carry DIFFERENT disposition vocabularies — five advertised against
+        three accepted — so two advertised words are unusable.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Plant each of the two extras; if the
+        stricter gate now accepts them, the mismatch is closed.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-DISPVOCAB4
+
+  - id: RQ-87-FALCON4-REC
+    type: system-arch-component
+    title: "Record: The remaining falcon skip is float register pressure, not a raisable constant"
+    status: proposed
+    description: >
+        The remaining skip is float REGISTER PRESSURE, not a raisable constant — both
+        terminal recovery rungs are spent. Either a lowering ships or the pressure is
+        re-measured at this release's binary.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Re-run the reporter's own command at
+        a version-matched binary; if the skip count has moved from one of seventeen, the
+        lane's premise changed.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-FALCON4
+
+  - id: RQ-87-FLATRULES-REC
+    type: system-arch-component
+    title: "Record: The verified-rule floor has not moved in twenty-one releases, and the context file understates it"
+    status: implemented
+    description: >
+        `CLAUDE.md` says "`sel_dsl_rules` flat at 80 for twelve releases", inside a
+        paragraph whose whole argument is that a comfortable pin accumulates because
+        nothing ever made it temporary. MEASURED at the v0.86 cut from
+        `claim_check.py claims.yaml --metric`: still 80, `direction: must RISE`, ZERO
+        waivers, and HELD TWENTY-ONE RELEASES. So the sentence understates by nine the
+        very accumulation it warns about — and the phrase is NOT pinned in
+        `claims.yaml`, so a green claim-check says nothing about it.
+
+        WHAT MAKES THAT ONE CONSPICUOUS is its two siblings in the same sentence, both
+        re-measured: "20 selector waivers" is now THIRTY-FIVE, and "a delivery floor at
+        28 against a live 67" was genuinely fixed — the floor is now DERIVED from the
+        anchor and reads 134. Both of those accumulations moved. `sel_dsl_rules` is the
+        one that did not, and `mutants_untested` sits at 4 on the same twenty-one-release
+        hold.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: re-run
+        `python3 scripts/claim_check.py claims.yaml --metric` and read the `held` column.
+        If `sel_dsl_rules` has risen above 80 the lane is MOOT and the sentence should say
+        so. DO NOT FIX THE FIGURE ALONE: the paragraph's claim is that nothing made the
+        pin temporary, and a twenty-one-release hold is the evidence FOR that claim, so
+        the decision this lane owes is whether a hold that long deserves a pinned claim
+        rather than a prose aside.
+        CITATION: #242 is the VCR epic the rule count belongs to — the number names where
+        the programme is tracked, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-FLATRULES
+
+  - id: RQ-87-JESSDIVERGE9-REC
+    type: system-arch-component
+    title: "Record: The held divergence reply is stamped and rests only on objects in this tree"
+    status: implemented
+    description: >
+        MEASURED at the v0.86 cut: the held reply carries NO version stamp in ANY
+        spelling — zero `v`-prefixed, zero release words, zero artifact ids — so v0.86's
+        brief was wrong that BOTH held drafts carried one. Its only version-shaped
+        tokens are `ekf@0.10.0#estimate`, the REPORTER'S OWN export name. Its substance
+        still rests on a disassembly of an object not in this tree.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Re-read the held draft and scan for a
+        stamp in all four spellings with a positive control. A re-stamp sweep MUST NOT
+        touch `ekf@0.10.0` — rewriting a reporter's own symbol inside a reply to them
+        violates conduct rule 2. Then confirm nothing asserts offsets against a rebuilt
+        object.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-JESSDIVERGE9
+
+  - id: RQ-87-LADDER9-REC
+    type: system-arch-component
+    title: "Record: The acceptance ladder's corpus mount is reported at its source rather than re-measured"
+    status: proposed
+    description: >
+        NO LONGER blocked outside this repository. Planned as blocked on a one-line
+        key append so the corpus volume mounts; measured 2026-10-16, the corpus is
+        present on the release machine at the ladder's own last-known path,
+        $WORK/corpora/wasm-243, with 243 of 243 manifest entries OK. The
+        re-measure was not run in this release and is DEFERRED to the next one.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Re-read the issue state; attempting
+        passwords stays DECLINED.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-LADDER9
+
+  - id: RQ-87-MEMLAYER4-REC
+    type: system-arch-component
+    title: "Record: The multi-memory layering is scoped to the widths the reporter actually uses"
+    status: implemented
+    description: >
+        The layering is the whole remaining blocker (sizing shipped in v0.83), and its
+        phase-one reach is the i32 access family ONLY — so lifting the two refusals
+        moves the blocker for any other width.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Re-read the downstream answer with
+        `git grep -n "static_data_addend" -- artifacts/`; then measure which WIDTHS the
+        reporter's memory-k accesses actually use before costing the lift.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-MEMLAYER4
+
+  - id: RQ-87-NPM6-REC
+    type: system-arch-component
+    title: "Record: The npm publish blocker is reported at its source rather than re-measured"
+    status: proposed
+    description: >
+        Blocked outside this repository: credential rotation.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Re-read the registry at the source;
+        derive the tag count rather than carrying it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-NPM6
+
+  - id: RQ-87-PINDEBT12-REC
+    type: system-arch-component
+    title: "Record: A suppression table added under a non-matching name cannot escape the ledger silently"
+    status: implemented
+    description: >
+        The RENAME is caught; the ADDITION of a table under a non-matching name escapes
+        with the pin counts unchanged. The criterion is stated but the escape is live.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Add a table under a non-matching
+        name; if the ledger now reds, the escape is closed and the lane is moot.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-PINDEBT12
+
+  - id: RQ-87-PROVBLIND-REC
+    type: system-arch-component
+    title: "Record: The record-provenance ancestry half must not go silent on an unresolvable citation"
+    status: implemented
+    description: >
+        The ancestry half of `review_record_provenance_check.py` gates every hex token
+        on whether the LOCAL object store resolves it, so a citation whose object the
+        store has lost is SKIPPED and the record reports CLEAN. This repository
+        squash-merges and deletes branches on merge, which is precisely what removes
+        those objects — so the half goes silent exactly when a citation becomes
+        unfollowable. Measured in both venues at the v0.86 cut: the v0.83 record reads
+        35 tested / 12 NOT an ancestor in a store holding the deleted branch heads, and
+        23 tested / ZERO in a fresh `git clone --no-local` — which is what CI checks out
+        and what any reader following the record would have. An absent object deserves
+        its own verdict, and `unfollowable` is a STRONGER check than ancestry because no
+        reader can follow it in any clone.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: run the check over the same record in
+        both venues and compare. If the two counts AGREE, the skip is not load-bearing
+        and the lane is moot. THIS LANE ALSO INVALIDATES RQ-87-PROVENANCE3's REFUTING
+        COMMAND, which reads "if the historical non-ancestor count has fallen to zero,
+        the reconciliation already happened" — that is satisfied VACUOUSLY in a fresh
+        clone, where it was already zero and nothing was reconciled. Report every
+        ancestry figure with its venue NAMED; a figure without one is not a measurement.
+        CITATION: #1540 is where this was measured, filed from v0.86's round-one review.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-PROVBLIND
+
+  - id: RQ-87-PROVCRASH-REC
+    type: system-arch-component
+    title: "Record: A script whose self-test CI gates while its report form crashes"
+    status: implemented
+    description: >
+        `review_record_provenance_check.py --record` raises `ValueError` on a RELATIVE
+        path, because the report site calls `path.relative_to(REPO_ROOT)` on the raw
+        argument. CI gates only `--self-test`, so the form a human runs is the ungated
+        one and nothing exercised it; the workaround used during v0.86's review was an
+        absolute path, which is the unreported-workaround anti-pattern. The one-line fix
+        is `Path(a.record).resolve()`. The lane exists for the SHARPER question behind
+        it, which is this release's theme one layer out: a self-test wired into CI says
+        nothing about the report path beside it.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: run it with a relative path; a clean
+        report means it is already fixed and that half of the lane is moot. Then DERIVE
+        the population the lane is really about — the scripts whose `--self-test` is
+        wired in ci.yml while their report form is not invoked anywhere — and COUNT it.
+        A count of zero or one where several are expected is a refusal, not a pass:
+        widen the pattern and carry a positive control.
+        CITATION: #1539 is where the crash was measured, filed from v0.86's round-one review.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-PROVCRASH
+
+  - id: RQ-87-PROVENANCE3-REC
+    type: system-arch-component
+    title: "Record: A shipped record's commit citations are ancestors, or the obligation is forward-only in writing"
+    status: implemented
+    description: >
+        Ancestry failures are systemic in SHIPPED records and the gating form cannot be
+        wired without redding on history. Either the historical citations are reconciled
+        or the forward-only obligation is made explicit in the review template.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Run the check over every record; if
+        the historical non-ancestor count has fallen to zero, the reconciliation already
+        happened.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-PROVENANCE3
+
+  - id: RQ-87-RUNNERSHAPE4-REC
+    type: system-arch-component
+    title: "Record: The no-show and cancel states are distinguishable, or the non-derivability is pinned"
+    status: implemented
+    description: >
+        Detection is covered; the no-show/cancel SPLIT remains non-derivable from the
+        job object.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Sample a window; if any field
+        combination separates a no-show from an ordinary queued job, the split is
+        derivable after all.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-RUNNERSHAPE4
+
+  - id: RQ-87-SELFTEST3-REC
+    type: system-arch-component
+    title: "Record: Every self-test subject is covered, or its non-coverage is stated with a reason"
+    status: implemented
+    description: >
+        EIGHT uncovered subjects named; FIVE cross a process boundary, ONE has a pure
+        fixture branch, and TWO are genuinely coverable — one of them the known vacuity.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Leave-one-out again; if a previously-
+        uncovered subject now reds, the sweep's own population moved.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-SELFTEST3
+
+  - id: RQ-87-SWEEPPOP-REC
+    type: system-arch-component
+    title: "Record: The vacuity sweep's population must be derived, not hand-written"
+    status: implemented
+    description: >
+        `scripts/self_test_vacuity_sweep.py` decides which scripts to sweep from a
+        HAND-WRITTEN `FILES` list, which is the mirror class this repository's North Star
+        names first — derive what you check against from the artifact you ship. The script
+        can already derive the population (`derived_population()` walks the scripts tree
+        for `def self_test`) and prints the drift rather than hiding it. At the v0.86 cut
+        it sweeps NINE while THIRTEEN define a self-test, and the five unswept include
+        BOTH instruments v0.86 itself added — so the release that built a vacuity sweep
+        did not sweep its own new tools. The vacuity signal it reports is therefore a
+        FLOOR and not a count.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: run the sweep and read its own drift
+        lines. If the hand list and the derived population now AGREE, the mirror is gone
+        and the lane is moot. THIS LANE BOUNDS RQ-87-SELFTEST3: its "EIGHT uncovered
+        subjects" was measured over the nine-file list, so widening the population can
+        only raise it. Derive `FILES` with an explicit `EXCLUDE` carrying a written
+        reason per entry — `test_merge_gate_callsite.py` is swept today and defines no
+        `self_test`, so it needs a decision either way — then RE-MEASURE all three
+        verdict counts. If the uncovered count rises, SELFTEST3's eight were never the
+        population.
+        CITATION: #1541 is where this was measured, filed from v0.86's round-one review.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-SWEEPPOP
+
+  - id: RQ-87-WIDEFILE10-REC
+    type: system-arch-component
+    title: "Record: The wide-file rung is either exercised by a local fixture or its unobservability is accepted"
+    status: implemented
+    description: >
+        The rung is reached ZERO times by every local fixture and the committed
+        reduction reaches no float rung at all. Either the differential comes from the
+        reporter's module or the unobservability is accepted.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: Drive the recovery-statistics flag
+        again; a non-zero local try count refutes the unobservability.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-87-WIDEFILE10

@@ -1,0 +1,78 @@
+# Narrative records split from the requirements in artifacts/vcr-tool-qualification.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: VCR-TQ-001-REC
+    type: system-arch-component
+    title: "Record: synth codegen requires tool qualification across DO-178C / ISO 26262 / IEC 61508 / EN 50128 (highest tool-impact class)\n"
+    status: proposed
+    description: >
+      synth is a development TOOL whose output (ARM Thumb-2 / RISC-V RV32IMAC
+      machine code) is incorporated into safety-related software with NO
+      independent downstream verification of the generated binary beyond
+      synth's own evidence. Under every target standard this places synth in
+      the highest tool-impact class, REQUIRING qualification or an equivalent
+      tool-confidence argument:
+
+        - DO-178C §12.2 + DO-330: the tool can INSERT an error into the
+          airborne software and its output is not independently verified ->
+          tool qualification at a TQL set by the Criteria; for a code generator
+          whose output is not separately verified this is Criteria 1
+          (most rigorous).
+
+        - ISO 26262-8 §11: a tool error can violate a safety requirement
+          (Tool Impact TI2) and the confidence that such a malfunction is
+          prevented or detected is low without measures (Tool error Detection
+          TD3) -> Tool Confidence Level TCL3 -> qualification required.
+
+        - IEC 61508-3 §7.4.4: an off-line support tool whose output contributes
+          directly to the executable safety function is class T3 -> evidence of
+          tool correctness required.
+
+        - EN 50128 §6.5.4 + Table A.6: a tool that can introduce undetected
+          faults into the executable is class T3 -> a validated tool / proven-
+          in-use / diverse-evidence argument is required.
+
+      The conclusion is uniform across all four: synth-as-shipped cannot be
+      taken on trust; its correctness must be argued with evidence. The VCR
+      program (VCR-001) is that evidence strategy.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: VCR-TQ-001
+
+  - id: VCR-TQ-002-REC
+    type: sw-arch-component
+    title: "Record: VCR evidence pillars discharge tool qualification by construction"
+    status: proposed
+    description: >
+      The qualification argument rests on three product-evidence pillars, each
+      a VCR track, mapped to the standards' acceptable means:
+
+        1. FORMAL LOWERING PROOF (VCR-SEL-001 + VCR-ISA-001 + VCR-WASM-001):
+           verified-source -> verified-lowering -> verified-target, discharged
+           in Rocq against authoritative semantics (WasmCert-Coq source, Sail
+           ISA target). This is the DO-330 "verified tool" / EN 50128 "proven
+           by formal methods" / IEC 61508 Route 2s (formal) tier — the strongest
+           qualification evidence, and the means that lets a code generator be
+           trusted without independently verifying every output.
+
+        2. COVERAGE-GUIDED DIFFERENTIAL ORACLE (VCR-ORACLE-001): the empirical
+           witness that the hand-written ARM/RISC-V model matches silicon —
+           i.e. it validates the PROOF's assumptions. This is the ISO 26262 TD
+           (tool-error-detection) measure that lowers TCL, and the EN 50128 /
+           IEC 61508 "validation by testing" tier for the parts not yet proven.
+
+        3. FROZEN-FIXTURE RESULT-IDENTITY GATE (control_step 0x00210A55,
+           flight_algo 0x07FDF307, divseam 338/338): behavioral-regression
+           evidence that every change preserves established behavior — the
+           configuration-controlled baseline a tool-operational-requirements
+           argument needs.
+
+      Together the pillars are the defense-in-depth the standards reward:
+      proof where it reaches, validated testing where it does not, and a frozen
+      baseline that makes every increment auditable.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: VCR-TQ-002

@@ -1,0 +1,756 @@
+# Narrative records split from the requirements in artifacts/release-v0.90.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-90-A32BRANCH-REC
+    type: system-arch-component
+    title: "Record: A32 branches are resolved in A32 word units, and a branch the A32 encoder would get wrong is refused"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE and HANG on every A32 build (--target cortex-r5, and
+        every ARM build with no --target, whose default ISA is Arm32). #1639:
+        every A32 label branch ships as the encoder placeholder, a zero
+        displacement (`b pc+8`) with no relocation, so
+        block/br_if/loop/br_table/if take the wrong path. #1641: the numeric
+        guard branches the selectors write in Thumb units are read by the A32
+        encoder in words, so every --safety-bounds software guard is a branch
+        to itself. The same unit mismatch hits two producers neither issue
+        names: every i32 div_u/div_s/rem_u/rem_s trap guard (a non-zero
+        runtime divisor spins forever), and the optimized path's pre-resolved
+        numeric branches, which include #1206's eight loop back-edges.
+        #1206's A32 counterpart is that last class: v0.89.2 corrected the
+        Thumb-2 estimator and stated that the ARM-state bytes of the affected
+        functions change and are still wrong; it is delivered here, keyed on
+        #1639, rather than as a second artifact on #1206, which v0.89.2
+        already authorises. #1641 has its own record, RQ-90-A32GUARD, with
+        the same delivering PR.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Run PR
+        #1644's oracle (scripts/repro/a32_control_flow_1639_differential.py
+        and its two fixtures at pr/1644@6b58802f) against a main build:
+        `SYNTH=target/debug/synth python3
+        scripts/repro/a32_control_flow_1639_differential.py`. For #1206's
+        shape, compile the #1206 countdown function (the WAT in #1206) with
+        `-b arm --target cortex-r5 --relocatable --all-exports` and execute
+        countdown(5) under unicorn UC_MODE_ARM against wasmtime. If every A32
+        leg matches, the defect is gone.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. The #1644 oracle exits 1,
+        ORACLE: FAIL on all five A32 legs: cortex-r5 --relocatable 18/55
+        vectors match, no-target --relocatable 18/55, the self-contained
+        cortex-r5 image entered at its symbol 13/51, cortex-r5 --safety-bounds
+        software 0/15 and no-target --safety-bounds software 0/15 (every
+        guarded load and store HANGs at its guard). The two Thumb controls
+        match, 55/55 and 15/15. dowhile(6, 0) returns 0x5 against wasmtime
+        0x12. The #1206 countdown on cortex-r5: countdown(0) and (1) match,
+        countdown(5) returns 0x5 and countdown(10) returns 0xa against
+        wasmtime 0x0 (compile rc 0).
+
+        CITATION: #1639 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-A32BRANCH
+
+  - id: RQ-90-A32CALL-REC
+    type: system-arch-component
+    title: "Record: A self-contained cortex-r5 image patches every internal A32 bl, or refuses"
+    status: implemented
+    description: >
+        HANG, exit 0. The self-contained `--target cortex-r5` builder ships
+        every internal A32 `bl` as the encoder placeholder `ebfffffe` (a
+        branch-and-link to itself) and prints `Internal calls: 1 resolved in
+        place`. The no-target build of the same module already refuses (an
+        ArmCall relocation the standalone builder cannot patch), so the two
+        A32 self-contained paths disagree. #1639 does not cover it: the
+        reproducer has no branches.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Compile the
+        #1645 module (`(module (func $sq (param i32) (result i32) (i32.add
+        (i32.mul (local.get 0) (local.get 0)) (i32.const 1))) (func (export
+        "callsq") (param i32 i32) (result i32) (call $sq (local.get 0))))`)
+        with `synth compile x.wat -b arm --target cortex-r5 --all-exports -o
+        r5.elf`, extract .text (`arm-none-eabi-objcopy -O binary -j .text`)
+        and count the little-endian words equal to 0xebfffffe. A count of 0
+        together with callsq(3, 0) = 10 under UC_MODE_ARM refutes it.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. Compile rc 0, stdout
+        `Internal calls: 1 resolved in place (standalone executable)`; .text
+        is 14 words, and the twelfth (offset 0x2c) is 0xebfffffe: 1 unpatched
+        bl.
+
+        CITATION: #1645 is where the matter was analysed. #1639 (A32 label
+        branches, PR #1644) is where the branch defect that a call inside a
+        loop also depends on was analysed. The numbers name where each matter
+        was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-A32CALL
+
+  - id: RQ-90-A32ENTRY-REC
+    type: system-arch-component
+    title: "Record: Self-contained A32 images enter A32 code in ARM state, or are refused"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE. Self-contained A32 images set the Thumb bit on A32
+        function bodies: on `--target cortex-r5` the entry point and every
+        FUNC symbol are odd, and the default no-target build emits a Cortex-M
+        vector table and a Thumb Reset_Handler that enters the A32 bodies
+        through odd addresses. #598 fixed the Thumb bit on --relocatable
+        objects only. A fix may instead refuse self-contained A32 images, if
+        booting them is out of scope; either way no execution oracle boots one
+        today.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Compile
+        `(module (func (export "add1") (param i32) (result i32) (i32.add
+        (local.get 0) (i32.const 1))))` with `-b arm --target cortex-r5
+        --all-exports` and again with `-b arm --all-exports` (no target), then
+        read `arm-none-eabi-readelf -h -s`. If the entry point and the add1
+        symbol are even on both images (or both refuse), it is gone.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE on both. cortex-r5: rc 0,
+        Entry point 0x8001, `add1` FUNC at 0x00008001. No target: rc 0, Entry
+        point 0x81 (Reset_Handler, Thumb), `add1` FUNC at 0x000000a1, and its
+        20 body bytes are A32 words (e92d4070 push, e3a04001, e0805004,
+        e1a00005, e8bd8070).
+
+        CITATION: #1640 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-A32ENTRY
+
+  - id: RQ-90-A32GUARD-REC
+    type: system-arch-component
+    title: "Record: A32 --safety-bounds software guards skip to the access, not to themselves"
+    status: implemented
+    description: >
+        HANG on every A32 build with --safety-bounds software (--target
+        cortex-r5, and every ARM build with no --target). The selectors write
+        each guard's skip as a NUMERIC branch in Thumb units, (target - branch
+        - 4) / 2 halfwords; the A32 encoder reads the same field as (target -
+        branch) / 4 words. A guard's `offset: 0` therefore encodes as a branch
+        to itself, and every guarded load and store spins, exit 0 at compile
+        time.
+
+        ONE RECORD PER ISSUE. The defect shares its mechanism and its fix with
+        #1639 (RQ-90-A32BRANCH): one change in PR #1644 resolves both, and
+        that record carries the oracle, the census and the fix description.
+        This record exists so the closure of #1641 is authorised by an
+        artifact whose `issue:` names it, as RQ-89-BRVALUE and RQ-89-SELWRAP
+        did for the two issues PR #1583 answered.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: compile
+        scripts/repro/a32_safety_bounds_1641.wat with `-b arm --target
+        cortex-r5 --relocatable --safety-bounds software --all-exports` (and
+        again with no --target), link it, and execute its 15 vectors under
+        unicorn UC_MODE_ARM against wasmtime. If all 15 match on both, the
+        defect is gone. The a32 r5-sb and a32 notgt-sb legs of
+        scripts/repro/a32_control_flow_1639_differential.py are that command.
+
+        CITATION: #1641 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-A32GUARD
+
+  - id: RQ-90-ARCHMODEL11-REC
+    type: system-arch-component
+    title: "Record: The architecture model step of the feature loop is filed for v0.90, not inherited"
+    status: proposed
+    description: >
+        The feature loop's architecture steps (spar AADL model and the WIT
+        derived from it) have been marked not applicable release after
+        release; a recurring not-applicable is a backlog item, not an
+        exemption. This record files it for v0.90. Its blocker is spar#445
+        (undeclared property sets are accepted silently).
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Run
+        `python3 scripts/recurring_na_filing_check.py` and `gh -R
+        pulseengine/spar issue view 445 --json state,updatedAt`. A current
+        filing or the step performed, or spar#445 closed, changes the
+        disposition.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: FILED, NOT PERFORMED. spar#445 is
+        OPEN, last updated 2026-09-03; #1136 is OPEN, last updated 2026-09-22.
+        Before this record existed the filing check refused (`the release
+        under cut is ambiguous: anchor+1 says v0.90 while the artifact tree's
+        max says v0.89.2`); this record is the v0.90 filing it looks for.
+
+        CITATION: #1136 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-07T10:56Z, on main eb137389:
+        FILED, NOT PERFORMED, carried. `python3
+        scripts/recurring_na_filing_check.py` exits 0 with failures 0 and
+        reports `steps-1-2 filing VISIBLE: RQ-90-ARCHMODEL11 (#1136, status
+        proposed) scoped to v0.90`. It passes BECAUSE this record exists, so
+        it says the not-applicable is visible, not that the step was done.
+        No spar AADL model and no derived WIT was produced in v0.90. `gh -R
+        pulseengine/spar issue view 445 --json state,updatedAt`: OPEN,
+        updated 2026-09-03T10:57:37Z. #1136 is OPEN, updated
+        2026-09-22T21:53:10Z. Awaited: spar#445 upstream, or a maintainer
+        decision to model without it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-ARCHMODEL11
+
+  - id: RQ-90-ATTRIB1611-REC
+    type: system-arch-component
+    title: "Record: A record delivered after its release's tag is attributed to a release that authorises its issue"
+    status: implemented
+    description: >
+        #1611 is delivered (RQ-89-SWEEPMUTANT, `release: v0.89`, implemented)
+        but OPEN, and no audited release closes it: the record merged after
+        the v0.89.0 tag, so v0.89's ritual ran before it existed, and v0.89.1
+        and v0.89.2 exclude it because it is keyed v0.89. The closure gate
+        reports it only as a WARN. The same shape applies to
+        RQ-89-CENSUSFLOAT, whose `outlives` loses nothing. This lane decides
+        the attribution (relabel, or let the next audited release authorise
+        it) and makes the gap a failure rather than a WARN, or records why
+        not.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: `gh api
+        repos/pulseengine/synth/issues/1611 --jq .state`, `git merge-base
+        --is-ancestor f35d8606 v0.89.0`, and issue_closure_check for v0.89
+        (since v0.88.0), v0.89.1 (since v0.89.0) and v0.89.2 (since v0.89.1),
+        each with --allow-unclosed.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. #1611 is open. f35d8606 is
+        not an ancestor of v0.89.0 (rc 1). The v0.89 audit, rc 0, prints `WARN
+        AUTHORISED BUT STILL OPEN: #1611 — RQ-89-SWEEPMUTANT is delivered`;
+        v0.89.1 (1 authorised) and v0.89.2 (2 authorised) do not name #1611;
+        all three exit 0.
+
+        CITATION: #1611 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-ATTRIB1611
+
+  - id: RQ-90-BRLANDING-REC
+    type: system-arch-component
+    title: "Record: validate_estimated_branch_landings has a red-first test"
+    status: implemented
+    description: >
+        The v0.89.2 cold review (section 7, row 16) found the compile-time
+        branch-landing check that v0.89.2 added survives deletion: removing
+        its call leaves the #1206 differential at PASS and turns nothing red.
+        It needs a test that feeds it a deliberately mis-sized span and
+        asserts the refusal, red with the call removed.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: `git grep
+        -n validate_estimated_branch_landings -- crates`. Any call from a
+        test, or a test that reds when the production call is deleted, refutes
+        it.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. Three hits, all in
+        crates/synth-backend: the definition (src/arm_backend.rs:3166), its
+        one production call (src/arm_backend.rs:1988), and a doc-comment
+        mention (tests/estimator_encoder_agreement.rs:572). No test calls it;
+        it is a private function.
+
+        CITATION: #1656 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-BRLANDING
+
+  - id: RQ-90-CALLINDTYPE-REC
+    type: system-arch-component
+    title: "Record: call_indirect traps on rec-group and subtyping type mismatches, or such modules are refused"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE. call_indirect does not trap on the type mismatches
+        the GC proposal's type rules define: a `(func)` type declared in two
+        different rec groups, or a subtype at the wrong depth, must trap with
+        indirect call type mismatch. synth accepts the module with rc 0 and
+        makes the call. Found by the #1636 runner.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Run PR
+        #1638's runner (pr/1638@5b94dead, set up as for RQ-90-F64STORE) with
+        `--only type-rec.wast` and `--only type-subtyping.wast`. If no
+        directive reports missing-trap, it is gone.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE, 12 directives. type-rec.wast:
+        cortex-m4 executed 3 = pass 1 + fail 2, cortex-m7dp 3 = pass 1 + fail
+        2, all missing-trap. type-subtyping.wast: cortex-m4 executed 4 = pass
+        0 + fail 4 (25 not representable), cortex-m7dp 10 = pass 6 + fail 4
+        (19 not representable), all missing-trap. Each is a baseline entry in
+        the PR, so the runner reports PASS.
+
+        REFUTING COMMAND RUN FIRST, 2026-11-06 on c20d37b2 (this lane's base,
+        synth debug build of that tree), PR #1638's runner at 5b94dead run
+        from a scratch root so the branch carries none of its files: LIVE, the
+        same 12. type-rec.wast: cortex-m4 executed 3 = pass 1 + fail 2,
+        cortex-m7dp 3 = pass 1 + fail 2. type-subtyping.wast: cortex-m4
+        executed 4 = pass 0 + fail 4, cortex-m7dp 10 = pass 6 + fail 4. All 12
+        failures are missing-trap.
+
+        CITATION: #1643 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-CALLINDTYPE
+
+  - id: RQ-90-F64STORE-REC
+    type: system-arch-component
+    title: "Record: An out-of-bounds f64.store under --safety-bounds software writes nothing before it traps"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE (a partial write). Under --safety-bounds software an
+        f64.store is lowered as two 32-bit stores, each with its own bounds
+        check, so an access straddling the end of memory writes its low word
+        and then traps. The spec requires a trapping store to write nothing.
+        i64.store is checked once and is correct. Found by the #1636
+        spec-execution runner (PR #1638).
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Run PR
+        #1638's runner (scripts/repro/spec_exec_1636_differential.py at
+        pr/1638@5b94dead, with selector_parity_197_differential.py beside it
+        and the tests/spec-testsuite submodule checked out) as `--only
+        memory_trap.wast`. Statically: compile `(module (memory 1) (func
+        (export "st") (param i32 f64) (f64.store (local.get 0) (local.get
+        1))))` with `--target cortex-m7dp --safety-bounds software
+        --relocatable` and disassemble; a str before the second guard is the
+        defect.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. Runner: cortex-m7dp executed
+        180 = pass 178 + fail 2, both wrong-value (the reads after the partial
+        store; both are entries of the PR's baseline, so it reports PASS).
+        Disassembly: guard, `str.w r2, [fp, r0]`, then the second guard, then
+        `str.w r3, [fp, ip]`: the low word is stored before the high word's
+        check.
+
+        CITATION: #1642 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-F64STORE
+
+  - id: RQ-90-FALCON7-REC
+    type: system-arch-component
+    title: "Record: The falcon execution figures for #1318 are re-derivable from the tree"
+    status: implemented
+    description: >
+        The #1318 execution evidence (step 1000 of 1000 on a garbage stack and
+        on a zeroed one, configure 42 of 42, cabi_realloc 60 of 60) rests on a
+        harness, falcon_exec.py, that is not committed, so the figure cannot
+        be re-derived from the tree (v0.89 cold review, U1). #1318 stays OPEN
+        until the harness and its evidence are committed and re-run; this lane
+        commits them and re-measures against the reporter's module, fetched
+        from the issue attachment by a recorded sha256 rather than committed
+        if its licence does not allow that.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: `git
+        ls-files | grep -c falcon_exec` and `git grep -n falcon_exec`. A
+        tracked harness that reproduces the published figures refutes it.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. `git ls-files | grep -c
+        falcon_exec` prints 0. `git grep` finds the name only in prose:
+        CHANGELOG.md (stating the harness is not committed),
+        artifacts/release-v0.89/RQ-89-FALCON6.yaml and RQ-89-FALCONSTEP.yaml.
+
+        RE-RUN 2026-11-06 on origin/main c20d37b2, the lane's base: still
+        LIVE. `git ls-files | grep -c falcon_exec` prints 0, and `git grep`
+        finds the name only in prose (CHANGELOG.md, RQ-89-FALCON6.yaml,
+        RQ-89-FALCONSTEP.yaml, this file and docs/reviews/v0.89-cold-review.md).
+
+        DELIVERED by this artifact: scripts/repro/falcon_exec_1318.py. The
+        v0.89 sandbox script is gone, so this is a fresh harness, not a
+        recovery: its vectors are its own, seeded with 1318, and the call
+        counts (42, 60, 1000 per machine state) are the v0.89 ones. The
+        reporter's module is NOT committed: the harness takes it as an
+        argument and refuses any file whose sha256 is not the #1318 opt.wasm.
+
+        CITATION: #1318 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-FALCON7
+
+  - id: RQ-90-GATEPLACE-REC
+    type: system-arch-component
+    title: "Record: Decide whether the wrong-code differentials become required checks"
+    status: implemented
+    description: >
+        Carried from v0.89 (RQ-89-GATEPLACE, blocked on a maintainer
+        decision). The wrong-code differentials are potent but run in jobs
+        outside the nine required status checks of v0.89, so a pull request can merge
+        with any of them red. Changing the required set is a branch-protection
+        decision for the maintainer; this lane carries the measured cost and
+        the decision.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: `gh api
+        repos/pulseengine/synth/branches/main/protection/required_status_checks/contexts`,
+        then map each wrong-code differential in .github/workflows/ci.yml to
+        its job name. If every one sits in a required context, the lane is
+        moot.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. Required: Format, Clippy,
+        Test, Z3 Verification, Claim Check, Version Pin Sweep, Bazel Build &
+        Proofs, Kani Verification, Rivet Validation. The differentials run in
+        other jobs: verwidth_1563, npa_const_addr,
+        npa_offset_cross_segment_1580, optloop_backedge_1206 and memk_i64_1622
+        in trap-semantics-oracle; vfp_home_alias_1436 and
+        island_offset_invariant_345 in litpool-islands-345; r0_clobber_1635 in
+        repro-sweep-selector-oracle. None is required.
+
+        CITATION: #1573 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-07T10:56Z, on main eb137389:
+        `gh api repos/pulseengine/synth/branches/main/protection/required_status_checks`
+        lists TEN contexts, strict false: Format, Clippy, Test, Z3
+        Verification, Claim Check, Version Pin Sweep, Bazel Build & Proofs,
+        Kani Verification, Rivet Validation, and `spec-suite execution
+        (#1636)`. That tenth context was added to branch protection directly,
+        not by a pull request, between 2026-11-06T20:34:14Z (PR #1669's body,
+        last edited then, still says 9) and 2026-11-07T00:08:51Z (PR #1670's
+        first body version already says 10), on #1636's acceptance
+        criterion. PR #1670 did not change protection: it moved the name from
+        PENDING_REQUIRED_CONTEXTS into REQUIRED_CONTEXTS in
+        scripts/ci_pool_tripwire.py. enforce_admins is true. Each wrong-code
+        differential of v0.88 to v0.90 mapped to the job that runs it, by
+        job id, over every file in .github/workflows/: spec_exec_1636 runs in
+        spec-suite.yml job spec-suite-execution, which IS required.
+        f64_store_partial_1642, memk_bulk_oob_1619, npa_straddle_1604,
+        npa_const_addr, npa_const_addr_matrix_1568, verwidth_1563,
+        optloop_backedge_1206, memk_i64_1622, vfp_local_pressure_1069,
+        vfp_wide_stage_1593, float_local_zero_init_1594,
+        vfp_high_bank_restore_1318, relocatable_single_function_1565,
+        npa_offset_cross_segment_1580, reinterpret_pair_1603 and
+        rendezvous_frame_1614 run in ci.yml trap-semantics-oracle;
+        a32_control_flow_1639 in repro-sweep-memory-oracle;
+        a32_image_1645_1640, r0_clobber_1635 and brvalue_operand_1215 in
+        repro-sweep-selector-oracle; call_indirect_type_1643 in
+        call-indirect-275-selfcontained-oracle; vfp_home_alias_1436,
+        island_offset_invariant_345 and int_home_alias_1566 in
+        litpool-islands-345; imported_memory_size_1584 in aarch64-oracle;
+        falcon_exec_1318 in no workflow (manual, external input). None of
+        those ci.yml jobs is a required context. So of the 27 scripts, 1 runs
+        in a required context, 25 run in ci.yml jobs that are not required
+        and can be red on a PR that GitHub lets merge, and 1 runs on no PR.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-GATEPLACE
+
+  - id: RQ-90-ICCTRACE-REC
+    type: system-arch-component
+    title: "Record: issue_closure_check refuses a missing --since-tag with a message, not a traceback"
+    status: implemented
+    description: >
+        The v0.89.1 cold review found `issue_closure_check.py` crashes with an
+        uncaught CalledProcessError traceback when --since-tag names a tag
+        that does not exist yet, instead of refusing with a message.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: `python3
+        scripts/issue_closure_check.py --release v0.90 --since-tag v0.90.0
+        --allow-unclosed` (a tag that does not exist). A one-line refusal with
+        no traceback refutes it.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. rc 1 with a Python traceback
+        ending `subprocess.CalledProcessError: Command '['gh', 'api',
+        'repos/pulseengine/synth/commits/v0.90.0', '--jq',
+        '.commit.committer.date']' returned non-zero exit status 1.`
+
+        CITATION: #1655 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-ICCTRACE
+
+  - id: RQ-90-MEMKBULK-REC
+    type: system-arch-component
+    title: "Record: An out-of-bounds memory.fill or memory.copy on memory k traps with no write, or is refused"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE. Since #1605, memory.copy and memory.fill on a
+        non-zero memory k compile on ARM --relocatable. An out-of-bounds bulk
+        op on memory k does not trap and writes the in-bounds bytes plus bytes
+        past memory k's end. Memory 0 has an opt-in (--safety-bounds
+        software); memory k has none, because --safety-bounds software and
+        mask are refused for every memory-k op, so no configuration makes a
+        memory-k bulk op trap-correct.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Compile
+        `(module (memory 0) (memory 0) (memory 1) (func (export "f")
+        (memory.fill 2 (i32.const 0xff00) (i32.const 1) (i32.const 0x101)))
+        (func (export "l") (result i32) (i32.load8_u 2 (i32.const 0xff00))))`
+        with `--target cortex-m4 --relocatable --all-exports`, link
+        .synth.wasm_mem_2 with a mapped page after it, call f then l under
+        unicorn, read the byte at memory 2's end, and compare with wasmtime
+        (wasm_multi_memory). Also compile with `--safety-bounds software`.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. synth: f returns, l returns
+        1, and the byte at offset 0x10000 past memory 2's base is 1. wasmtime:
+        f traps, l returns 0. With --safety-bounds software both functions are
+        skipped (`--safety-bounds is not lowered for an op on memory 2`), and
+        with mask they are refused for the zero-byte memory 0.
+
+        CITATION: #1619 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-MEMKBULK
+
+  - id: RQ-90-MEMKFIXTURE-REC
+    type: system-arch-component
+    title: "Record: The memory-k i64 differential catches a dropped high word by value"
+    status: implemented
+    description: >
+        The v0.89.1 cold review found the memory-k i64 differential catches
+        the infer_i64_locals regression only because its rev6 function runs
+        out of registers and refuses. On a minimal function, an i64 local set
+        from i64.load on memory 1 and returned, the same mutant compiles at rc
+        0 and returns the low word in both registers, and no oracle catches
+        it. Add that fixture.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Generate
+        the committed fixtures (build_fixture over FIXTURES in
+        scripts/repro/memk_i64_1622_differential.py) and count functions of
+        the shape `(result i64) (local $x i64) (local.set $x (i64.load $m1 ...
+        (local.get $p))) (local.get $x)`. A count above 0 refutes it. Positive
+        control: the same pattern matches a planted line of that shape.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. 2 fixtures, 198 functions, 0
+        of the minimal shape. The positive control matches 1.
+
+        CITATION: #1654 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-MEMKFIXTURE
+
+  - id: RQ-90-NASELFTEST-REC
+    type: system-arch-component
+    title: "Record: The recurring-filing check's self-test exercises the patch-release key"
+    status: implemented
+    description: >
+        The v0.89.1 cold review (G10) found `recurring_na_filing_check.py
+        --self-test` inert to the patch-key class: it stays rc 0 under both
+        the release_key fold and the local key truncation, because it tests
+        the ambiguity refusal, not the patch key. It needs a patch-release
+        case that a key mutant reds.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Apply each
+        mutant to the working tree in turn (release_key in
+        scripts/status_evidence_check.py returning (major, minor) for every
+        patch, and the local `[:2]` truncation the review named) and run
+        `python3 scripts/recurring_na_filing_check.py --self-test`. rc 1 under
+        both mutants refutes it.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree, with this planning PR's v0.90
+        records present (without them the unmutated self-test is itself rc 1,
+        which makes a mutant run discriminate nothing): LIVE, in part.
+        Unmutated, the self-test is rc 0 (6 ok). The local truncation
+        (`parse_release(...)[:2]` in releases_in) leaves BOTH the self-test and
+        the live check at rc 0: inert. The release_key fold (`if p == 0:` ->
+        `if True:`) reds the self-test, but only through its live-tree case
+        (`FAIL the live tree passes`, with the anchor v0.89.2 folded to v0.89);
+        no synthetic case carries a patch release, so the catch depends on the
+        tree's current anchor.
+
+        CITATION: #1653 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-NASELFTEST
+
+  - id: RQ-90-NPASHAPE2-REC
+    type: system-arch-component
+    title: "Record: A dynamic native-pointer-abi access whose offset lands in the static region is refused for the whole module"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, #1568 shape 2. Under --native-pointer-abi, in a
+        module with no stack-pointer global, a dynamic access whose memarg
+        offset lands in the static data region reads raw address base + offset
+        (R11 = 0), not the module's data. v0.89 (RQ-89-NPARESIDUE) fixed shape
+        1, measured six options for shape 2, found none both sound and narrow,
+        and left the choice to the maintainer. DECIDED 2026-11-06 by the
+        maintainer and gale (#1568 comment 6684974404): a loud refusal of the
+        whole module, with a named diagnostic giving the function, the memarg
+        offset and the static-region bounds, a non-zero exit and no object
+        (#1102-style, not a skip --allow-skipped-exports can cover), and a
+        positive control plus a near miss in synth's tests.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: With
+        h.Linked from scripts/repro/npa_const_addr_differential.py, compile
+        `(module (memory (export "mem") 1) (data (i32.const 0x1000)
+        "\11\22\33\44") (func (export "anchor") (result i32) (i32.load
+        (i32.const 0x1000))) (func (export "dyn") (param i32) (result i32)
+        (i32.load offset=0x1000 (local.get 0))))` and call dyn(0) against
+        wasmtime. If it returns 0x44332211 or the compile refuses, it is gone.
+
+        MEASURED 2026-11-06 on main c20d37b2 (synth 0.89.2 debug build from
+        that tree): LIVE. Compile rc 0, a 755-byte object; anchor 0x44332211 =
+        wasmtime; dyn(0) faults on an unmapped read (UC_ERR_READ_UNMAPPED) where
+        wasmtime returns 0x44332211.
+
+        CITATION: #1568 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-NPASHAPE2
+
+  - id: RQ-90-NPASTRADDLE-REC
+    type: system-arch-component
+    title: "Record: A native-pointer-abi access whose bytes span two data regions is refused loudly"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE under --native-pointer-abi. An access whose bytes
+        start in the zero reservation below a data segment and run into that
+        segment reads the reservation for the whole access. VCR-VER-003 checks
+        only retargeted relocations, so it cannot see it. PR #1616 (the
+        refusal) was CLOSED UNMERGED on 2026-11-01, so nothing on main
+        addressed this; the maintainer decided on 2026-11-06 to revive it.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: With the
+        committed harness scripts/repro/npa_const_addr_differential.py
+        (h.Linked: cortex-m3 --relocatable --native-pointer-abi, R11 = 0),
+        compile and run `(module (memory (export "mem") 1) (data (i32.const
+        0x2000) "12345678") (func (export "anchor") (result i32) (i32.load
+        (i32.const 0x2000))) (func (export "s_const") (result i32) (i32.load
+        (i32.const 0x1ffe))) (func (export "s_off") (result i32) (i32.load
+        offset=0x1ffe (i32.const 0))))` against wasmtime. If s_const and s_off
+        return 0x32310000, or the compile refuses them, it is gone.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. anchor 0x34333231 = wasmtime
+        (the harness is sound); s_const 0x0 and s_off 0x0 against wasmtime
+        0x32310000; compile clean.
+
+        CITATION: #1604 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-NPASTRADDLE
+
+  - id: RQ-90-NPM9-REC
+    type: system-arch-component
+    title: "Record: The npm package publishes the release version, or its blocker is re-measured and named"
+    status: proposed
+    description: >
+        Carried from v0.89 (RQ-89-NPM8, blocked outside this repository). The
+        npm package has not published since 0.69.0. The blocker moved at
+        v0.89: the auth preflight now passes, and the publish step fails
+        because the organisation's token can only publish to a staging area.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Read the
+        registry (`https://registry.npmjs.org/@pulseengine/synth`,
+        dist-tags.latest, and the 0.89.0, 0.89.2 and 0.69.0 version URLs) and
+        the last four Release NPM runs' failing step (`gh run list --workflow
+        "Release NPM"`, `gh run view --log-failed`).
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. latest 0.69.0, 39 versions;
+        0.89.0 and 0.89.2 return HTTP 404 and the control 0.69.0 returns 200.
+        The last four Release NPM runs failed: 2026-11-05, 2026-10-29 and
+        2026-10-22 at step 7 Publish to npm, the 2026-11-05 run with `npm
+        error code E403 ... This token can only publish to a staging area. Run
+        npm stage publish ... (E_STAGE_REQUIRED)`; the earlier 2026-10-22 run
+        at step 4, the auth preflight.
+
+        CITATION: #1460 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-07T10:56Z, on main eb137389:
+        BLOCKED outside this repository, carried to v0.91. The registry, read
+        with the User-Agent `synth-release-check
+        (+https://github.com/pulseengine/synth)`: dist-tags latest 0.69.0,
+        39 versions, last modified 2026-09-18; 0.89.0, 0.89.2 and 0.90.0 each
+        HTTP 404; the control 0.69.0 HTTP 200. `gh run list --workflow
+        "Release NPM"`: the last publish attempt, run 42084323724
+        (2026-11-05), failed in "Publish @pulseengine/synth" with `npm error
+        code E403 ... This token can only publish to a staging area. Run npm
+        stage publish ... (E_STAGE_REQUIRED)`. The three runs after it,
+        42162764670, 42165218247 and 42182856898 (all 2026-11-06,
+        workflow_run), concluded `skipped`: their publish job did not run, so
+        they are not evidence either way. release-npm.yml still publishes
+        with `npm publish --access public`. Still blocked: either the token
+        type or the publish command has to change, and both are the
+        maintainer's.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-NPM9
+
+  - id: RQ-90-SPECEXEC-REC
+    type: system-arch-component
+    title: "Record: The spec suite executes its assert_return and assert_trap directives against an exact ratchet baseline"
+    status: implemented
+    description: >
+        spec-suite.yml is a compile census over the 257 spec files: it
+        executes none of their directives, so execution correctness has no
+        external oracle in CI. The two oracles that do execute spec directives
+        (#197 on cortex-m4, #928 on tests/wast) set floats aside and do not
+        account for the directives they skip. This artifact makes the suite's
+        own assert_return / assert_trap directives an executed gate: every
+        directive is accounted for by reason, every failing one is pinned
+        exactly, and the executed count can never be 0.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: `grep -c
+        spec_exec .github/workflows/spec-suite.yml .github/workflows/ci.yml`
+        and `git ls-files scripts/repro | grep -c spec_exec`. Any executing
+        step refutes it.
+
+        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
+        0.89.2 debug build from this tree: LIVE. Both workflow counts are 0
+        and no spec_exec script is tracked.
+
+        CITATION: #1636 is where the matter was analysed. The number names
+        where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-90-SPECEXEC

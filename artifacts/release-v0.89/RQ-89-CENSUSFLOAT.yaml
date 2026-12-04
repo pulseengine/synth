@@ -5,18 +5,7 @@ artifacts:
     status: implemented
     title: "The spec-suite compile census compiles ARM float code: cortex-m4f and cortex-m7dp legs, exact-pinned"
     description: >
-        The spec-suite compile census compiles its ARM leg with `--cortex-m`,
-        which is cortex-m3 with no FPU, so every f32/f64 function is declined
-        before its float code is lowered and no float codegen change on ARM can
-        move a census pin. #1594 and #1603 shipped while this leg was blind.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
-        refutation is a legitimate outcome, reported with numbers. Compile the
-        257 spec files on cortex-m4, cortex-m4f and cortex-m7dp with the
-        census's own classify(). If the FPU targets move no file and no
-        function, the blind spot does not exist: report that and stop.
-        CITATION: #1609 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      The spec-suite compile census shall run `arm_m4f` and `arm_m7dp` legs with exact pins that go red on a planted float-only refusal.
     tags:
       - feature-loop
       - process

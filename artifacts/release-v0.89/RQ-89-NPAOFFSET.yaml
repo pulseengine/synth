@@ -5,25 +5,7 @@ artifacts:
     status: implemented
     title: "A relocated constant plus a memarg offset is relocated on its effective address under --native-pointer-abi"
     description: >
-        SILENT WRONG CODE under --native-pointer-abi in modules WITH a
-        stack-pointer global, the shape gale ships. The selector relocated a
-        constant address by ONE of its parts: a constant at or above the
-        stack-pointer init became __synth_wasm_data + C, and a memarg offset at
-        or above it became __synth_wasm_data + offset. The mixed split
-        retargets each relocation to the __synth_wasm_seg_K holding its
-        addend, which is that one part. When the memarg offset moved C + offset
-        out of that part's data region, the access read the wrong region. When
-        both parts qualified, both were relocated and the access faulted. With
-        C = 0 the addend already was the effective address, which is why that
-        form was always correct.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: compile the
-        #1580 repro with --native-pointer-abi --relocatable and execute it
-        against wasmtime; if `x` and `y` both return 0x38373635, report that
-        and close.
-        CITATION: #1580 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      Under `--native-pointer-abi`, synth shall relocate a constant plus a memarg offset on its effective address, or refuse it, as `scripts/repro/npa_offset_cross_segment_1580_differential.py` checks against wasmtime.
     tags:
       - feature-loop
       - bug

@@ -5,21 +5,7 @@ artifacts:
     status: implemented
     title: "The reporter's measured divergence PCs are used to localise the lowering defect"
     description: >
-        The reporter answered on the thread with the six measured PCs and slot
-        addresses; that reply post-dates the v0.87 lane (it was answered by the
-        maintainer on 2026-10-21T19:13:26Z, once the fix was measured). The held
-        reply drafted before it predicts something their measurement refutes, so it must
-        not be posted as written. The lane is to use their figures to localise the
-        defect in this repository's lowering, which is progress on it, not a re-hardened
-        oracle around it.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers:
-        Read the reporter's latest comment and check whether its slot addresses resolve
-        against the lowered module at this release's binary; if they do not resolve, say
-        why with numbers before building on them. Never correct the reporter's figures;
-        work from them.
-        CITATION: #1436 carries the reporter's measurement. The number names where the matter was analysed, not an open scope.
+      `vfp_home_alias_1436_differential.py` shall report 0 of 136 vectors wrong on the object synth compiles from the reporter's module.
     tags:
       - feature-loop
       - process

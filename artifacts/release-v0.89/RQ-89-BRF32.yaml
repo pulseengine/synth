@@ -5,26 +5,7 @@ artifacts:
     status: implemented
     title: "The f32 branch rendezvous slot lives inside a reserved frame"
     description: >
-        SILENT MISCOMPILE, live in v0.88.0 on cortex-m4f and cortex-m7dp, both
-        self-contained and --relocatable. RQ-76-FALCON (#1318) carries an f32
-        over br/br_if/br_table to a block join through a frame slot: every edge
-        stores to it and the join reloads it. The slot came from the shared
-        spill pool via alloc_vfp_local_frame_slot, but compute_local_layout
-        reserves that pool only for a function that touches i64 or on a retry
-        rung. Otherwise the pool's base is just the end of the frame fields.
-        With no other frame use, no `sub sp` was emitted and the slot was the
-        prologue's saved R4, so the caller got R4 back holding the float's bits.
-        In a function with a call, the slot was a #204 param-backing slot, so
-        the result was a WRONG VALUE. With an odd number of 4-byte frame locals
-        the slot fell in the rounding padding and was correct by luck.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
-        refutation is a legitimate outcome, reported with numbers. Compile the
-        #1614 reproducer (f/g) for cortex-m7dp --all-exports. Execute f() and
-        g(0)/g(1) under unicorn with R4..R8 canaried by the caller. If R4 comes
-        back unchanged and S0 matches wasmtime, the defect is gone.
-        CITATION: #1614 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      `scripts/repro/rendezvous_frame_1614_differential.py` shall find an f32 carried over br, br_if or br_table preserving every callee-saved register on cortex-m4f and cortex-m7dp over 3608 of 3608 emulations.
     tags:
       - feature-loop
       - bug

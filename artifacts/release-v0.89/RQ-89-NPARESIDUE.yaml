@@ -5,21 +5,7 @@ artifacts:
     status: implemented
     title: "The two --native-pointer-abi shapes v0.88 left wrong are fixed or refused loudly"
     description: >
-        v0.88 fixed or refused every positional constant address under --native-
-        pointer-abi and left two shapes wrong on #1568: a constant pointer that
-        reaches the access through a local, and a dynamic access whose memarg
-        offset lands in the static region of a module with no stack-pointer
-        global. Refusing modules without a stack-pointer global outright was
-        measured to cost reach and was not taken; the remedy must keep that
-        reach or say what it costs.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: Build both
-        shapes as modules, compile with --native-pointer-abi and execute against
-        wasmtime; if both already match or are refused with a diagnostic, report
-        the outputs and close the residue.
-        CITATION: #1568 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      Under `--native-pointer-abi`, synth shall compile a constant pointer routed through a local to code matching wasmtime, as `npa_const_addr_differential.py` executes over its 38 calls.
     tags:
       - feature-loop
       - bug

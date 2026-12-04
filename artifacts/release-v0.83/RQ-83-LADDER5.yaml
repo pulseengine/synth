@@ -5,18 +5,7 @@ artifacts:
     status: proposed
     title: "The acceptance ladder, or the auth blocker stated as the human action it is"
     description: >
-      The ladder still reads v0.63 with its corpus unmounted. $RELEASE_HOST refuses every offered key
-      and ATTEMPTING PASSWORDS STAYS DECLINED — that is a standing refusal, not an obstacle to work
-      around. v0.82 corrected four releases of "refused every offered auth method", which was the WRONG
-      FACT: the server offers publickey and the key is not in `authorized_keys`. The blocker is a
-      one-line human action. This lane either measures the ladder or states the action, with the
-      fingerprints, and does not re-litigate the refusal.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-      legitimate outcome, reported with numbers:
-      `ssh -o BatchMode=yes -o ConnectTimeout=5 $RELEASE_HOST true; echo rc=$?` and
-      `ssh-add -l` — if rc=0 the append happened and the ladder is measurable; the fingerprints in the
-      ladder header must match what `ssh-add -l` prints, or the header is stale.
+      `docs/status/ACCEPTANCE_LADDER.md` shall report a measurement made on a synth release later than v0.63 over its named 243-module corpus.
     tags:
       - feature-loop
       - process

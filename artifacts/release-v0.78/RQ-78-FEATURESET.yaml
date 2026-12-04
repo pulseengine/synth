@@ -5,28 +5,7 @@ artifacts:
     status: implemented
     title: "The delivered binary is not the full feature set — derive which capabilities ship off, on BOTH axes"
     description: >
-      The maintainer asked whether the binary we deliver is our full feature set, or
-      whether capability is "hiding behind features and other things". Answering it
-      required reading 128 source files, and three hand censuses in one sitting gave
-      three different answers: 15, then 9, then 5.
-
-      A question about the shipped artifact must be answerable mechanically, so this
-      lane commits the census rather than the count.
-
-      WHY IT BELONGS TO THIS THEME. "What does it compile, and what does that code
-      cost" is a question about the binary we ship. A capability reachable only when an
-      environment variable is set is not in that binary's behaviour, so every reach and
-      cost figure this release publishes is implicitly scoped to the flag-off
-      configuration — and until now nothing said which capabilities that excludes.
-
-      TWO AXES, because the ask said "features" and in this repo that word names two
-      different mechanisms. Censusing one would read as the whole answer.
-
-      REFUTING COMMAND: run `python3 scripts/shipped_feature_census.py`. If its axis-1
-      count disagrees with any figure in this record, the script is wrong or the figure
-      was — establish which BEFORE citing either. A capability shipping off is a
-      DISCLOSURE; an UNDETERMINED flag is the failure, because it means the census
-      cannot describe the binary, and the script exits non-zero on one.
+      `scripts/shipped_feature_census.py` shall classify every `SYNTH_*` flag read in shipped sources as on or off by default and exit non-zero on an undetermined flag.
     tags:
       - process
       - feature-loop

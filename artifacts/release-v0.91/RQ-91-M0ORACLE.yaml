@@ -5,34 +5,7 @@ artifacts:
     status: implemented
     title: "The ARMv6-M oracle executes on unicorn's Cortex-M0 model and tells a wasm trap from an illegal instruction"
     description: >
-        ORACLE LANE M0-0 of the v0.91 ARMv6-M plan, tightened by its second
-        review. No compiler change. armv6m_1301_differential.py, the wired
-        execution oracle for the cortex-m0 / cortex-m0plus profile, ran its
-        execution leg on a unicorn `Uc` with NO CPU model set (it reads back
-        17), so a v7-M instruction executed there as on any v7 core. Legality
-        rested on the static byte leg alone. The oracle also compared "unicorn
-        stopped early, for any reason" with "wasmtime raised, for any reason"
-        and counted equal as agreement.
-
-        THE GAP, measured on main 265235dc with unicorn 2.1.4 before any
-        edit. Plain `UC_MODE_THUMB` with `ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M0)`
-        set before the first `mem_map` reads back 7 and faults MOVW,
-        SDIV/UDIV, `and.w`, `ldr.w`, `push.w`, UMULL, MLS, CLZ and RBIT. With
-        `UC_MODE_MCLASS` the readback is 11 and all ten execute. Setting the
-        model after `mem_map` returns UC_ERR_ARG. IT and CBZ/CBNZ execute
-        under model 7 in both modes. A UDF and an illegal instruction both
-        raise UC_ERR_INSN_INVALID with PC at the faulting instruction. unicorn
-        2.1.4 has no Cortex-M0+ model constant. The oracle's install step in
-        `repro-sweep-selector-oracle` installed unicorn unpinned.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact:
-        `SYNTH=./target/debug/synth python3 scripts/oracle_run.py
-        scripts/repro/armv6m_1301_differential.py`. A PASS whose leg D does not
-        print "ILLEGAL on 12/12 vectors" refutes it.
-
-        CITATION: #1301 is where the profile was analysed; #1741 is the
-        architecture support push this lane belongs to. Neither number is a
-        scope statement.
+      `scripts/repro/armv6m_1301_differential.py` shall execute every accepted function on unicorn's Cortex-M0 model with the CPU model readback asserted.
     tags:
       - feature-loop
       - oracle

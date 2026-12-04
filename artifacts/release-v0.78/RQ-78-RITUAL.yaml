@@ -5,22 +5,7 @@ artifacts:
     status: implemented
     title: "The script every merge goes through had no test and an unbounded wait loop that failed by hanging"
     description: >
-      `scripts/merge_ritual.sh` runs four checks and performs the merge inside its own
-      `&&` chain. It had no test, no CI reference and no shellcheck anywhere in the
-      tree, and its CHECK3b wait loop was `while :; do … sleep 60; done` with no bound
-      at all — so its failure mode was a HANG rather than a signal.
-
-      WHY IT BELONGS TO THIS THEME, which is about what ships rather than about the
-      machinery: this is the one piece of machinery every shipped commit passes
-      through, and three separate releases have had to repair it (RQ-72-RITUAL created
-      it, RQ-73-STEP8 added the squash-fidelity call, RQ-77-SUBJECT fixed a wait loop
-      that counted checks with an EMPTY conclusion and an exit code read through a
-      `| tee`). Every property it relies on was held in place by nothing but the file
-      not being edited.
-
-      REFUTING COMMAND: `python3 scripts/test_merge_ritual.py`. To check the timeout is
-      real rather than grepped, revert the loop to `while :; do … sleep 60; done` and
-      watch the EXECUTION assertions fail rather than the structural one.
+      `scripts/merge_ritual.sh` shall exit 2 printing TIMEOUT when its CI wait loop exceeds `MAX_WAIT_MIN` minutes (default 180), as tested by `scripts/test_merge_ritual.py`.
     tags:
       - process
       - feature-loop

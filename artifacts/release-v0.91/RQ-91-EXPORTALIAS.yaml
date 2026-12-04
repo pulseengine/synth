@@ -5,49 +5,7 @@ artifacts:
     status: implemented
     title: "Every export name of a function is a defined GLOBAL symbol in a relocatable object, or the compile refuses"
     description: >
-        SILENT LINK DEFECT, filed by gale as #1746 (Refs #1741, the epic). A
-        wasm module may export one function index under several names, and
-        wit-bindgen does so for every component-model export (`wdg_refresh`
-        and `gust:hal/wdg@0.1.0#refresh`). The decoder kept one name per
-        index (a HashMap insert, so the LAST declared), and every relocatable
-        writer defined that one name and dropped the others, rc 0, with no
-        diagnostic. A consumer linking by a dropped name got an undefined
-        symbol at link time. #952 did not fire because the function itself
-        was emitted.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
-        refutation is a legitimate outcome, reported with numbers: compile a
-        module that exports function 0 as `add`,
-        `gust:hal/wdg@0.1.0#refresh` and `add_alias` with `synth compile
-        m.wat --all-exports --relocatable -o m.o` and each of `-b arm -t
-        cortex-m4`, `-b arm -t cortex-r5`, `-b riscv`, `-b aarch64` and `-b
-        aarch64 --object-format macho`, and read each object's symbol table.
-        All three names defined GLOBAL at one address refutes it.
-
-        MEASURED 2026-11-19 on main 4d80d9d6, synth 0.90.0 debug build: LIVE
-        on all five, and on the ARM optimized path (an import call, no
-        `--relocatable`, ET_REL). Each object defined only `add_alias`. On
-        gale's wdg-thin (sha256 7f427194...d770d) with `-b riscv`,
-        `#refresh`, `#lock`, `#start` and `#is-running` were absent, as the
-        issue says. `-n add` refused with "Function 'add' not found" on every
-        backend, although `add` is exported. Two related defects were found
-        while measuring. The AArch64 single-function wrapper put the export
-        name in the LOCAL label slot (#1180's `symbols[0]`), so `-b aarch64
-        -n NAME` objects exported nothing (`nm`: `t add_alias`). And an
-        export spelled like another defined function's call label bound
-        calls to the wrong function, for PRIMARY names already: on ARM a call
-        to function 0 relocated against an export `func_0` of function 1
-        (R_ARM_THM_CALL value 0x9), and on AArch64 a call to function 1
-        against an export `func_1` of function 0 (R_AARCH64_CALL26 value 0).
-        Which one wins depends on the builder's map order; filed as #1752.
-        Empty and NUL-containing names shipped as an empty symbol and a
-        truncated one. An export spelled like its OWN label (`func_0` of
-        function 0) came out LOCAL on ARM and AArch64 when it was the
-        last-declared (or only) name, exit 0, because the writers read
-        `name != func_N` as "not exported".
-
-        CITATION: #1746 is where the matter was filed; the analysis is in
-        this record and its PR.
+      `synth compile --relocatable` shall define every export name of a function as one GLOBAL function symbol on ARM ELF32, RV32, AArch64 ELF and Mach-O, or refuse with a reason, as checked by `crates/synth-cli/tests/export_alias_symbols_1746.rs`.
     tags:
       - feature-loop
       - bug

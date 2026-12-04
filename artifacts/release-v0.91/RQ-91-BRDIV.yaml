@@ -5,35 +5,7 @@ artifacts:
     status: implemented
     title: "ARM div/rem/rotl scratch temps never land on the op's own operands"
     description: >
-        SILENT MISCOMPILE, filed as #1712 from a differential test against
-        wasmtime, with #1715 and #1716 found by a cross-backend differential and
-        #1721 while fixing #1717. A nested block/br_if/if/br function returned 0
-        on every path through `i32.div_s` (f(7,2) gave 0 where wasmtime gives 3);
-        three div/rem terms in one expression summed wrong (f(100) gave
-        0xffffffc9 instead of 34); a div_s after an early return gave 0xc0000000;
-        an i32 div_s/rem_u with an i64 pending below it gave garbage.
-
-        THE DEFECT. The ARM direct selector (`select_with_stack.rs`) pops an op's
-        operands, then allocates its scratch temps, reserving only registers
-        still on the virtual stack and params read again later. A just-popped
-        operand is in neither set. Four expansions write a scratch temp BEFORE
-        they read their operands again: the I32DivS INT_MIN/-1 guard temp, the
-        I32RemU and I32RemS quotient temps, and the I32Rotl shift temp. The
-        allocator hands out registers in rotation, so whether a temp hit an
-        operand depended only on where the rotation sat: nested blocks, earlier
-        terms or a pending value below simply moved it. In #1712 the guard loaded
-        0x80000000 into the divisor (`movw r1,#0; movt r1,#0x8000; sdiv r0,r0,r1`).
-        div_s/rem_s/rem_u were silent wrong code; rotl's proved rule already
-        refused an overlapping temp, so it declined loudly. RV32 has protected
-        the same guard's operands since #232. The optimized path uses R12 for
-        these temps and is not affected.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile the
-        #1712 module with `synth compile x.wat -t cortex-m4 --relocatable
-        --all-exports -o x.o` and call f(7,2) under unicorn. If it returns 3
-        (wasmtime), the defect is refuted.
-
-        MEASURED 2026-11-13 on main 34781a8c: LIVE.
+      The ARM direct selector shall never place an `i32.div_s`, `rem_u`, `rem_s` or `rotl` scratch temp on the op's own operands at any allocator rotation, as executed against wasmtime by `scripts/repro/div_scratch_alias_1712_differential.py` on cortex-m4 and cortex-m7dp.
     tags:
       - feature-loop
       - bug

@@ -5,26 +5,7 @@ artifacts:
     status: implemented
     title: "The const-CSE hoist never parks a constant in a register that is live past its straight-line segment"
     description: >
-        #1635's reporter (cpetig) compiled a Rust sret function (param 0 = the
-        out-pointer, in r0) with --target cortex-m7 --relocatable --all-exports
-        --embedder-data-init --embedder-global-init on 0.88.0 and 0.89.0. r0 is
-        read only after a forward block join, and the emitted code wrote
-        `movw r0, #0` before it, so the trailing i32.store pair landed at
-        linear-memory 0/4 instead of the caller's slot. Silent wrong code: the
-        compile exited 0.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: compile the
-        reporter's bump.wasm (from the issue's bump.zip) on v0.89.0 with the
-        command above, disassemble `func_0`, and execute it under unicorn
-        against wasmtime with a non-zero out pointer, comparing linear memory;
-        then repeat with SYNTH_CONST_CSE=0.
-        CITATION: #1635 is where the matter was analysed. #663 (param liveness
-        across loop back-edges) was the reporter's hypothesis and is NOT the
-        mechanism; it is not reopened by this record. #1639 is where the
-        ARM-state (cortex-r5) branch defect that keeps A32 out of the oracle
-        was analysed; this record does not close it. The numbers name where
-        each matter was analysed, not an open scope.
+      `scripts/repro/r0_clobber_1635_differential.py` shall find the reporter's bump function bit-identical to wasmtime over 64 of 64 runs.
     tags:
       - feature-loop
       - codegen

@@ -5,51 +5,7 @@ artifacts:
     status: proposed
     title: "A self-contained cortex-m3 --func-name image patches the bl of a function that calls another, or refuses"
     description: >
-        HANG, UNFILED by decision: the Thumb twin of #1645, found by
-        the v0.90 A32 lane (PR #1662) and recorded in the v0.90.0
-        CHANGELOG Known gaps; no issue is filed and this record files
-        none. `--target cortex-m3 --func-name F`, where F calls
-        another function, ships a `bl` to itself and exits 0: the
-        callee is not in the image and the call is never patched.
-        Delivered through RQ-91-IMAGEBUILDER.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
-        A refutation is a legitimate outcome, reported with numbers:
-        compile `(module (func $callee (param i32) (result i32)
-        (i32.mul (local.get 0) (i32.const 3))) (func (export "caller")
-        (param i32) (result i32) (i32.add (call $callee (local.get 0))
-        (i32.const 1))))` with `synth compile x.wat --target cortex-m3
-        --func-name caller -o c.elf` and `arm-none-eabi-objdump -d
-        c.elf | grep -E '[[:space:]]bl[[:space:]]'`. A `bl` whose
-        target is not its own address, or a refusal, refutes it.
-
-        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
-        synth 0.90.0 debug build from this tree: LIVE. rc 0, no
-        warning. The image holds one `bl`, `b2: f7ff fffe bl b2
-        <caller+0x12>`: a branch-and-link to itself.
-
-        CITATION: #1645 is where the A32 twin was analysed, and PR
-        #1662 is where this defect was found. The numbers name where
-        it was analysed, not an open scope. #1645 is closed, so
-        `issue-scope: closes` authorises nothing.
-
-        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
-        NOT DELIVERED, carried; still LIVE. synth 0.91.0 debug build of this
-        tree: the refuting compile exits 0 with no warning, and
-        `arm-none-eabi-objdump -d` shows one `bl`, `b2: f7ff fffe bl b2
-        <caller+0x12>`, a branch-and-link to itself, as at planning.
-
-        CORRECTED AT COLD REVIEW (docs/reviews/v0.91-cold-review.md F1):
-        the release-prep measurement above ran on 0f0d082f, before PR #1767
-        merged (0213a5a0). On 40178418 the refuting compile exits 1 with no
-        object: "function 'caller' carries 1 relocation(s) ... the call
-        sites would ship as `bl` to themselves. Compile the whole module
-        ... or use --relocatable (#1645, #1696)". A refusal refutes this
-        record, so the defect is no longer LIVE at the release commit. The
-        refusal came from PR #1767, not from this record's lane
-        (RQ-91-IMAGEBUILDER), and the done-when's other arm, an image that
-        includes and links the callee, is not delivered; status and
-        disposition stay as filed.
+      `synth compile --target cortex-m3 --func-name F` shall, for an F that calls another function, either link the callee into the image so it executes equal to wasmtime or refuse with a named diagnostic.
     tags:
       - feature-loop
       - bug

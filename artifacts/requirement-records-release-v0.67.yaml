@@ -1,0 +1,363 @@
+# Narrative records split from the requirements in artifacts/release-v0.67.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-67-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Feature-loop steps 1-2 (spar AADL -> WIT) deferred a SEVENTH consecutive time — re-verify spar#445 at cut, do not copy the previous finding"
+    status: proposed
+    description: >
+      The feature loop's steps 1-2 generate WIT from an AADL model via spar.
+      They have been N/A for six consecutive releases, and #1136 exists because
+      the loop's own rule is that three consecutive N/As make a BACKLOG ITEM,
+      not an exemption. This will be the seventh.
+
+      THE BLOCKER IS EXTERNAL AND IN ANOTHER REPOSITORY: spar#445, "spar accepts
+      property associations from UNDECLARED property sets silently (rc=0)". A
+      typo'd or invented property is indistinguishable from a satisfied one, so
+      generating WIT from an AADL model spar will silently mis-accept would
+      produce interfaces with no evidence behind them.
+
+      Re-verified at the v0.66 cut on 2026-09-10: still OPEN, last updated
+      2026-09-03.
+
+      THIS CARRY IS A RE-VERIFICATION, NOT A COPY, and v0.65 found out why that
+      distinction needs enforcing: this artifact was once invisible to the
+      loop-conformance matcher for want of a `feature-loop` tag, so the
+      recurring N/A could have lapsed with the slot showing green forever (fixed
+      in #1224 -- the matcher is release-scoped and returns an older match
+      marked `stale` so the caller fails LOUDLY). The obligation is to check
+      spar#445 AGAIN at cut time and record what was observed, with the date. If
+      it has closed, the deferral ends and the AADL -> WIT path is exercised for
+      real.
+
+      SEVEN IS THE FINDING. State it in the release notes plainly rather than
+      leaving it in an artifact nobody reads.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-67-ARCHMODEL
+
+  - id: RQ-67-CALLEESAVE-REC
+    type: system-arch-component
+    title: "Record: The optimized path's callee-saved set stops at R8 while its allocator hands out R9-R11 — one root cause behind a cluster of issues filed as separate defects"
+    status: implemented
+    description: >
+      THE FACT THAT SCOPES THIS RELEASE. `liveness::ensure_callee_saved_prologue`
+      (#490) saves and restores R4-R8. The optimized path's register allocator
+      hands out R9, R10 and R11. Under AAPCS all three are callee-saved, and in
+      a synth self-contained image they are not spare registers at all:
+
+        R11  the direct selector's LINEAR-MEMORY BASE, seeded 0x2000_0100 by the
+             generated startup (the register contract, CLAUDE.md)
+        R10  the register the SOFTWARE bounds guard compares against
+        R9   allocatable, and observed clobbered alongside the other two
+
+      MEASURED, NOT INFERRED (#1204, found by RQ-65-PARITY booting the shipped
+      `Reset_Handler` under unicorn): on the default `--target cortex-m4` image
+      of `tests/wast/control_nested_select.wast`, after `nested_if_else(1,1)`
+      returns R11 = 0x00000001; after `nested_if_else(0,1)`, R11 = 0x00000000.
+      The RETURN VALUES ARE CORRECT. It is the NEXT function that breaks, when
+      it loads through what it believes is the memory base.
+
+      WHY THIS IS THE HEADLINE AND NOT ONE FIX AMONG SIX. v0.66 closed 77 of
+      103 pinned parity entries and still ended with `known_open_pins` at 127,
+      because the oracles it built kept FINDING things. Several of what they
+      found are filed as separate issues and read as separate defects. #1241
+      asks the question in its own title -- "each with R9/R10/R11 clobbered
+      (#1204's pair class?)". This artifact answers it by measurement.
+
+      THE DISCIPLINE, carried from RQ-66-BOTHWRONG which got this right: TRIAGE
+      BY ROOT CAUSE, and write the attribution as a MEASUREMENT rather than a
+      prediction. Fix the callee-saved set, then RE-RUN the boot sweep
+      (`self_contained_boot_sweep_1189_differential.py`) and the selector-parity
+      oracle over the WHOLE cluster, and report which issues actually closed, by
+      name. Five fixes for one bug is worse than one honestly attributed -- and
+      so is one fix claimed to have closed five things it did not touch.
+
+      THE NEGATIVE CONTROL IS PART OF THE WORK. #1240 (i64.clz/ctz/popcnt leave
+      the high word uncleared) is explicitly the #916 zero-fill class -- a
+      DIFFERENT mechanism, owned by RQ-67-HIGHWORD. If #1240 closes as a side
+      effect of this fix, the attribution was wrong somewhere and THAT IS A
+      FINDING to publish, not a bonus to claim.
+
+      HONEST RISK, recorded before the work. This is not a one-line change.
+      Changing what the optimized path saves, or how it allocates R9-R11, can
+      move emitted bytes across the whole corpus, and it interacts with
+      `--safety-bounds software|mask` (which derive their guard from R10) and
+      with every self-contained image (which depends on R11 surviving a call).
+      A green oracle on the FIXED path is not sufficient evidence. The
+      unaffected paths are gated on byte-identity or an execution differential,
+      per CLAUDE.md: a change that moves emitted bytes without an oracle proving
+      the new bytes correct is REFUSED, not explained.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-67-CALLEESAVE
+
+  - id: RQ-67-HIGHWORD-REC
+    type: system-arch-component
+    title: "Record: i64.clz / i64.ctz / i64.popcnt leave the high word uncleared on the optimized path — the #916 defect class, on the other selector"
+    status: implemented
+    description: >
+      On the DEFAULT self-contained image (`--all-exports --target cortex-m4`,
+      the optimized `ir_to_arm` path) `i64.clz`, `i64.ctz` and `i64.popcnt`
+      return the correct count in the LOW word and leave the HIGH word equal to
+      the INPUT's high word instead of zero. The `--no-optimize` image of the
+      same module -- the direct selector -- is correct on every vector.
+
+      This is the #916 defect class, whose direct-selector half was fixed in a
+      v0.5x release, surviving on the other selector. It exits 0 and declines
+      nothing: a silent wrong answer.
+
+      FOUND BY AN ORACLE THAT DID NOT EXIST TWO RELEASES AGO. #1240 came out of
+      RQ-66-WATCHED's `self_contained_boot_sweep_1189_differential.py`, on its
+      FIRST RUN -- the first time synth's self-contained corpus images had ever
+      been BOOTED through their own shipped `Reset_Handler` and executed, having
+      been compiled roughly 400 times per survey run and never once run. That
+      is the argument for the WATCHED disposition, made concrete.
+
+      KEPT SEPARATE FROM RQ-67-CALLEESAVE ON PURPOSE. Both are optimized-path
+      i64 wrong answers found by the same oracle in the same run, which is
+      exactly the shape that invites collapsing them into one story. The
+      mechanisms differ: this one is a missing zero-fill of a result half, not a
+      register the prologue forgot to save. It is the release's NEGATIVE
+      CONTROL on its own attribution -- if it closes when the callee-saved set
+      is fixed, the attribution in that artifact is wrong and the release says
+      so.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-67-HIGHWORD
+
+  - id: RQ-67-NOTESGATE-REC
+    type: system-arch-component
+    title: "Record: The release notes are the one surface with no gate — two defects reached the v0.66 tag candidate past a cold review and 67 green checks"
+    status: implemented
+    description: >
+      Every load-bearing claim in this repository is pinned, derived or
+      oracle-gated. The document that DESCRIBES those claims is not checked by
+      anything, and in v0.66 it carried two defects all the way to the tag
+      candidate, past the release PR, a clean-room review and 67 green CI
+      checks. Both were found by hand at the tag gate and fixed in #1258 before
+      the tag; filed as #1259.
+
+      DEFECT CLASS 1 -- a release PR can APPEND instead of RENAME. v0.66's
+      release PR wrote a fresh `## [0.66.0]` section BELOW the existing
+      `## [Unreleased]` heading rather than renaming it, so two of the release's
+      own artifacts stayed filed as unreleased. The cold review edited INSIDE
+      that block, correcting a stale number in it, without questioning the block
+      itself. The discriminating evidence was not reasoning: `git show` of the
+      three previous tags shows NO `[Unreleased]` heading at all. Nothing
+      machine-reads it -- `claims.yaml` lists CHANGELOG.md as `unpinned_ok`,
+      which is correct for its CONTENT and silent about its STRUCTURE.
+
+      DEFECT CLASS 2 -- a count of releases carried in prose that no derivation
+      produces. Two of five scorecard rows were wrong: "flat, thirteenth
+      release" for `sel_dsl_rules` (derived: unchanged since v0.59.0, the eighth
+      release at 80) and "eighth consecutive rise" for `selector_lines_code`
+      (derived: eight releases without a fall, seven of them rises, since v0.63
+      was exactly +0). Both derive in one command over data the ledger already
+      trusts. This is the same shape as the "84 of 89" figure that release's OWN
+      cold review corrected: a real measurement restated with an unnamed base.
+
+      THE RECIPE IS ALREADY WRITTEN, in #1259, and both halves are about five
+      lines. (1) A `loop_conformance_check.py` slot asserting that at cut the
+      topmost `## [` section IS the release being cut and no `## [Unreleased]`
+      heading exists -- red-first is free, since it reddens on 0cfcc160 and
+      greens on 2e1a8287, two commits that already exist. (2) Have
+      `claim_check --metric` print, per ratchet, the tag at which the value LAST
+      CHANGED and the number of releases since, so release prose quotes a
+      derived number instead of a remembered one.
+
+      WHY IT IS A `should` AND STILL MUST NOT BE DROPPED FIRST. It is the cheap
+      win that survives a slipping headline. Three consecutive releases have now
+      found a defect in their own release prose at or after the cold review
+      (v0.64 a fabricated evidence line, v0.65 four prose defects, v0.66 these
+      two plus the review's own). That is a pattern, not three accidents.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-67-NOTESGATE
+
+  - id: RQ-67-PINDOWN-REC
+    type: system-arch-component
+    title: "Record: known_open_pins must fall — v0.66 closed 77 and still ended 23 above where it began"
+    status: implemented
+    description: >
+      `known_open_pins` is 127 against a baseline of 27, carried by three
+      waivers. v0.66 installed this ratchet (RQ-66-PINDEBT), derived it from the
+      oracles' OWN suppression tables by an `ast` walk rather than a hand tally,
+      and then recorded its first fall: 104 -> 27, closing 77 wrong-answer pins.
+      It ended at 127 anyway, because the new oracles that release wrote kept
+      FINDING things -- 100 newly-measured pins across ten findings that
+      previously had no oracle at all.
+
+      THAT RISE WAS HONEST AND IT DOES NOT GET TO REPEAT UNEXAMINED. v0.66's own
+      waiver text says the pin debt did not grow, its MEASUREMENT did. That
+      argument is available exactly once per finding. A second release that ends
+      higher than it started, with the same explanation, is the accumulation
+      this ratchet exists to prevent -- and this project has measured that shape
+      three times now (20 selector waivers, `sel_dsl_rules` flat for eight
+      releases, a delivery floor sitting at 28 against a live 67 for eleven).
+
+      THIS ARTIFACT IS NOT NEW MACHINERY. The derivation, the waiver channel and
+      the population tripwire all shipped in v0.66. Its job is to make the
+      movement VISIBLE for this release and to hold the direction: every issue
+      RQ-67-CALLEESAVE, RQ-67-HIGHWORD and RQ-67-SUBTRACT close must move its
+      pins in the same PR that closes it, and the release must not end with more
+      pins than it began.
+
+      DERIVE, NEVER TALLY. The count comes from `_pin_table` reading the tables
+      the oracles themselves consult. A hand count is a second source of truth
+      about the first, which is the failure the North Star's first invariant
+      names.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-67-PINDOWN
+
+  - id: RQ-67-SUBTRACT-REC
+    type: system-arch-component
+    title: "Record: Make selector_lines_code fall for the first time — and the only remaining lever is a verified rule replacing a hand-written arm"
+    status: proposed
+    description: >
+      THE METRIC, DERIVED ACROSS EVERY TAG SINCE THE RATCHET EXISTED:
+
+        v0.58 17961 | v0.59 +327 | v0.60 +911 | v0.61 +14 | v0.62 +14
+        v0.63 +0    | v0.64 +513 | v0.65 +156 | v0.66 +201
+
+      `selector_lines_code` was 20097 at plan time against a baseline of 17897,
+      +2200 across 21 waivers; it is 20224 as this artifact closes (RQ-67-VFPREACH
+      +127, waived), and it has NEVER FALLEN. Eight releases have risen and one
+      (v0.63) was exactly flat. `sel_dsl_rules` is 80 and has not moved since
+      v0.59.0 -- eight releases at the same number, counted over
+      `coq/vcr_sel_rules.manifest` at every tag rather than remembered.
+
+      v0.66 KILLED THE LEVER IT WAS SCOPED ON, and that is useful. Its plan was
+      to delete four sites the v0.65 mutation survey called DEAD. All four
+      turned out REACHABLE, so nothing was deleted -- and separately, all four
+      were in `arm_backend.rs`, OUTSIDE this ratchet's population, so deleting
+      every one would have moved the number by zero. Deletion-by-DEAD-mutant is
+      not the lever. Recorded so it is not retried.
+
+      THE REMAINING LEVER IS THE ONE v0.58's CORRECTION NAMED: a rule is not
+      done when it is proven, it is done when the hand-written arm it replaces
+      is DELETED. That makes `sel_dsl_rules` RISING the PRECONDITION for
+      `selector_lines_code` FALLING. They are ONE artifact, not two, and
+      scoping them separately is part of why the number never moved.
+
+      THE NAMED CANDIDATE, chosen from the manifest before this release began
+      rather than searched for during it: THE i64 IMMEDIATE FAMILY. The i32
+      immediate forms carry FIFTEEN proven rules -- `i32_add_imm`,
+      `i32_sub_imm`, `i32_and_imm`, `i32_or_imm`, `i32_xor_imm` and the TEN
+      comparison forms (eq, ne, lt_s, lt_u, gt_s, gt_u, le_s, le_u, ge_s,
+      ge_u). THIS SENTENCE ORIGINALLY SAID SIXTEEN AND ELEVEN, and v0.67's
+      cold review caught it: `grep -c '^rule_i32_.*_imm$'
+      coq/vcr_sel_rules.manifest` is 15. No gate covers the subset --
+      `sel_dsl_rules` counts total manifest lines, never the `_imm` family --
+      so the error propagated from the plan into this artifact and into the
+      release notes before anything noticed. It does not change the
+      refutation, which turns on i64 carrying ZERO and on there being no i64
+      fold to dispatch from; it is corrected because a wrong number beside a
+      right conclusion is still a wrong number. The i64 immediate forms carry ZERO of the 80. That
+      asymmetry is the lever: the hand-written arms exist (in
+      `instruction_selector/select_with_stack.rs` from roughly line 6371, and in
+      `instruction_selector.rs`), and the Rocq proofs follow the i32 `_imm`
+      pattern already discharged by `synth_binop_proof`, so this is a
+      well-trodden path rather than new proof engineering.
+
+      SCOPE DISCIPLINE, stated as a constraint rather than an aspiration: DO NOT
+      WIDEN PAST THIS FAMILY. "Find something to delete" is precisely the
+      instruction that produced eight consecutive rises. If the family proves
+      smaller than hoped, the honest outcome is a SMALL fall with the reason
+      published -- not a search for a bigger target mid-release.
+
+      THE GATE IS NOT NEGOTIABLE. CLAUDE.md: refactoring the selector without a
+      per-step execution oracle is how this project would inject the miscompiles
+      it exists to prevent. Every deletion is gated on byte-identity over the
+      full corpus, or on an execution differential proving the new bytes
+      correct. An explanation is not a gate.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-67-SUBTRACT
+
+  - id: RQ-67-VFPREACH-REC
+    type: system-arch-component
+    title: "Record: synth allocates from HALF the VFP register file — S16-S31/D8-D15 are never used because no prologue saves them, and a real flight tick declines because of it"
+    status: implemented
+    description: >
+      A REAL WORKLOAD, REPORTED BY A USER (#1267, gale, on shipped v0.66.0).
+      The falcon flight cascade compiles 21 of its 22 functions for
+      `--target cortex-m7dp`, including 1408- and 1468-byte ones. Exactly one
+      declines: the exported tick, where `FlightCore::step` inlines the whole
+      cascade -- IEKF estimator, geometric SE(3) attitude, ADRC inner loop,
+      mixer with rotor-out FDI, altitude and position loops.
+
+        GI-FPU-002: VFP register file exhausted (S0..S15 all live)
+
+      Target sensitivity, same input and same binary: m7dp skips 1 of 22, m4f
+      and m7 skip 3, m3 (no FPU) skips 16.
+
+      THE REPORTER ASKED A DIRECT QUESTION -- is per-stage `#[inline(never)]` in
+      the guest the intended remedy, or is VFP spilling expected to cover a tick
+      of this size? THE ANSWER IS NEITHER, and it is a defect on synth's side.
+
+      DERIVED FROM THE SOURCE, not inferred from the message:
+
+        crates/synth-synthesis/src/instruction_selector.rs  `vfp_home: &[bool; 16]`,
+          `let mut set = [false; 16]`, and the doc comment "These reside in
+          S0..S15, which are AAPCS-VFP CALLER-saved"
+        crates/synth-backend/src/arm_encoder.rs  encodes `VfpReg::S0` through
+          `VfpReg::S31` -- the upper half is ENCODABLE
+        VPUSH / VPOP  appear NOWHERE in the encoder
+        crates/synth-synthesis/src/liveness.rs:5977  "D8..D15 are CALLEE-saved,
+          out of scope for a caller-side check"
+
+      Every FPU target synth supports (FPv4-SP-D16, FPv5-D16) has D0-D15 =
+      S0-S31. synth allocates within S0-S15 / D0-D7 and never touches the other
+      half. The reason is structural rather than arbitrary: S16-S31 / D8-D15 are
+      AAPCS CALLEE-saved, so using them requires a VPUSH/VPOP prologue the
+      encoder cannot currently emit. The register file is not exhausted when
+      this error fires -- HALF OF IT IS UNUSED.
+
+      THIS IS THE SAME SHAPE AS RQ-67-CALLEESAVE, IN THE OTHER REGISTER FILE,
+      and noticing that is why both belong in one release. On the integer side
+      the prologue saves R4-R8 while the allocator hands out R9-R11, so a
+      callee-saved register is clobbered -- a SILENT WRONG ANSWER. On the float
+      side nothing saves D8-D15, so the allocator refuses to hand them out at
+      all -- a LOUD DECLINE. One release, one root shape: the callee-saved
+      contract and the allocator disagree about which registers exist. The
+      failure modes differ only in which direction the disagreement points.
+
+      WHY IT RANKS AS A `must`. Reach is part of correctness -- the North Star's
+      second invariant -- and this is the reach half made concrete by someone
+      trying to use the compiler. The reporter already did the work on their
+      side: they split the export into a thin forwarder plus an
+      `#[inline(never)]` body, and the decline simply MOVED WITH THE BODY,
+      converting a partial object into an unlinkable one (#952 then #1102). So
+      the pressure is inherent to the tick body, the guest-side workaround does
+      not exist, and the honest remedy is to stop leaving half the hardware
+      unused.
+
+      RECORDED IN THE REPORTER'S FAVOUR: #952 and #1102 both exited non-zero
+      with an explicit explanation rather than shipping something a `$?` gate
+      would accept, and the reporter credits that as what made this diagnosable
+      in one pass. Loud-decline-over-silent-miscompile is the differentiator
+      this project claims; here it paid.
+
+      HONEST RISK. A VPUSH/VPOP prologue changes the frame layout of every
+      function that uses an upper-half register, and the VFP callee-saved set
+      interacts with the existing #881 spill ladder and the #1069 frame-homed
+      local path -- both of which v0.66 proved are REACHABLE on exactly these
+      targets. Functions that compile today must not move a byte: gate on
+      byte-identity over the corpus for everything that already lowered, and
+      admit the new registers only on the path that would otherwise DECLINE.
+      This is the #881 rung discipline ("deliberately LAST, so any function that
+      compiled yesterday is produced by exactly yesterday's path") applied to a
+      wider register file.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-67-VFPREACH

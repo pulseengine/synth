@@ -5,54 +5,7 @@ artifacts:
     status: proposed
     title: "The newly-accepted function DISASSEMBLED: no VABS is emitted, sign cannot come from reassociation, and the named oracle never ran the shape"
     description: >
-      THE RETRY WAS APPLIED LOCALLY AND THE RUNG LANDS. v0.78's ~20-line pool-grow retry for the
-      ladder's stage 3, mirroring stage 2, was re-applied to `arm_backend.rs` on a scratch tree
-      (NEVER committed; restored byte-identically afterwards, `diff -q` IDENTICAL, and the
-      tripwire green again at 10/10). With it, the 60-local right-leaning shape COMPILES —
-      1956 bytes — and `wide60_declines_and_the_ladder_dies_on_the_wide_file_rung_1426` FIRED
-      exactly as it was built to: "IF THIS FIRED, THE RUNG LANDED".
-
-      AND THE DIFFERENTIAL NAMED AS THIS DEFECT'S ORACLE NEVER RUNS THE SHAPE. With the retry
-      applied, `vfp_local_pressure_1069_differential.py` reports
-      `PASS: 70 emulations bit-identical to wasmtime`. That PASS is TRUE ABOUT THE WRONG SUBJECT:
-      its export list is `F32_EXPORTS = ["live13", "live14", "live16", "live24"]`, topping out at
-      24 locals and folding LEFT, and every one of them compiles on an EARLIER rung — `live24` on
-      `vfp-frame-locals+pool-grow`, recorded bit-exact since v0.78. The newly-accepted
-      right-leaning 60-local function is in no export list, so the oracle cannot see it. The
-      tripwire's own message predicted this in as many words — "a compile-only green here says
-      nothing about the bytes" — and names the fix: add the shape to the generator and to
-      `F32_EXPORTS`. Reading the PASS as evidence about #1439 would have been the error.
-
-      THE ABS HYPOTHESIS IS NOW REFUTED BY THE EMITTED CODE, not only by encoding reachability.
-      v0.81 established that bit 7 is unreachable from any VFP 2-register field, which killed the
-      mis-encoding ROUTE while leaving "a genuinely emitted VABS" open. Scanned over the
-      newly-accepted function's 1956 bytes, sliding by a HALFWORD so instruction alignment is not
-      assumed: ZERO `VABS.F32`, ZERO `VMOV.F32` (reg-reg), ZERO `VNEG.F32`. POSITIVE CONTROL, and
-      it is the whole reason the zero means anything: the same scanner over a 74-byte module
-      containing `f32.abs`/`f32.neg`/`f32.copysign` finds `VABS.F32` twice.
-
-      AND A SIGN ERROR IN THIS SHAPE CANNOT COME FROM REASSOCIATION — proven, not assumed.
-      `sign(a*b)` is the XOR of the two signs, and XOR is commutative, so the sign of a product is
-      INVARIANT under any reordering. Overflow breaks magnitude ASSOCIATIVITY, never sign.
-      Computed in f32 with hardware infinity saturation over the exact 60-factor chain, forward
-      and fully reversed, for params ±0.5, ±1, ±2, ±3: identical every time, `got ^ want == 0`.
-      This also explains the signature's shape rather than deepening the mystery — the chain
-      OVERFLOWS to infinity after about 25 factors, and two infinities of opposite sign differ in
-      exactly the sign bit with bit-identical magnitudes, which is the v0.78 observation's exact
-      form.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact:
-      `git grep -c -F 0xEEB00AC0 -- 'crates/*/src/*'` summed must be 3 — the SHIPPED emitters,
-      excluding the test-file match which asserts the constant rather than emitting it. THE
-      PATHSPEC IS PART OF THE COMMAND: `crates/*/src/*` gives 3, while both
-      `:(glob)crates/*/src/**` and `crates/ :!crates/*/tests/*` ALSO give 3 — CORRECTED by cold review round 1 and re-measured: all three print
-      `arm_encoder.rs:3` with rc=0, so the two examples AGREE with the first rather than
-      contrasting with it, and the hazard below is not demonstrated by them. A wrong pathspec
-      can still look
-      exactly like a passing refutation. And `git grep -c -F "pool grow retry" -- crates/ scripts/`
-      must return 0 (rc=1 — `grep -c` exits 1 on zero), or the retry is in the tree and this
-      lane's premise is gone. The previous revision used `git log -S"pool grow retry" | wc -l`
-      and expected 0; that command cannot answer the question — see verified-by.
+      `vfp_local_pressure_1069_differential.py` shall execute the 60-local right-leaning f32 product shape, with finite factors, and match wasmtime bit for bit.
     tags:
       - feature-loop
       - reach

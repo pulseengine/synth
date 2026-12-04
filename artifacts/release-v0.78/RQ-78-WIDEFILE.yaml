@@ -5,24 +5,7 @@ artifacts:
     status: implemented
     title: "The reach fix that would have shipped a silent miscompile — the ladder's last rung has no pool-grow retry and no execution oracle"
     description: >
-      The theme asks what synth compiles. The recovery ladder is where that question
-      is decided for VFP-pressured functions, and its LAST rung turns out to be the
-      only one with no pool-grow retry — while failing on exactly the wall a grown
-      pool relieves. Adding the retry does extend reach. It also emits WRONG CODE,
-      which only an execution oracle could show, and that rung had none.
-
-      WHY IT BELONGS TO THIS THEME, on both halves: it is a measured reach increment
-      (the wall for a synthetic family moves 60 -> 66, six locals) and a measured cost result
-      (the wide register file makes the frame SMALLER — 1956 bytes at 60 locals
-      against 2040 at 59). And it is the release's own gating rule doing its job:
-      every reach increment ships with the oracle that makes newly-accepted input
-      safe, and THE ORACLE LANDS FIRST. Here the oracle landed first and REFUSED the
-      increment.
-
-      REFUTING COMMAND: `cargo test -p synth-backend --test vfp_local_pressure_1069
-      wide60`. It passes today. If it fails with "stage 3 must have NO grow retry
-      today", the rung landed and every number in this record must be re-measured
-      before anyone trusts the reach gain.
+      The `vfp-wide-file` rung of the VFP recovery ladder in the ARM backend shall decline instead of emitting wrong code, as pinned by `wide60_declines_and_the_ladder_dies_on_the_wide_file_rung_1426` in `crates/synth-backend/tests/vfp_local_pressure_1069.rs`.
     tags:
       - process
       - reach

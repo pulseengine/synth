@@ -900,7 +900,11 @@ jobs:
           # QUIETLY, which is the defect; at 791 it REDS "below the floor", which
           # is the remedy. A floor only fails BELOW itself, so slack is invisible
           # until something is hidden.
-          ARTIFACT_FLOOR=791
+          #
+          # 791 -> 1433: the requirement-statement split (docs/requirement-records.md)
+          # adds 517 records. Measured under rivet 0.37.0 with externals stripped:
+          # 916 before (125 slack left by earlier PRs), 1433 after.
+          ARTIFACT_FLOOR=1433
           MEASURED=$(rivet list 2>/dev/null | grep -Eo '^[0-9]+ artifacts$' | tail -1 | cut -d' ' -f1)
           echo "artifact-load floor=$ARTIFACT_FLOOR measured=${MEASURED:-<none>}"
           if [ -z "$MEASURED" ]; then

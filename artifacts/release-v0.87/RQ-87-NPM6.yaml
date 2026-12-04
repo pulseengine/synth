@@ -5,11 +5,7 @@ artifacts:
     status: proposed
     title: "The npm publish blocker is reported at its source rather than re-measured"
     description: >
-        Blocked outside this repository: credential rotation.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Re-read the registry at the source;
-        derive the tag count rather than carrying it.
+      The npm publish blocker status shall be reported from a re-read of the registry at its source, not carried forward from an earlier measurement.
     tags:
       - feature-loop
       - process

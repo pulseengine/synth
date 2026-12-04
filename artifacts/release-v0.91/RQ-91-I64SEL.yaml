@@ -5,41 +5,7 @@ artifacts:
     status: implemented
     title: "An i64 select on a fused compare picks both halves of the right operand on ARM"
     description: >
-        SILENT MISCOMPILE, filed as #1711 from a differential test against
-        wasmtime. `(select (i64.const -1) (i64.const 0x123456789abcdef0)
-        (i32.eq (local.get 0) (local.get 1)))` compiled `--relocatable -t
-        cortex-m4f` or `-t cortex-m7dp` returned the false operand for equal
-        arguments and mixed the two operands' halves otherwise.
-
-        THE DEFECT. The VCR-SEL-004 cmp->select fusion
-        (`liveness::fuse_cmp_select_with_stats`, run in
-        `arm_backend::finish_allocated_stream`) deletes a select's `SetCond
-        D,c; cmp D,#0` and retargets the predicated moves onto the
-        comparison's own flags. It retargeted only the i32 select's shape,
-        `movne dst,v1` plus an optional `moveq dst,v2` to the same
-        destination. The i64-pair select (`rule_i64_select`) emits four moves
-        (movne lo; movne hi; moveq lo; moveq hi) and the in-place pair select
-        (`rule_i64_select_inplace`, the VFP f64 select) two `movne`s, so every
-        move after the first kept its NE/EQ predicate, which now read the
-        comparison's flags. The stream is shared by the direct selector
-        (--relocatable), the self-contained path (whose optimized lowering
-        declines an i64 select and falls back to direct, #1213) and the A32
-        cortex-r5 backend, so all three were wrong for every fused i32
-        compare kind except `ne`. With c == NE the moves that were not
-        retargeted happen to be right, so `ne` was correct by coincidence.
-        i64-compare conditions (I64SetCond) are never fused. The VFP f64
-        select never fuses today, because the VMOVs between the SetCond and
-        the `cmp D,#0` fail the flag-window check, so its shape was latent.
-        RV32 fuses with one branch per select and measured correct.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
-        the select above with `synth compile x.wat -t cortex-m4f --relocatable
-        --all-exports -o x.o` and call it under unicorn with (1,1) and (1,2).
-        If both calls equal wasmtime (0xffffffffffffffff and
-        0x123456789abcdef0), the defect is refuted.
-
-        MEASURED 2026-11-13 on main e918c711: LIVE. sel(1,1) =
-        0x123456789abcdef0 and sel(1,2) = 0xffffffff00000000.
+      The ARM backend shall return the wasmtime value from an i64 select fused with an i32 compare, on every i32 compare kind, as executed by `scripts/repro/i64_select_fused_cmp_1711_differential.py`.
     tags:
       - feature-loop
       - bug

@@ -3,73 +3,7 @@ artifacts:
     type: system-req
     title: "spar#445 unchanged since 2026-09-03 — the TENTH consecutive N/A for the architecture-model step, filed so the deferral stays visible to the gate rather than silent"
     description: >
-      RE-VERIFIED AT THE v0.72 PLANNING, not recalled: `gh issue view 445 --repo
-      pulseengine/spar` returns state=OPEN, last updated 2026-09-03 —
-      "spar accepts property associations from UNDECLARED property sets". So the
-      feature loop's step 1 (model the architecture in spar) and step 2 (generate
-      WIT from spar) are N/A for a TENTH consecutive release, for the same
-      unchanged upstream reason.
-
-      WHY THIS IS FILED AT ALL. The loop's own rule is that a recurring N/A is a
-      BACKLOG ITEM, not an exemption: marking either step N/A for the same
-      reason three features running is supposed to become an issue. #1136 is
-      that issue, and this artifact is what keeps the deferral VISIBLE to
-      `loop_conformance_check`'s steps-1-2 slot each release.
-
-      THE TAGS ARE LOAD-BEARING, and this is not a style note. That slot matches
-      `feature-loop` AND (`aadl` | `spar`). In v0.69 the artifact lost its
-      `feature-loop` tag, and the filing whose entire purpose is to keep a
-      deferral visible became INVISIBLE to the gate that reads it — a deferral
-      that silently stops being declared is indistinguishable from a step that
-      was never needed. Keep `[process, carried, spar, aadl, feature-loop]`
-      exactly.
-
-      THE CHAIN, WALKED RATHER THAN ASSERTED. Following `carried-from` from
-      RQ-71-ARCHMODEL yields RQ-71 -> RQ-70 -> RQ-69 -> RQ-68 -> RQ-67 -> RQ-66
-      -> RQ-65 -> RQ-64 -> RQ-63, length 9; this artifact makes it 10. v0.71's
-      cold review found RQ-71-ARCHMODEL claiming to walk that chain while
-      carrying NO `carried-from` field at all — the claim was true of the lane
-      and false of the artifact. The field below is what makes the sentence
-      checkable.
-
-      DO NOT REINTRODUCE THE SENTENCE "release artifacts only exist from v0.63".
-      It is FALSE — `artifacts/release-v0.56.yaml` onward exist, verified again
-      at this planning — it was explicitly retracted in RQ-69-ARCHMODEL, and it
-      CAME BACK in RQ-70-ARCHMODEL because that artifact was written from its
-      predecessor's SHAPE instead of its CORRECTIONS. The chain stops at
-      RQ-63-ARCHMODEL because that is where the ARCHMODEL LANE began, which is a
-      fact about this lane and not about the artifact corpus. Read the
-      predecessor's corrections, not its layout.
-      RE-VERIFIED AT THE v0.72 CUT (2026-09-23), not recalled:
-
-        gh issue view 445 --repo pulseengine/spar
-          state=OPEN  created=2026-09-03  updated=2026-09-03
-          "spar accepts property associations from UNDECLARED property sets
-           silently (rc=0) — a typo'd or invented property is indistinguishable
-           from a satisfied one"
-
-      Created and last updated on the SAME day, and that day is the one the
-      v0.71 cut recorded — so nothing has moved upstream in three weeks. This is
-      the TENTH consecutive release in which feature-loop steps 1 (model the
-      architecture in spar) and 2 (generate WIT from spar) are N/A for this
-      reason.
-
-      THE CHAIN WAS WALKED, NOT ASSERTED. Following `carried-from` from this
-      artifact: RQ-72 -> RQ-71 -> RQ-70 -> RQ-69 -> RQ-68 -> RQ-67 -> RQ-66 ->
-      RQ-65 -> RQ-64 -> RQ-63. LENGTH 10. v0.71's cold review found
-      RQ-71-ARCHMODEL claiming to walk that chain while carrying no
-      `carried-from` field at all — a claim true of the lane and false of the
-      artifact. Walking it is cheap; asserting an ordinal is how it goes wrong.
-
-      THE RETRACTED SENTENCE WAS CHECKED FOR, AND WHAT WAS FOUND IS ITS
-      RETRACTION. `grep -r "only exist from" artifacts/release-v0.72/` matches
-      twice — both times inside "DO NOT REINTRODUCE" text, here and in
-      `_release.yaml`. That is the correct state and must NOT be "corrected":
-      quoting what you retract is what stops the un-retraction class, and a
-      grep cannot tell an active claim from a quoted retraction. The underlying
-      fact re-verified at this cut: `artifacts/release-v0.56.yaml` is the
-      earliest release artifact, so "release artifacts only exist from v0.63"
-      is false.
+      The v0.72 release record shall state the open state and last-updated date of spar#445 as re-checked at the release cut.
 
     status: proposed
     release: v0.72

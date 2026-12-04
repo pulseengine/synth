@@ -5,18 +5,7 @@ artifacts:
     status: proposed
     title: "For every required gate, the direction it CANNOT see — and whether that silence is distinguishable from a pass"
     description: >
-      v0.83's THEME MADE CONCRETE. An instrument that takes its reference FROM what it measures is
-      blind in exactly the direction that matters, and v0.82 produced four instances: a refusal
-      comparing a counter its own loop appended to; a derivation inheriting its own command's pagination
-      window; a gate deriving its enforced field set from the idiom it polices; and anchor counts
-      measured at the anchor's own tree. This lane derives, per required gate, the direction it cannot
-      see and whether that silence reads as a pass. The rule is NOT "stop deriving" — it is that the
-      check and the checked need INDEPENDENT sources, and that independence is a property to PROVE.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-      legitimate outcome, reported with numbers:
-      `git grep -n 'or ""' -- scripts/ | wc -l` and v0.82's gate-potency record — if every required
-      gate already declares its blind direction, the premise is dead.
+      The gate-potency record shall state, for each of the nine required CI contexts, the direction the gate cannot see and whether that silence differs from a pass.
     tags:
       - feature-loop
       - process

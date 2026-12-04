@@ -5,16 +5,7 @@ artifacts:
     status: implemented
     title: "The recurring steps 1-2 filing is made for this release and found by the matcher"
     description: >
-        The recurring architecture-model filing is a standing obligation; v0.87 found it
-        had lapsed silently once, and it now has a PR-time check. This release files its
-        own.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers:
-        Run the recurring filing check against this release before filing; if it already
-        passes, the filing exists and the lane reduces to confirming the matcher found
-        this release's and not an older one.
-        CITATION: #1136 is where the recurring filing was analysed. The number names where the matter was analysed, not an open scope.
+      The recurring-filing check shall pass for v0.88 by finding the steps 1-2 architecture-model filing tagged `aadl` and `spar`.
     tags:
       - feature-loop
       - process

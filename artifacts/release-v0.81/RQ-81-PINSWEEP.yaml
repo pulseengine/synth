@@ -5,42 +5,7 @@ artifacts:
     status: implemented
     title: "The pre-tag version pin sweep is blind to a split-line path-dep pin and to a single-line members list"
     description: >
-      Two blind spots in `scripts/check_version_pins.py`, the REQUIRED pre-tag gate whose whole
-      purpose is that a stale pin cannot reach a tag. Both were break-tested at the v0.79.0 cut
-      and both are LATENT rather than currently broken — which is exactly when they are cheap.
-
-      1. A PATH-DEP PIN SPLIT ACROSS LINES IS INVISIBLE (`:51`). The check requires `path` and
-      `version` on ONE line. Measured: the `[dependencies.synth-core]` block form left at a stale
-      `0.78.0` produced 0 errors; the inline equivalent produced 1 (the positive control, so the
-      harness works and the gap is real).
-
-      2. A SINGLE-LINE `members = [...]` YIELDS ZERO MEMBERS (`:85-101`, consumed at `:133`). With
-      `members` on one line the parse returns an empty list and `check_cargo_lock` iterates
-      nothing. Planted that PLUS every `Cargo.lock` entry at `0.1.0`, and the gate still printed
-      OK. A DERIVED POPULATION OF ZERO IS A REFUSAL, NOT A PASS — and here it was a pass.
-
-      AND IT HAS NO TEST AT ALL, which is the deeper half and was verified rather than assumed:
-      `ls scripts/test_check_version_pins.py` does not exist, while the gate itself is invoked at
-      `ci.yml:244` as a REQUIRED pre-tag check. 194 lines of hand-rolled parsing, two recorded
-      historical incidents (#145, #924), zero potency evidence. A gate with no test cannot be shown
-      to fail on the failure it defines, which is the condition both blind spots above live in.
-
-      THE FIX IS NAMED AND IT IS THE PROJECT'S OWN RULE: do not hand-roll a parser to measure the
-      codebase. `tomllib` is in the standard library on this MSRV's Python and reads both forms
-      correctly. Verified on the v0.80 tree: a `tomllib` walk finds 27 path-dep pins all at the
-      workspace version and 4 path-deps with no pin at all (synth-abi, synth-analysis,
-      synth-mcdc-harness x2 — the unpublished library-only crates), and 19 workspace members. The
-      line scan agrees TODAY, which is why this is latent and not a live failure.
-
-      SCOPE ALSO INCLUDES THE ZERO-POPULATION REFUSAL: whichever way the members list is read, the
-      gate must REFUSE on an empty member set rather than printing OK, and that refusal must be
-      tested by emptying the list.
-
-      REFUTING COMMAND: `python3 -c "import tomllib,pathlib;
-      d=tomllib.loads(pathlib.Path('Cargo.toml').read_text());
-      print(len(d['workspace']['members']))"` compared against the gate's own
-      `workspace_members()`. If the two agree on a tree where `members` has been rewritten to one
-      line, the second blind spot is already fixed and this premise is half dead.
+      `scripts/check_version_pins.py` shall report an error for any workspace path-dependency pin that differs from the workspace version, in inline or block form, as tested by `scripts/test_check_version_pins.py`.
     tags:
       - process
       - gate

@@ -5,24 +5,7 @@ artifacts:
     status: implemented
     title: "The i64 load/store family lowers on a non-default memory, so gale's two-domain image compiles under --native-pointer-abi"
     description: >
-        #1622's reporter (gale) fuses a supervisor domain into memory 1 of a
-        two-memory module and compiles it --relocatable --native-pointer-abi.
-        That domain carries 12 i64 accesses on memory 1 (u64 driver fields).
-        The multi-memory selector arm lowered only the i32 load/store family
-        on memory k > 0, so the functions holding those accesses were
-        loud-skipped and #952/#1102 refused the whole object. A loud refusal,
-        not wrong code, but it blocked the reporter's image outright.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: build a
-        two-memory module with (pagesize 1) extents and gale's 12 accesses,
-        compile it on v0.89.0 with --target cortex-m3 --all-exports
-        --relocatable --native-pointer-abi, and report how many functions
-        compile.
-        CITATION: #1622 is where the matter was analysed. #1145 (multi-memory
-        isolation) and #406 (multi-memory phase 1) are where the surrounding
-        design was analysed; neither is closed by this record. The numbers
-        name where it was analysed, not an open scope.
+      `scripts/repro/memk_i64_1622_differential.py` shall find the i64 load/store family on a non-default memory bit-identical to wasmtime over 5484 of 5484 calls on ARM `--relocatable`.
     tags:
       - feature-loop
       - codegen

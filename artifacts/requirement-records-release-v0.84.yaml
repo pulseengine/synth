@@ -1,0 +1,340 @@
+# Narrative records split from the requirements in artifacts/release-v0.84.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-84-ARCHMODEL3-REC
+    type: system-arch-component
+    title: "Record: The next recurring N/A filing, ordinal DERIVED by artifact identity and stated WITH its commit"
+    status: proposed
+    description: >
+        The architecture step stays blocked upstream. Derive the ordinal from the SAME predicate
+        the step one-to-two matcher uses — the feature-loop tag together with a spar or aadl tag
+        and a non-empty issue — over the artifact tree read out of git, refusing on a duplicate
+        identity or an empty population, and state it WITH the commit it was derived at. Keep
+        BOTH the feature-loop tag AND a spar or aadl tag, or the matcher goes blind: a previous
+        release lost one of them and the filing that exists to be seen became invisible.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: check the upstream issue's STATE before its
+        BODY. If it is CLOSED this is a DELIVERY lane and not a filing, which changes the whole
+        shape of the work. Then run the matcher and read its own filed-decision line rather than
+        reading the tags.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-ARCHMODEL3
+
+  - id: RQ-84-COMPLIANCE4-REC
+    type: system-arch-component
+    title: "Record: The report backlog decision, which is the maintainer's and not the loop's"
+    status: proposed
+    description: >
+        The first half is resolved and was verified live: the report job runs INSIDE the release
+        run as a called workflow, which raises no run of its own, and the most recent release
+        carries the report as an asset. What remains is the historical report backlog — which
+        past releases receive a retroactive report — and that is a MAINTAINER DECISION. It was
+        deliberately not actioned unasked, and this lane states that as the reason rather than
+        leaving the gate to infer an omission.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: read the most recent release's asset list and
+        confirm the report is present. If it is ABSENT the first half has regressed and that,
+        not the backlog, is this lane's work.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-COMPLIANCE4
+
+  - id: RQ-84-DISPVOCAB-REC
+    type: system-arch-component
+    title: "Record: Two gates, two legal vocabularies for one field, and the stricter one wins silently"
+    status: proposed
+    description: >
+        One gate accepts three disposition values; another accepts five, including two the first
+        refuses. A value legal to the permissive gate therefore cannot land, and nothing names
+        the intersection, so an operator reading only the permissive vocabulary writes a value
+        that reds a different gate. Met in practice at the v0.83 cut: a first write used a value
+        in NEITHER set and the stricter gate is the one that refused.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: import both constants and compare the sets.
+        If they are EQUAL the divergence is gone and this lane is moot; if not, the intersection
+        is the only safe vocabulary and that is what the fix must name.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-DISPVOCAB
+
+  - id: RQ-84-FIRSTTOKEN3-REC
+    type: system-arch-component
+    title: "Record: Whether an empty hole for three releases is grounds to decline the issue rather than refuse a fourth time"
+    status: implemented
+    description: >
+        The verdict-prose widening has now been refused three releases running, the last time
+        because the hole it would close is EMPTY — the gate's own escape derivation returns a
+        token for no artifact at all. A fourth refusal on the same ground is an accumulation of
+        the shape this programme measures elsewhere. The deliverable is a DECISION: either the
+        issue is declined with the empty-hole measurement as the reason, or a cost is named that
+        the empty hole does not already answer.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: derive the escape count with the gate's OWN
+        function over the gate's OWN population. If it is NON-ZERO the hole is no longer empty
+        and the widening has a live justification — v0.83 nearly created exactly that condition
+        with the lead words of its own outcome prose, which is why this command reads the gate
+        rather than the artifacts.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-FIRSTTOKEN3
+
+  - id: RQ-84-JESSDIVERGE6-REC
+    type: system-arch-component
+    title: "Record: The three runtime words, or a precise statement of what the reporter must run"
+    status: proposed
+    description: >
+        STILL OPEN and externally relayed. v0.83 read the gravity triple out of the object and
+        recorded a FALSIFIABLE prediction about which slots discriminate; no runtime value was
+        measured, and the drafted reply was surfaced for approval rather than posted. Conduct
+        rule four binds: a release whose only work on an externally reported, still-open defect
+        was hardening the oracle around it does not count as progress on it. The deliverable is
+        the three runtime words, or a precise statement of what the reporter must run to produce
+        them.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: `git grep -n "sp,#" -- artifacts/` and re-
+        read the recorded operand analysis BEFORE writing code. The expression is already PROVEN
+        FAITHFUL and everything addressable from the object is eliminated, so a lane that re-
+        derives the object is repeating finished work rather than advancing it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-JESSDIVERGE6
+
+  - id: RQ-84-LADDER6-REC
+    type: system-arch-component
+    title: "Record: The acceptance ladder, or the auth blocker stated as the human action it is"
+    status: proposed
+    description: >
+        The ladder's measurement predates the current compiler by many minor versions, derived
+        from the tag list. Re-measuring needs the named corpus, whose last known location is a
+        volume that is NOT mounted on the release host; the host holding it refuses the offered
+        keys and ATTEMPTING PASSWORDS STAYS DECLINED. The real blocker is a one-line authorized-
+        keys append, which is a maintainer action outside this repository. NO SUBSTITUTE
+        MEASUREMENT IS TO BE PUBLISHED: a ladder measured over a DIFFERENT corpus, set beside
+        the old one as if it were a trend, is the defect a previous release named. The ladder
+        keeps its date and its stated staleness, which is a true statement, rather than gaining
+        a false freshness.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: check whether the corpus volume is mounted.
+        If it IS, the blocker has cleared and this lane is a measurement rather than a statement
+        of a blocker.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-LADDER6
+
+  - id: RQ-84-MEMLAYER-REC
+    type: system-arch-component
+    title: "Record: Per-memory layering in the static-data region classification, because `--native-pointer-abi` is the path the downstream actually uses"
+    status: proposed
+    description: >
+      EXTERNAL, and the reporter calls it their ONLY REMAINING BLOCKER. The meld half shipped, so a
+      two-domain fuse now produces two memories and the cross-tenant addressing hazard is retired by
+      construction upstream. synth is where the chain stops. The issue is framed around
+      `--safety-bounds mpu` having a path disjoint from multi-memory, but the reporter measured a
+      SECOND disjoint path and it is the one every downstream MCU image passes:
+      `--native-pointer-abi`. The refusal is explicit in the shipped selector — an op on memory k is
+      not lowered under that flag because the static-data region classification is memory-0-only in
+      phase 1 — and their negative control is clean: the same pipeline with a single domain compiles,
+      so the only difference between compiling and refusing is the domain split.
+
+      THE SECOND HALF OF WHAT THEY ASKED HAS ALREADY SHIPPED, which is why this lane is scoped to the
+      first. They reported that two memories reserve 64 KiB-granular extents that fit none of their
+      targets, and asked for a judgement on which half to do first. v0.83's PAGESIZE5 honours a
+      one-byte declared page on `--relocatable` and emits `__synth_mem_size_k` and
+      `__synth_mem_region_k` PER MEMORY rather than for memory 0 alone, so extent sizing is no longer
+      the binding constraint on the flag combination they use. The layering is.
+
+      THIS LANE IS NOT AN ORACLE. Hardening a check around a still-open externally reported defect
+      does not count as progress on it, and the previous release's only work here was a capability on
+      the OTHER half plus the measurement above. The deliverable is that an op on memory k lowers
+      under `--native-pointer-abi`, or a stated reason why the region classification cannot carry
+      per-memory layering in this phase — reported with the reporter's own pipeline, not a synthetic
+      module.
+
+      REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a legitimate
+      outcome, reported with numbers: compile a TWO-memory module with `--relocatable
+      --native-pointer-abi` and confirm the memory-0-only refusal still fires, with a SINGLE-memory
+      negative control through the same pipeline that compiles. If the two-memory case now COMPILES,
+      phase 2 landed elsewhere and this lane is moot. Note that the refusal lives in the selector and
+      not the CLI, so a CLI-level probe can miss it; and a binary whose reported version does not
+      match the workspace cannot answer this at all — the previous release met exactly that and
+      recorded the attempt as UNPROVEN rather than inferring a result.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-MEMLAYER
+
+  - id: RQ-84-NOSHOW2-REC
+    type: system-arch-component
+    title: "Record: The no-show split is an operator judgement with evidence, not a derivation that cannot run"
+    status: proposed
+    description: >
+        The standing instruction is to distinguish a runner no-show from a genuine cancellation
+        by the absent runner and the zero step count. v0.83 measured that those fields do not
+        separate them: a no-show and an operator cancellation are IDENTICAL on conclusion,
+        runner name, runner id, runner group, labels, step count, and on the start time
+        equalling the creation time. What DOES separate them is the SHAPE — an operator cancel
+        produces a CLUSTER of unstarted jobs sharing one completion instant, while a no-show is
+        a LONE unstarted job inside a run whose other jobs ran to completion. The deliverable is
+        to correct the standing instruction and give the operator that evidence, rather than a
+        decision procedure the data cannot support.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: pull one known no-show and one known operator
+        cancellation and diff their job objects field by field. If ANY field differs, the
+        discrimination IS derivable and this lane is moot.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-NOSHOW2
+
+  - id: RQ-84-NOTESPOP-REC
+    type: system-arch-component
+    title: "Record: The release-notes generator states its population or refuses"
+    status: proposed
+    description: >
+        It diffs a base extracted from the paths `rivet.yaml` declares as `sources:` against the
+        LIVE project root, which additionally resolves `externals:` out of an untracked,
+        gitignored store. The two sides do not share a population definition, so every external
+        artifact reads as ADDED: at the v0.83 cut the generator reported over three thousand
+        additions of which all but seventeen belonged to sibling repositories. Its own banner
+        says the lists must not be hand-edited, which turns a population defect into a published
+        one. Options to WEIGH rather than assume: extract BOTH sides from the declared source
+        paths, or REFUSE when the head resolves externals the base cannot.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: run the generator and a SYMMETRIC diff (both
+        sides extracted from the declared `sources:` paths, passing the project roots so
+        `rivet.yaml` is present on each) and compare the added counts. If they AGREE, the defect
+        is already gone and this lane is moot.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-NOTESPOP
+
+  - id: RQ-84-NPM3-REC
+    type: system-arch-component
+    title: "Record: The npm gap, with its blocker stated as the human action it is"
+    status: proposed
+    description: >
+        The package is LIVE on the registry and the failure is publication lag: the published
+        version trails the tagged releases by more than a dozen minor versions, derived from the
+        tag list rather than from arithmetic on the issue title. The publish job fails at its
+        authentication preflight. The remedy is a credential rotation, which lives OUTSIDE this
+        repository and is a maintainer action, so this lane records the measurement and the ask
+        and does not pretend to be able to deliver it.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: query the registry for the published version
+        and compare it against the tag list. If the gap has CLOSED the credential was rotated
+        and this lane is moot.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-NPM3
+
+  - id: RQ-84-PINDEBT9-REC
+    type: system-arch-component
+    title: "Record: An explicit inclusion criterion for a suppression table, because the tripwire is name-scoped"
+    status: proposed
+    description: >
+        CONFIRMED live and paired-controlled at the v0.83 cut: a suppression table whose body is
+        asserted BYTE-IDENTICAL to a live one enters the tree silently under a name the
+        tripwire's regex does not match, leaving both the ratchet and the gate unmoved, while
+        the same bytes under a matching name red the gate. The two layers fail for different
+        reasons — the ratchet derives from an explicit list, so any unlisted table is invisible
+        to it whatever its name, and the tripwire that exists to catch an unlisted table is
+        scoped BY NAME. Widening the regex to every top-level dictionary would sweep unrelated
+        tables into the pinned population, so the deliverable is an explicit INCLUSION CRITERION
+        the operator satisfies when adding a suppression table.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: re-plant a byte-identical suppression table
+        under a non-matching name and run the claim checker. If it now REDS, the gap has closed
+        and this lane is moot.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-PINDEBT9
+
+  - id: RQ-84-RUNNERSHAPE-REC
+    type: system-arch-component
+    title: "Record: Re-point the runner issue at the SHAPE, because its stated shape does not occur"
+    status: proposed
+    description: >
+        The issue names one runner and the condition of failing every job with no steps.
+        Measured over three hundred runs across three and a half days, that shape — a runner
+        ASSIGNED with a zero step count — occurs ZERO times, while a DIFFERENT shape, never
+        assigned at all, occurs hundreds of times. The two real no-shows in the window landed on
+        DIFFERENT pools two minutes apart, which one bad runner cannot produce. The issue as
+        written is not verifiable; re-pointed at the shape it is.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: re-run the two-shape probe over a fresh
+        window. If the runner-assigned shape REAPPEARS and is attributable to a single machine,
+        the original framing was right and only the window was short.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-RUNNERSHAPE
+
+  - id: RQ-84-TWOSOURCE-REC
+    type: system-arch-component
+    title: "Record: The conformance gate reads one slot from the worktree and another from the ref"
+    status: proposed
+    description: >
+        `loop_conformance_check.py` reads the release-identity slot from `Path("Cargo.toml")` —
+        the WORKING TREE — and the changelog slot via `tree_read(self.ref, ...)` — the GIT REF.
+        So one report can say the checkout IS the release being cut while simultaneously saying
+        the notes do not describe it, with both statements true about their own source. Observed
+        at the v0.83 cut with the version bump and the notes written but uncommitted, and
+        resolved by the commit, which is the paired control. The failure message blames the
+        CONTENT when the cause is the SOURCE, so an operator who has just written the section
+        correctly reads it as an error in their own edit. The identity slot's docstring
+        deliberately makes pretag a statement about the worktree, so the remedy is to make the
+        SOURCE EXPLICIT PER SLOT rather than to force one convention on both.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: with a version bump and a CHANGELOG section
+        written and NOT committed, run the conformance checker for the release being cut. If the
+        two slots AGREE, the split is gone and this lane is moot.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-TWOSOURCE
+
+  - id: RQ-84-WIDEFILE7-REC
+    type: system-arch-component
+    title: "Record: The cause is NAMED, or the retry stays out for a fourth release"
+    status: proposed
+    description: >
+        STILL OPEN. v0.83 disassembled the newly-accepted function with the retry applied
+        locally and measured ZERO abs, move and negate instructions across the whole function,
+        with a positive control finding the abs encoding twice in a tiny abs-only module. Sign
+        was proven ORDER-INVARIANT as the exclusive-or of signs, which refutes reassociation as
+        the mechanism, and the multiply multiset was shown intact. The surviving class is a
+        wrong OPERAND from a spill or reload. The tripwire stays armed and the retry stays OUT
+        until the cause is named.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers: re-run the disassembly with the retry applied
+        locally and confirm the abs-encoding count is still zero and the multiply multiset still
+        intact. If an abs encoding APPEARS, the emitter hypothesis is live again and the
+        mechanism class is not settled after all.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-84-WIDEFILE7

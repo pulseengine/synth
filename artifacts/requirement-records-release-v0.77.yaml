@@ -1,0 +1,233 @@
+# Narrative records split from the requirements in artifacts/release-v0.77.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-77-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Recurring N/A: feature-loop steps 1-2 (spar AADL -> WIT) deferred again on spar#445 — filed, not waived"
+    status: proposed
+    description: >
+      Feature-loop steps 1-2 generate WIT from an AADL model in spar. They have been
+      N/A every release since the dependency was recorded, blocked upstream on
+      spar#445. This artifact exists so the deferral stays VISIBLE to the conformance
+      gate rather than becoming an exemption by habit.
+
+      DELIVERABLE: re-verify spar#445 at the v0.77 cut and record the DATE, the state
+      and the last-updated stamp. If it is still open and unchanged, the N/A is filed
+      again with its consecutive count; if it has moved, steps 1-2 come back into
+      scope and this artifact says so.
+
+      REFUTING COMMAND: read the upstream issue's STATE before its BODY, and compare
+      `updatedAt` against `createdAt` rather than trusting the previous release's
+      claim that it is untouched.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-77-ARCHMODEL
+
+  - id: RQ-77-CENSUS-REC
+    type: system-arch-component
+    title: "Record: The literal-table census is prose, not a script — v0.76 marked it UNVERIFIED and an independent reconstruction disagreed"
+    status: implemented
+    description: >
+      v0.76 asserted a census of module-level literal tables across `scripts/**/*.py`
+      and marked the figures UNVERIFIED, because no census script is committed: the
+      predicate exists only as prose. A cold reviewer re-implemented that stated
+      predicate at the same commit and got a DIFFERENT answer, close enough to show
+      the shape is right and far enough to show the prose does not pin it (module-level
+      is ambiguous about class bodies and `if TYPE_CHECKING`; "of constants" is
+      ambiguous about nested containers). Looser readings gave two further answers.
+      The file-count half moved between two commits in the same release.
+
+      WHY IT BELONGS TO THIS THEME. A hand-asserted count of hand-written tables is
+      itself a hand-written table, and the number's subject is whatever the reader's
+      reconstruction of the predicate happens to be.
+
+      DELIVERABLE: commit the census so the number derives from the tree it describes,
+      and let it replace the UNVERIFIED marking. The "N CI-wired drivers" split stays
+      a JUDGEMENT unless the lane can derive it too — saying so is acceptable, quietly
+      promoting it is not.
+
+      REFUTING COMMAND: run the committed census at the v0.76 tag and at HEAD. If it
+      cannot reproduce a figure this release publishes, the census is wrong or the
+      published figure was; establish which BEFORE citing either.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-77-CENSUS
+
+  - id: RQ-77-FALCON2-REC
+    type: system-arch-component
+    title: "Record: The falcon residual is a DIFFERENT defect from the one v0.76 moved, and its diagnostic cites an issue titled about the opposite thing"
+    status: implemented
+    description: >
+      v0.76 moved six of the seven declines on the external reporter's module. The
+      survivor declines on the VFP spill-slot pool, which is a different defect from
+      the value-carrying-branch-at-f32 gap that was fixed. Separately, that
+      diagnostic cites an issue which is CLOSED and titled about the class v0.76 just
+      fixed, and whose thread discusses the pool only to rule it out. The lineage is real —
+      the frame-homing mechanism was adopted as that issue's fix, and the selector
+      names the constant after it — and citing a closed issue is this repo's
+      documented convention. The defect is that a reporter clicking through lands on
+      a closed issue about the opposite thing.
+
+      RULE 4 BINDS, BY NAME. For an externally reported defect that is STILL OPEN, a
+      release whose only work on it was hardening the oracle around it does not count
+      as progress. Either the residual decline MOVES, or the diagnostic stops pointing
+      at an issue titled about the opposite thing, or this lane reports plainly that
+      neither happened. A fifth hardening is NOT delivery.
+
+      REFUTING COMMAND: before scoping, re-measure the residual on the reporter's
+      ATTACHED module with the LITERAL command line from his report, and read the
+      cited issue's STATE before its BODY. v0.76 established that a related issue's
+      GI-FPU-002 is register-file exhaustion rather than the fixed class — do not
+      assume any remaining GI-FPU-002 is the same defect.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-77-FALCON2
+
+  - id: RQ-77-FLOORREGEX-REC
+    type: system-arch-component
+    title: "Record: `[4-9][0-9]*` means 'first digit 4-9', not 'at least 4' — a CI floor whose subject is a digit rather than a magnitude"
+    status: proposed
+    description: >
+      The mutation-survey CI gate asserts its floors with character-class regexes.
+      `[4-9][0-9]*` was written to mean "at least 4"; it means "first digit is 4
+      through 9", so it accepts 4-9, 40-99 and 400-999 and REJECTS 10 through 39. The
+      same shape sits in the `controls=` and `non-killed=` floors, which reject 10-19.
+
+      WHY IT BELONGS TO THIS THEME. The regex matches a real string and reports
+      truthfully about it — the subject is the FIRST DIGIT, not the magnitude the
+      author meant. It has already reddened a healthy result once, when a pinned
+      subset grew from 7 to 10.
+
+      DELIVERABLE: the floors compare NUMBERS. A floor that reds on a healthy growth
+      is the shape this programme calls a gate people route around, and a floor that
+      silently accepts 400 when it meant 4 is the shape it calls a false pass.
+
+      REFUTING COMMAND: the claim is that 10 through 39 are rejected. Run the live
+      regex against `subset=10` and `subset=39` and confirm both fail while
+      `subset=400` passes; if any of the three disagrees, re-derive before scoping.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-77-FLOORREGEX
+
+  - id: RQ-77-PINDEBT5-REC
+    type: system-arch-component
+    title: "Record: Pin debt, fifth consecutive measurement — no pin closed, and an audit of whether a CLOSED pin would even be noticed"
+    status: proposed
+    description: >
+      The known-open pin count is a ratchet that must fall. It has not moved since
+      v0.74.0, and v0.76 reported that plainly rather than waving it off. This lane
+      measures it again and either closes a pin or reports the refusal with the
+      candidate it rejected and why.
+
+      The live value is NOT restated in this description. Read it from `claims.yaml`
+      on the tree being cut, with `claim_check.py claims.yaml --metric`; a second copy
+      of a pinned number in prose is how the "first reduction" falsehood survived
+      v0.74 in four places at once, including inside a 75/75-passing ledger.
+
+      WHY IT IS FILED RATHER THAN ASSUMED: a release that ends with more pins than it
+      began is red, and adding a pin is paid for by closing one or by a written
+      waiver. Filing the measurement keeps the debt VISIBLE to the conformance gate
+      instead of becoming an exemption by habit.
+
+      REFUTING COMMAND: derive the pin count from the oracle sources at the v0.77 cut
+      rather than reading the previous release's figure. A count quoted from the last
+      release is the "number invalidated by the edit that writes it" class, which
+      v0.76 hit when a LATER lane in the same release moved a shared file's count.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-77-PINDEBT5
+
+  - id: RQ-77-PROSEBLIND-REC
+    type: system-arch-component
+    title: "Record: status_evidence R11 reads the structured fields, so a false status claim in an artifact's own PROSE is invisible to it"
+    status: implemented
+    description: >
+      R11 requires an artifact whose delivery commit is on main to carry a claiming
+      status or an explicit disposition, and it is not vacuous. It still cannot see a
+      false statement about the status in the artifact's own prose: v0.68 shipped an
+      artifact whose text said "Status stays `proposed` with `disposition: partial`"
+      while the artifact was `status: implemented` with no disposition.
+
+      WHY IT BELONGS TO THIS THEME. R11's subject is the FIELDS. The contradicting
+      sentence is real text in the same file, and the rule is silent about it — a true
+      verdict about the wrong half of the artifact. The issue also records that the
+      NAIVE rule fires two false positives out of three, so the fix is not "grep the
+      prose".
+
+      DELIVERABLE: either a rule that catches a prose/field contradiction without the
+      false-positive rate that makes it unusable, or a measured finding that no such
+      rule is available and why — v0.74's RQ-74-STALEMSG is the precedent for a lane
+      that set out to build a tripwire and shipped the census that refuted it.
+
+      REFUTING COMMAND: the issue claims the naive rule fires 2 false positives of 3.
+      Implement it and count on the live artifact set BEFORE scoping a fix; if the
+      rate is lower than claimed, the cheap rule may be shippable and the scope
+      changes.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-77-PROSEBLIND
+
+  - id: RQ-77-STDERR-REC
+    type: system-arch-component
+    title: "Record: A refusal's REASON never reached the log — and #1419's stated mechanism (discarded stderr) was not the cause"
+    status: implemented
+    description: >
+      `sys.exit("REFUSE: ...")` writes to stderr and returns 1. `oracle_run.py`
+      captures only stdout, so the reason is dropped: run directly, an oracle prints
+      "REFUSE: parsed to ZERO anchors"; run under the wrapper, the log says only
+      "VACUOUS ... measured 0". The exit code still propagates, so this is NOT a false
+      pass — the cost is that "why" was computed and then thrown away.
+
+      WHY IT BELONGS TO THIS THEME. The wrapper reads a real stream and reports
+      truthfully about it. The wrong one.
+
+      DELIVERABLE: a non-zero exit surfaces stderr in the log the operator reads.
+      Affects every script in the repo that refuses via `sys.exit(str)`, not only the
+      one measured, so the count of affected scripts is part of the deliverable.
+
+      REFUTING COMMAND: run the named oracle directly and under the wrapper, and
+      count REFUSE lines in each. If the wrapper's count is non-zero this artifact is
+      wrong and should be withdrawn rather than worked.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-77-STDERR
+
+  - id: RQ-77-SUBJECT-REC
+    type: system-arch-component
+    title: "Record: A green can be TRUE ABOUT THE WRONG SUBJECT — the release machinery's five instances, and a refusal that makes the class loud"
+    status: implemented
+    description: >
+      v0.76 hit this five times in its own release machinery, each found by accident
+      rather than by a gate: a CI waiter that returned green for the PREVIOUS head
+      after a force-push (its vacuity guard rejected an EMPTY rollup, but the real
+      not-yet-registered shape is the old head's COMPLETE green set); a pipeline whose
+      reported exit code was `tail`'s; a capture floor that printed "per entry" while
+      asserting a UNION; a cancelled-job scan that iterated zero runs and printed
+      "none found"; and an HTTP 403 read as "not published".
+
+      WHY IT IS A CLASS. Each derives its subject from something INCIDENTAL — a
+      query's result set, a pipeline's last stage, a union, a default header — then
+      asserts truthfully about that. Mutation testing cannot find it: the mutation
+      is applied to the subject the author INTENDED, which the check never reads.
+
+      DELIVERABLE: the release machinery's checks REFUSE on a subject mismatch rather
+      than reporting on the wrong one. A derived population of zero is a refusal, not
+      a pass; a verdict about a commit is pinned to that commit's SHA. Acceptance is a
+      subject mismatch being REFUSED, not a subject being printed — a check that
+      prints its subject and carries on has moved the problem into prose.
+
+      REFUTING COMMAND: if the existing guards already catch this, the class is not
+      real. Construct a rollup with a full-but-wrong-subject population and confirm
+      the emptiness guard passes it; if it refuses, this artifact is wrong.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-77-SUBJECT

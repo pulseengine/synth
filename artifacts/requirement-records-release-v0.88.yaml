@@ -1,0 +1,292 @@
+# Narrative records split from the requirements in artifacts/release-v0.88.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-88-ARCHMODEL7-REC
+    type: system-arch-component
+    title: "Record: The recurring steps 1-2 filing is made for this release and found by the matcher"
+    status: implemented
+    description: >
+        The recurring architecture-model filing is a standing obligation; v0.87 found it
+        had lapsed silently once, and it now has a PR-time check. This release files its
+        own.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Run the recurring filing check against this release before filing; if it already
+        passes, the filing exists and the lane reduces to confirming the matcher found
+        this release's and not an older one.
+        CITATION: #1136 is where the recurring filing was analysed. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-ARCHMODEL7
+
+  - id: RQ-88-COMPLIANCE8-REC
+    type: system-arch-component
+    title: "Record: The compliance-on-release trigger blocker is reported at its source"
+    status: implemented
+    description: >
+        Blocked outside this repository: bot-published releases do not trigger on-
+        release workflows.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Re-read whether the compliance workflow ran for this release's tag; derive it
+        from the runs list.
+        CITATION: #1453 is where the trigger gap was analysed. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-COMPLIANCE8
+
+  - id: RQ-88-EXTRACTOR-REC
+    type: system-arch-component
+    title: "Record: The round-two number extractor sees spelled-out numbers and drops citation line numbers"
+    status: implemented
+    description: >
+        The extractor that round two uses to attack round one's figures leaks file-
+        citation line numbers into its queue as quantities, because the artifact-id
+        scrubber runs first, and never sees a number written as a word, although this
+        programme writes its load-bearing counts that way.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Run the extractor on the v0.87 cold-review record and check whether any spelled-
+        out count or any citation line number reaches the queue; if neither does, the
+        lane is moot.
+        CITATION: #1553 is where the two gaps were measured, by the v0.87 round-two audit. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-EXTRACTOR
+
+  - id: RQ-88-FALCON5-REC
+    type: system-arch-component
+    title: "Record: The remaining falcon skip is lowered, or re-measured honestly as not lowered"
+    status: proposed
+    description: >
+        The reporter's optimized module still skips one function at the last measured
+        release, on float register exhaustion after the slot pool has grown. Either a
+        lowering ships, or the pressure is re-measured at this release's binary on the
+        reporter's own module, with its digest matched.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Re-fetch the reporter's attachment only with the maintainer's approval, match
+        the published digests, and compile it at this release's binary; if nothing is
+        skipped, the defect has moved.
+        CITATION: #1318 is the reporter's open issue. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-FALCON5
+
+  - id: RQ-88-JESSDIVERGE10-REC
+    type: system-arch-component
+    title: "Record: The reporter's measured divergence PCs are used to localise the lowering defect"
+    status: implemented
+    description: >
+        The reporter answered on the thread with the six measured PCs and slot
+        addresses; that reply post-dates the v0.87 lane (it was answered by the
+        maintainer on 2026-10-21T19:13:26Z, once the fix was measured). The held
+        reply drafted before it predicts something their measurement refutes, so it must
+        not be posted as written. The lane is to use their figures to localise the
+        defect in this repository's lowering, which is progress on it, not a re-hardened
+        oracle around it.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Read the reporter's latest comment and check whether its slot addresses resolve
+        against the lowered module at this release's binary; if they do not resolve, say
+        why with numbers before building on them. Never correct the reporter's figures;
+        work from them.
+        CITATION: #1436 carries the reporter's measurement. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-JESSDIVERGE10
+
+  - id: RQ-88-LADDER10-REC
+    type: system-arch-component
+    title: "Record: The acceptance ladder is re-measured on the corpus that is already present"
+    status: implemented
+    description: >
+        The v0.87 cold review found the 243-module corpus present on the release machine
+        at the ladder's own last-known path with every manifest entry verifying, while
+        four releases had carried the ladder as blocked on a key only the maintainer
+        could add. The blocker was carried, not measured. So the ladder can be re-
+        measured now, per backend and per invocation rung, at this release's binary.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Re-verify the manifest from the corpus's modules directory with a positive
+        control; if it no longer verifies, or the path is gone, the lane reverts to
+        blocked with that measurement. Then check that the census script the ladder
+        names still runs at a version-matched binary before trusting any rung figure it
+        prints.
+        CITATION: #1432 is where the stale ladder was analysed. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-LADDER10
+
+  - id: RQ-88-MEMLAYER5-REC
+    type: system-arch-component
+    title: "Record: The reporter's named blocker, native-pointer-abi with no per-memory layering, is costed or lifted"
+    status: implemented
+    description: >
+        The multi-memory reporter's latest comment names the --native-pointer-abi
+        refusal as what blocks them: the static-data region classification has no per-
+        memory layering in phase one. v0.87 named --safety-bounds instead, and the
+        review corrected that. This lane works on the blocker the reporter actually
+        reported. A release whose only work here is measurement is not progress on it.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Re-run the reporter's own compile command from their comment at this release's
+        binary, on the two-domain module it names; if it compiles, the blocker has moved
+        and the lane re-scopes to what refuses next. Re-read the downstream answer with
+        git grep for the refusal's symbol over artifacts/ before writing any code.
+        CITATION: #1145 carries the reporter's measurement and the refusal text. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-MEMLAYER5
+
+  - id: RQ-88-NPACONST-REC
+    type: system-arch-component
+    title: "Record: --native-pointer-abi never bakes a constant static address as a raw linear-memory offset off R11"
+    status: implemented
+    description: >
+        Under --native-pointer-abi R11 is 0, so a wasm static is reachable only through
+        its __synth_wasm_data relocation (retargeted to __synth_wasm_seg_K on the mixed
+        split). The selector relocated a constant address in three places only: the
+        i32.const rewrite gated on a stack-pointer global, the #359 dynamic offset path
+        (also gated on it), and the i32 const-address fold, which stopped at the 0xFFF
+        imm12 limit. Every other constant address was emitted as movw rX,#addr; ldr
+        [fp, rX] and read absolute addr. Found when RQ-88-VERWIDTH made
+        multi_segment_static_data.wat compile on --native-pointer-abi and five of its
+        exports read wrong bytes.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Establish from the source, not the harness, what R11 holds under
+        --native-pointer-abi for a module with no stack-pointer global. If it is the
+        linear-memory base, the baked form is correct and the wrong exports are a harness
+        artefact: say so and stop. Otherwise reproduce the wrong values against wasmtime
+        at the pre-fix binary before changing anything.
+        CITATION: #1568 is where the defect and its open residue are analysed. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-NPACONST
+
+  - id: RQ-88-NPM7-REC
+    type: system-arch-component
+    title: "Record: The npm publish blocker is reported at its source rather than re-measured"
+    status: proposed
+    description: >
+        Blocked outside this repository: credential rotation.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Re-read the registry at the source; derive the published version rather than
+        carrying it.
+        CITATION: #1460 is where the blocker was analysed. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-NPM7
+
+  - id: RQ-88-PREPBUMP-REC
+    type: system-arch-component
+    title: "Record: A release-prep PR cannot omit the workspace version bump while every PR gate stays green"
+    status: implemented
+    description: >
+        The v0.87 release-prep PR shipped the 0.87.0 CHANGELOG section with the
+        workspace still at 0.86.0, and every gate on it and on the next PR passed. Only
+        the pretag conformance step 0 caught it, at the tag ritual, so the bump cost a
+        third PR and a further full CI cycle. A gate that can only speak after every
+        lane has merged is the predecessor's theme in a new place.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Build a scratch tree whose topmost CHANGELOG release section names a version the
+        workspace does not carry, and run every required context by name; if any reds,
+        the lane is moot. Then confirm the OTHER edge: an ordinary mid-release tree,
+        whose topmost section is the PREVIOUS release, must stay green, or the remedy
+        reds every PR and gets routed around.
+        CITATION: #1550 is where the omission was measured, at the v0.87 cut. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-PREPBUMP
+
+  - id: RQ-88-STRICTWIRE-REC
+    type: system-arch-component
+    title: "Record: The workflow strictness check runs from a workflow that survives a broken ci.yml"
+    status: implemented
+    description: >
+        The workflow strictness check refuses the duplicate-key splice that made four
+        pushes run no CI, and is wired into nothing. A check inside ci.yml cannot catch
+        a ci.yml that does not parse, but a separate workflow can, and one such workflow
+        did run on every broken sha.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Plant a duplicate run key in ci.yml on a scratch branch, push it, and list which
+        workflows produce jobs; if any existing workflow already runs the strictness
+        check and reds, the lane is moot.
+        CITATION: #1552 is where the wiring gap was measured. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-STRICTWIRE
+
+  - id: RQ-88-VERWIDTH-REC
+    type: system-arch-component
+    title: "Record: The static-data addressing validator spans each relocation at its proven access width, not a blanket 8 bytes"
+    status: implemented
+    description: >
+        VCR-VER-003 spanned every static-data relocation as a possible 8-byte
+        access. gale's meld-fused gust:os composite carries a 1-byte load8_u /
+        store8 constructor guard at linmem 0xe0c, in a 1-byte segment declared
+        after the segment that follows it at 0xe10. Span bytes +4..+7 fell in that
+        neighbour, so the validator refused a correct image. The fix takes each
+        relocation's width from the instruction that uses it, and keeps the
+        conservative maximum only where the width is genuinely unknown.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Reproduce the reporter's shape hermetically, a 1-byte segment immediately
+        followed in linear memory by a segment declared earlier, accessed with
+        load8_u / store8 at its byte, and show it is refused at the pre-fix binary.
+        Then show that a 1-byte access cannot read further than its byte, or report
+        the measurement that shows it can.
+        CITATION: #1563 carries the reporter's measurement. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-VERWIDTH
+
+  - id: RQ-88-WIDTHPIN-REC
+    type: system-arch-component
+    title: "Record: The multi-memory width pin reds when the selector's dispatch pattern narrows"
+    status: implemented
+    description: >
+        The width pin's derivation matches every variant in the selector arm, including
+        the inner mapping lines, so removing a width from the dispatch pattern alone
+        leaves the family unchanged and the self-test green. The pin does not red in the
+        one direction it exists to catch.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
+        legitimate outcome, reported with numbers:
+        Remove one reporter-used width from the dispatch pattern in a scratch copy of
+        the selector and run the pin's self-test; if it reds by name, the defect is
+        already gone and the lane is moot.
+        CITATION: #1551 is where the paired control was measured. The number names where the matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-88-WIDTHPIN

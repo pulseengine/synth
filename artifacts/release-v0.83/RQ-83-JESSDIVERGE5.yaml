@@ -5,43 +5,7 @@ artifacts:
     status: proposed
     title: "The gravity triple READ OUT OF THE OBJECT: three slots are the DIRECTION, the discriminating operands are the ACCUMULATORS, and vel-d is a bit-exact fit"
     description: >
-      THE ASK WAS POINTING AT THE WRONG THREE WORDS, and reading the object says which three.
-      This artifact planned to obtain the runtime values of `[sp,#152]`, `[sp,#208]` and
-      `[sp,#232]`. Disassembling `ekf@0.10.0#estimate` shows all three are the MULTIPLICAND of a
-      `x 9.81`, in three copies of one shape:
-
-        vldr s8, [sp,#<accum>] ; vldr s9, [sp,#<slot>] ; movw/movt ip = 0x411CF5C3 (+9.81)
-        vmov s10, ip ; vmul.f32 s11, s9, s10 ; vadd.f32 s9, s8, s11 ; str -> linmem
-
-      so each slot is the gravity DIRECTION component and the OTHER operand is an accumulator.
-      Derived pairs, with the hand-read block at 0x24a4 as the extractor's positive control:
-      (accum [sp,#200], slot [sp,#152]) -> +940; ([sp,#216], [sp,#232]) -> +936;
-      ([sp,#192], [sp,#208]) -> +944.
-
-      AND THE REPORTER'S PUBLISHED TICK-1 WORDS FIT ONE MECHANISM EXACTLY. If the three
-      ACCUMULATORS read zero, only the gravity term survives: the down axis becomes
-      `0 + 1.0 x 9.81 = 9.81`, integrated as `9.81 x 0.001`, whose f32 bits are 0x3C20BA20 —
-      BIT-IDENTICAL to the `vel-d` the reporter measured on Renode, QEMU and i.MX RT1176 alike.
-      The north and east axes become `0 + 0.0 x 9.81 = 0`, which is exactly the zeros measured,
-      while wasmtime's non-zero north/east come from that same accumulator. `pos-d` fits
-      `(g x dt) x dt / 2` to 5 significant figures. FOUR of four published words, ONE cause.
-
-      THIS IS HYPOTHESIS THREE AND IS RECORDED AS A FALSIFIABLE PREDICTION, NOT A CAUSE. The
-      first two were refuted — "an identity rotation" by the reporter's tick-16 numbers, "a
-      lagged attitude read" by the reporter's own TCG tracer showing the quaternion
-      BIT-IDENTICAL at every tick. Both were claims about STATE; this one is about the
-      TRANSLATIONAL COMPUTATION, which is where the previous refutation pointed, and it does not
-      contradict the quaternion agreeing. What is MEASURED is the expression shape and the
-      arithmetic fit. What is NOT measured is any runtime value, so the write-up states a
-      predicted value per slot and the conditions that refute it.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact:
-      `python3 scripts/repro/jessdiverge3_gravity_faithful_1436.py --self-test` (expect 9
-      assertions, 0 failures) and `gh issue view 1436 --json comments --jq '.comments|length'` —
-      if it is no longer 10 the reporter replied and that reply OUTRANKS this plan.
-
-      MEASURED, NEITHER REFUTED: the self-test is 9 assertions / 0 failures, and #1436 stands at
-      10 comments with the last dated 2026-10-02 from the reporter via the relay prefix.
+      The #1436 divergence record shall name a cause for the `ekf@0.10.0#estimate` divergence backed by measured runtime values of the three accumulator slots `[sp,#200]`, `[sp,#216]` and `[sp,#192]`.
     tags:
       - feature-loop
       - external

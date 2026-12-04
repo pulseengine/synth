@@ -5,22 +5,7 @@ artifacts:
     status: implemented
     title: "A refusal's REASON never reached the log — and #1419's stated mechanism (discarded stderr) was not the cause"
     description: >
-      `sys.exit("REFUSE: ...")` writes to stderr and returns 1. `oracle_run.py`
-      captures only stdout, so the reason is dropped: run directly, an oracle prints
-      "REFUSE: parsed to ZERO anchors"; run under the wrapper, the log says only
-      "VACUOUS ... measured 0". The exit code still propagates, so this is NOT a false
-      pass — the cost is that "why" was computed and then thrown away.
-
-      WHY IT BELONGS TO THIS THEME. The wrapper reads a real stream and reports
-      truthfully about it. The wrong one.
-
-      DELIVERABLE: a non-zero exit surfaces stderr in the log the operator reads.
-      Affects every script in the repo that refuses via `sys.exit(str)`, not only the
-      one measured, so the count of affected scripts is part of the deliverable.
-
-      REFUTING COMMAND: run the named oracle directly and under the wrapper, and
-      count REFUSE lines in each. If the wrapper's count is non-zero this artifact is
-      wrong and should be withdrawn rather than worked.
+      `scripts/oracle_run.py` shall print the refusal reason of an oracle that exits non-zero into the log, as tested by `scripts/test_oracle_run.py`.
     tags:
       - process
       - feature-loop
