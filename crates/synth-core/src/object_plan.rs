@@ -45,6 +45,13 @@ pub struct ObjectFunction {
     /// is branched INTO at slot+4, never called at slot+0, and typing it as a
     /// function would misdescribe the object to any consumer.
     pub is_object: bool,
+    /// #1726: export names among `symbols[1..]` that are planned LOCAL
+    /// instead of GLOBAL (`--local-export`). The symbol is still placed, so
+    /// this object's relocations still bind to it; only cross-object
+    /// resolution stops seeing it. The locals-first order below keeps the
+    /// ELF `sh_info` / Mach-O `LC_DYSYMTAB` partition right. Empty (the
+    /// default) leaves the plan unchanged.
+    pub local_symbols: Vec<String>,
 }
 
 impl ObjectFunction {
@@ -55,6 +62,7 @@ impl ObjectFunction {
             code,
             relocations,
             is_object: false,
+            local_symbols: Vec::new(),
         }
     }
 }
@@ -260,7 +268,7 @@ pub fn plan_object(
         // #1180: `symbols[0]` is the in-object label (LOCAL); the rest are
         // export names (GLOBAL) — see `ObjectFunction::symbols`.
         for (k, sym) in f.symbols.iter().enumerate() {
-            let binding = if k == 0 {
+            let binding = if k == 0 || f.local_symbols.contains(sym) {
                 SymbolBinding::Local
             } else {
                 SymbolBinding::Global
@@ -764,6 +772,51 @@ mod tests {
                     .collect::<Vec<_>>()
             })
             .collect()
+    }
+
+    /// #1726: a name in `local_symbols` is planned LOCAL, moves into the
+    /// locals-first prefix (`local_count`), and a relocation against it still
+    /// resolves to it through the permutation; the other export name of the
+    /// same function stays GLOBAL. Empty `local_symbols` plans as before.
+    #[test]
+    fn local_symbols_are_planned_local_and_ordered_first_1726() {
+        let funcs = |local: &[&str]| {
+            let mut f = ObjectFunction::code(
+                vec!["func_0".into(), "cabi_realloc".into(), "alias".into()],
+                vec![0x90; 4],
+                vec![],
+            );
+            f.local_symbols = local.iter().map(|s| s.to_string()).collect();
+            let caller = ObjectFunction::code(
+                vec!["func_1".into(), "run".into()],
+                vec![0x90; 8],
+                vec![CodeRelocation::site(
+                    2,
+                    "cabi_realloc",
+                    RelocKind::AArch64Call26,
+                    0,
+                )],
+            );
+            vec![f, caller]
+        };
+        let bind = |p: &ObjectPlan, n: &str| {
+            p.symbols
+                .iter()
+                .find(|s| s.name == n)
+                .map(|s| s.binding)
+                .unwrap()
+        };
+        let plain = plan_object("test", &funcs(&[]), &DataBlob::default(), &[]).unwrap();
+        assert_eq!(bind(&plain, "cabi_realloc"), SymbolBinding::Global);
+        assert_eq!(plain.local_count(), 2);
+
+        let p = plan_object("test", &funcs(&["cabi_realloc"]), &DataBlob::default(), &[]).unwrap();
+        assert_eq!(bind(&p, "cabi_realloc"), SymbolBinding::Local);
+        assert_eq!(bind(&p, "alias"), SymbolBinding::Global);
+        assert_eq!(bind(&p, "run"), SymbolBinding::Global);
+        assert_eq!(p.local_count(), 3, "locals-first prefix grows by one");
+        assert_eq!(p.symbols[p.relocs[0].symbol].name, "cabi_realloc");
+        assert_eq!(p.text, plain.text, "the code is unchanged");
     }
 
     #[test]

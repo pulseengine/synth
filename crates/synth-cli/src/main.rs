@@ -385,6 +385,23 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = ObjectFormatArg::Elf)]
         object_format: ObjectFormatArg,
 
+        /// #1726: bind the wasm export NAME as a LOCAL symbol (`STB_LOCAL`)
+        /// in the relocatable object instead of GLOBAL. Repeatable. The
+        /// function is still compiled and every in-object call, table slot
+        /// and relocation still reaches it; only cross-object resolution
+        /// stops seeing the name — so two objects that both export, say,
+        /// `cabi_realloc` link into one image without `objcopy
+        /// --localize-symbol`. Applies per NAME (another export name of the
+        /// same function stays GLOBAL). Accepted on relocatable output of
+        /// the ARM (Thumb-2 / A32) and AArch64 backends; REFUSED loudly when
+        /// NAME is not an export of the module, when NAME is `__synth_start`,
+        /// on a self-contained image, on the single-function path, and on
+        /// the riscv, x86_64 and transpiler backends. Recorded in the
+        /// `--emit-provenance` sidecar (`local_exports`) and the `--sbom`
+        /// metadata (`synth:local-export`).
+        #[arg(long = "local-export", value_name = "NAME")]
+        local_export: Vec<String>,
+
         /// RQ-59-DATASEG (#1041): declare that the EMBEDDER populates memory
         /// 0's active data segments at instantiation (from the wasm module it
         /// already holds), so the ARM relocatable object may ship WITHOUT
@@ -902,6 +919,7 @@ fn main() -> Result<()> {
             builtins,
             relocatable,
             object_format,
+            local_export,
             embedder_data_init,
             embedder_global_init,
             embedder_runs_start,
@@ -977,6 +995,7 @@ fn main() -> Result<()> {
                     ("--emit-memory-facts", emit_memory_facts),
                     ("--memory-domain", !memory_domain.is_empty()),
                     ("--mpu-layout", mpu_layout.is_some()),
+                    ("--local-export", !local_export.is_empty()),
                 ]
                 .into_iter()
                 .filter_map(|(name, given)| given.then_some(name))
@@ -1129,6 +1148,7 @@ fn main() -> Result<()> {
                 proven_safe,
                 allow_skipped_exports,
                 mpu_layout,
+                &local_export,
             )?;
 
             // RQ-91-MPUENFORCE (#1145): the facts are read back from the
@@ -1539,6 +1559,151 @@ fn refuse_unemittable_export_names<'a>(
     Ok(())
 }
 
+/// #1726: the `--local-export` refusals that need no decoded module — the
+/// backend and the path. Only two writers can bind an export name LOCAL: the
+/// ARM relocatable builder (`build_relocatable_elf`, Thumb-2 and A32) and the
+/// shared object plan the AArch64 ELF and Mach-O writers consume
+/// (`synth_core::object_plan::plan_object`). Everywhere else the flag would
+/// be a silent no-op, so it is refused BY NAME. Empty `names`: always `Ok`.
+fn refuse_local_export_request(
+    names: &[String],
+    backend: &str,
+    use_all_exports: bool,
+    single_root: &Option<SingleRoot>,
+) -> Result<()> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let listed = names.join(", ");
+    match backend {
+        "arm" | "aarch64" => {}
+        "riscv" => anyhow::bail!(
+            "--local-export {listed} is refused on the 'riscv' backend: the RV32 \
+             relocatable writer binds every function symbol GLOBAL (it has no \
+             LOCAL symbols and no locals-first ordering), so it cannot keep an \
+             export file-local. Supported on -b arm and -b aarch64 (#1726)"
+        ),
+        other => anyhow::bail!(
+            "--local-export {listed} is refused on the '{other}' backend: only the \
+             ARM (Thumb-2 / A32) and AArch64 relocatable writers can bind an export \
+             symbol LOCAL (#1726)"
+        ),
+    }
+    if !use_all_exports && single_root.is_none() {
+        anyhow::bail!(
+            "--local-export {listed} is refused on the single-function path \
+             (--func-index / --func-name without an ARM --relocatable object): it \
+             builds a synth-owned image or a one-function wrapper whose symbol \
+             rules are not the module object's. Compile the whole module with \
+             --relocatable (#1726)"
+        );
+    }
+    Ok(())
+}
+
+/// #1726: check every `--local-export` NAME against the export names this
+/// object places and return them deduplicated in first-given order. Refused:
+/// a name that is not one (a typo would otherwise localize nothing and the
+/// duplicate-symbol link error would come back with no hint why);
+/// `__synth_start`, the `--embedder-runs-start` entry the embedder must call
+/// from outside by construction; and a set that would leave nothing to link
+/// against — the requested root of a single-function `--relocatable` compile
+/// (`root`), or, on the whole-module path, every export name. synth defines
+/// no other export-like symbol an embedder is obliged to reach: the
+/// `__synth_` prefix is refused as an export name (#1746), and no path emits
+/// an async-edge export.
+fn resolve_local_exports(
+    names: &[String],
+    functions: &[FunctionOps],
+    root: Option<&SingleRoot>,
+) -> Result<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for name in names {
+        if name == EMBEDDER_START_SYMBOL {
+            anyhow::bail!(
+                "--local-export {name} is refused: `{name}` is the start-function \
+                 entry the embedder must call from outside the object \
+                 (--embedder-runs-start, #1046), so it cannot be file-local (#1726)"
+            );
+        }
+        if !functions
+            .iter()
+            .any(|f| f.export_name.is_some() && exports_as(f, name))
+        {
+            let mut known: Vec<&str> = functions
+                .iter()
+                .filter(|f| f.export_name.is_some())
+                .flat_map(|f| f.export_name.iter().chain(&f.export_aliases))
+                .map(String::as_str)
+                .collect();
+            known.sort_unstable();
+            known.dedup();
+            let scope = if root.is_some() {
+                "the requested root and its callees export"
+            } else {
+                "the module exports"
+            };
+            anyhow::bail!(
+                "--local-export {name} is refused: no function this object places \
+                 is exported as {name:?} ({scope}: {}) (#1726)",
+                known.join(", ")
+            );
+        }
+        if !out.contains(name) {
+            out.push(name.clone());
+        }
+    }
+    if out.is_empty() {
+        return Ok(out);
+    }
+    let names_of = |f: &FunctionOps| -> Vec<String> {
+        f.export_name
+            .iter()
+            .chain(&f.export_aliases)
+            .cloned()
+            .collect()
+    };
+    let stays_global = |f: &FunctionOps| names_of(f).iter().any(|n| !out.contains(n));
+    let leaves_nothing = match root {
+        Some(SingleRoot::Name(n)) => out.contains(n),
+        Some(SingleRoot::Index(i)) => functions
+            .iter()
+            .find(|f| f.index == *i)
+            .is_some_and(|f| !stays_global(f)),
+        None => !functions
+            .iter()
+            .any(|f| f.export_name.is_some() && stays_global(f)),
+    };
+    if leaves_nothing {
+        let what = if root.is_some() {
+            "the function --func-name/--func-index selected"
+        } else {
+            "every export of the module"
+        };
+        anyhow::bail!(
+            "--local-export {} is refused: it would bind {what} LOCAL, leaving the \
+             relocatable object with nothing a host can link against (#1726)",
+            out.join(", ")
+        );
+    }
+    Ok(out)
+}
+
+/// #1726: `--local-export` on an output that is not a relocatable object —
+/// a self-contained image is already linked, so a symbol binding there
+/// changes nothing anyone resolves against. Refused rather than ignored.
+fn refuse_local_export_on_image(local_exports: &[String], image: &str) -> Result<()> {
+    if local_exports.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "--local-export {} is refused: this compile produces {image}, not a \
+         relocatable object, so there is no cross-object symbol resolution to \
+         keep the export out of. Pass --relocatable (#1726)",
+        local_exports.join(", ")
+    )
+}
+
 /// #1746: `name` is one of `f`'s export names — the primary or an alias.
 fn exports_as(f: &FunctionOps, name: &str) -> bool {
     f.export_name.as_deref() == Some(name) || f.export_aliases.iter().any(|a| a == name)
@@ -1559,6 +1724,12 @@ struct ElfFunction {
     /// apart from `name != func_N`, which misreads an export spelled like its
     /// own label as internal and bound it LOCAL.
     exported: bool,
+    /// #1726: the export names of this function (`name` and/or entries of
+    /// `export_aliases`) that `--local-export` binds `STB_LOCAL` instead of
+    /// GLOBAL. The ARM relocatable builder and the AArch64 object plan read
+    /// it; every other writer is refused before it is reached. Empty (no
+    /// flag) leaves every object byte-identical.
+    local_exports: Vec<String>,
     /// #394 Tier-1.x: the developer-facing name from the wasm `name` custom
     /// section (present for internal functions too, unlike the export name).
     /// Consumed ONLY by the `--debug-line` `DW_TAG_subprogram` emit — symbol
@@ -2127,6 +2298,8 @@ fn emit_sbom(
     target_spec: &TargetSpec,
     backend_name: &str,
     imports: &[ImportEntry],
+    // #1726: the `--local-export` names (empty on every other path).
+    local_exports: &[String],
 ) -> Result<()> {
     let inputs = synth_core::SbomInputs {
         synth_version: env!("CARGO_PKG_VERSION"),
@@ -2142,7 +2315,8 @@ fn emit_sbom(
     // #1293: record every SYNTH_* lever set for this build.
     let timestamp = synth_core::sbom::build_timestamp_rfc3339().map_err(|e| anyhow::anyhow!(e))?;
     let sbom = synth_core::CycloneDxSbom::new(&inputs, timestamp)
-        .with_build_environment(&synth_core::sbom::synth_build_environment());
+        .with_build_environment(&synth_core::sbom::synth_build_environment())
+        .with_local_exports(local_exports);
     std::fs::write(sbom_path, sbom.to_json())
         .with_context(|| format!("Failed to write SBOM: {}", sbom_path.display()))?;
     info!(
@@ -2221,6 +2395,8 @@ fn compile_command(
     allow_skipped_exports: bool,
     // RQ-91-MPUENFORCE (#1145): `--mpu-layout`, or `None` (byte-identical).
     mpu_layout: Option<synth_core::memory_facts::MpuLayout>,
+    // #1726: `--local-export` names (empty = every export GLOBAL, byte-identical).
+    local_exports: &[String],
 ) -> Result<()> {
     // Validate backend exists
     let registry = build_backend_registry();
@@ -2324,6 +2500,8 @@ fn compile_command(
         );
     }
 
+    refuse_local_export_request(local_exports, backend.name(), use_all_exports, &single_root)?;
+
     if use_all_exports || single_root.is_some() {
         return compile_all_exports(
             input,
@@ -2359,6 +2537,7 @@ fn compile_command(
             allow_skipped_exports,
             single_root,
             mpu_layout,
+            local_exports,
         );
     }
 
@@ -3014,6 +3193,7 @@ fn compile_command(
                     target_spec,
                     backend_name,
                     &sbom_imports,
+                    &[], // #1726: the single-function path refuses --local-export
                 )?;
             }
             _ => {
@@ -4949,6 +5129,8 @@ fn compile_all_exports(
     single_root: Option<SingleRoot>,
     // RQ-91-MPUENFORCE (#1145): `--mpu-layout`, or `None` (byte-identical).
     mpu_layout: Option<synth_core::memory_facts::MpuLayout>,
+    // #1726: `--local-export` names, bound STB_LOCAL by the relocatable writers.
+    local_exports: &[String],
 ) -> Result<()> {
     let path = input.context("--all-exports requires an input file")?;
 
@@ -6061,6 +6243,8 @@ fn compile_all_exports(
             )
         })
     };
+    // #1726: every `--local-export` must name an export of this module.
+    let local_exports = resolve_local_exports(local_exports, &all_exports, single_root.as_ref())?;
 
     info!("Found {} exported functions:", all_exports.len());
     for f in &all_exports {
@@ -6999,6 +7183,17 @@ fn compile_all_exports(
                 aliases
             },
             exported: func.export_name.is_some(),
+            // #1726: which of this function's export names `--local-export`
+            // binds LOCAL. Empty without the flag (byte-identical).
+            local_exports: if func.export_name.is_some() {
+                local_exports
+                    .iter()
+                    .filter(|n| exports_as(func, n))
+                    .cloned()
+                    .collect()
+            } else {
+                Vec::new()
+            },
             // #394 Tier-1.x: thread the `name`-section name through for the
             // DWARF subprogram DIE (internal functions get their REAL name).
             debug_name: func.debug_name.clone(),
@@ -7812,6 +8007,7 @@ fn compile_all_exports(
             mpu_layout,
         )?
     } else if cortex_m {
+        refuse_local_export_on_image(&local_exports, "a self-contained Cortex-M image")?;
         // #1640: the Cortex-M image (vector table + Thumb Reset_Handler) can
         // only enter Thumb code — see `refuse_a32_cortex_m_image`.
         refuse_a32_cortex_m_image(target_spec)?;
@@ -7853,6 +8049,7 @@ fn compile_all_exports(
         resolved_in_place = resolved;
         elf
     } else {
+        refuse_local_export_on_image(&local_exports, "a self-contained A32 image")?;
         // #1645: the self-contained A32 builder patches every internal
         // ArmCall `bl` in place (or refuses) and reports how many it patched.
         let (elf, resolved) = build_multi_func_simple_elf(&compiled_funcs, target_spec)?;
@@ -7893,6 +8090,7 @@ fn compile_all_exports(
             target_spec,
             backend.name(),
             &all_imports,
+            &local_exports,
         )?;
     }
 
@@ -8076,7 +8274,9 @@ fn compile_all_exports(
 
     // VCR-DEC-003 (#396): write the synth-provenance-v1 sidecar next to the
     // output (`<output>.provenance.json`). Additive; the ELF is unchanged.
-    if let Some(pm) = provenance_map {
+    if let Some(mut pm) = provenance_map {
+        // #1726: the symbol-binding edit `--local-export` made, recorded.
+        pm.local_exports = local_exports.clone();
         let sidecar = provenance_sidecar_path(&output);
         std::fs::write(&sidecar, pm.to_json())
             .with_context(|| format!("Failed to write provenance map: {}", sidecar.display()))?;
@@ -9529,10 +9729,15 @@ fn build_relocatable_elf(
         // like its own label is exported (one GLOBAL symbol, which is also the
         // label in-object calls relocate against).
         let is_exported = func.exported;
+        // #1726: `--local-export` keeps a named export file-local. The symbol
+        // still exists (in-object relocations bind to it by index, and the
+        // builder's locals-first sort keeps `sh_info` right); only the
+        // host linker's cross-object resolution stops seeing it.
+        let localized = |n: &String| func.local_exports.contains(n);
         let export_sym = Symbol::new(&func.name)
             .with_value(func_offsets[i])
             .with_size(func.code.len() as u32)
-            .with_binding(if is_exported {
+            .with_binding(if is_exported && !localized(&func.name) {
                 SymbolBinding::Global
             } else {
                 SymbolBinding::Local // #656: internal helper — file-local
@@ -9566,7 +9771,11 @@ fn build_relocatable_elf(
             let alias_sym = Symbol::new(alias)
                 .with_value(func_offsets[i])
                 .with_size(func.code.len() as u32)
-                .with_binding(SymbolBinding::Global)
+                .with_binding(if localized(alias) {
+                    SymbolBinding::Local // #1726
+                } else {
+                    SymbolBinding::Global
+                })
                 .with_type(SymbolType::Func)
                 .with_section(4);
             elf_builder.add_symbol(alias_sym);
@@ -11872,7 +12081,10 @@ fn build_multi_func_aarch64_elf(
             symbols.extend(f.export_aliases.iter().cloned());
             // #851: forward the call relocations so `bl func_N` sites resolve
             // via `.rela.text` (these were dropped pre-#851).
-            A64ElfFunction::code(symbols, f.code.clone(), f.relocations.clone())
+            let mut obj = A64ElfFunction::code(symbols, f.code.clone(), f.relocations.clone());
+            // #1726: `--local-export` names, planned LOCAL by `plan_object`.
+            obj.local_symbols = f.local_exports.clone();
+            obj
         })
         .collect();
     let mut a64_funcs = a64_funcs;
@@ -13138,6 +13350,7 @@ mod tests {
             name: "decide".to_string(),
             export_aliases: Vec::new(),
             exported: true,
+            local_exports: Vec::new(),
             debug_name: None,
             wasm_index: 0,
             num_imports: 0,
@@ -13262,6 +13475,7 @@ mod tests {
             name: "decide".to_string(),
             export_aliases: Vec::new(),
             exported: true,
+            local_exports: Vec::new(),
             debug_name: None,
             wasm_index: 0,
             num_imports: 0,
@@ -13373,6 +13587,7 @@ mod tests {
             name: "stack_push_decide".to_string(),
             export_aliases: Vec::new(),
             exported: true,
+            local_exports: Vec::new(),
             debug_name: None,
             wasm_index: 0,
             num_imports: 0,
@@ -13904,6 +14119,7 @@ mod tests {
             name: name.to_string(),
             export_aliases: Vec::new(),
             exported: true,
+            local_exports: Vec::new(),
             debug_name: None,
             wasm_index: idx,
             num_imports: 0,

@@ -417,6 +417,7 @@ fn plan_table(input: &PlanInputs) -> Result<ElfFunction, String> {
         code,
         relocations,
         is_object: true,
+        local_symbols: Vec::new(),
     })
 }
 

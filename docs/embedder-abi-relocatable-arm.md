@@ -373,6 +373,26 @@ start function at instantiation.
   `R_ARM_THM_CALL` is the expected shape. Read the symbol table by section
   TYPE (`SHT_SYMTAB`), not name: the ARM builder emits its symtab with an
   empty section name.
+- **Keeping an export out of the link: `--local-export NAME` (#1726).**
+  Every wasm export name is a GLOBAL symbol, so two objects that export the
+  same name — every wit-bindgen core exports `cabi_realloc` and
+  `cabi_realloc_wit_bindgen_<ver>` — fail a co-link with `duplicate symbol:
+  cabi_realloc`. `--local-export NAME` (repeatable) binds that export name
+  `STB_LOCAL` instead, in synth, so no `objcopy --localize-symbol` step is
+  needed after it. The function is still compiled and placed, in-object
+  calls and table slots still reach it (they relocate against `func_N` or
+  the symbol by index), the locals-first order and `sh_info` stay right, and
+  `.text` is byte-identical to the compile without the flag. It applies per
+  NAME: another export name of the same function stays GLOBAL unless named
+  too. The edit is recorded in the `--emit-provenance` sidecar
+  (`"local_exports"`) and the `--sbom` metadata (`synth:local-export`).
+  REFUSED, non-zero exit: a NAME the object does not export, `__synth_start`
+  (the embedder must reach it), a set that would leave nothing GLOBAL to
+  link against, a self-contained image, and the RV32 and x86-64 backends
+  (the AArch64 writer supports it, [its ABI](embedder-abi-relocatable-aarch64.md)).
+  Pinned by `crates/synth-cli/tests/local_export_1726.rs` (a real-linker
+  co-link, red without the flag) and executed against kiln by
+  `crates/synth-oracle/tests/local_export_1726_oracle.rs`.
 - **Multi-result functions are not part of this ABI (#1450).** No return
   convention is defined for a function with more than one result, so synth
   refuses to emit one as an entry point: an exported multi-result function,

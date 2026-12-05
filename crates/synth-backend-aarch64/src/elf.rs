@@ -323,6 +323,7 @@ mod tests {
                     0,
                 )],
                 is_object: true,
+                local_symbols: Vec::new(),
             },
         ])
         .expect("elf build");
@@ -615,6 +616,7 @@ mod tests {
                         0,
                     )],
                     is_object: true,
+                    local_symbols: Vec::new(),
                 },
             ],
             &DataBlob {

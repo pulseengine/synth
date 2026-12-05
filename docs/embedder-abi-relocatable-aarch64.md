@@ -264,7 +264,13 @@ symptom is a wrong value on some other path, not a build error — the #1131
   wasm export name (`backend.rs:334-340`); the binding is the plan's
   (`synth_core::object_plan` `PlannedSymbol::binding`, rendered as
   `st_info = (bind << 4) | type` in `write_elf64_rel`). Read the symbol table by
-  section type (`SHT_SYMTAB`), not name.
+  section type (`SHT_SYMTAB`), not name. `--local-export NAME` (repeatable,
+  #1726) plans that export name LOCAL instead (`ObjectFunction::local_symbols`),
+  in ELF and Mach-O alike, so two objects that both export `cabi_realloc`
+  co-link; the function stays in the object and `.text` is unchanged. The
+  rules and refusals are the ARM ones
+  ([embedder-abi-relocatable-arm.md](embedder-abi-relocatable-arm.md), "Keeping
+  an export out of the link").
 - **Imports:** a called import becomes a GLOBAL `STT_FUNC` at `SHN_UNDEF`
   under its wasm FIELD name (`object_plan.rs` `plan_object`, `backend.rs:405-410`,
   the #1017 wasm2c/Wasker pattern), with an `R_AARCH64_CALL26` at each call
