@@ -119,4 +119,9 @@ reference (no call/return_call/ref.func, elem entry, export or start)
 is accepted and emits no symbol; the gate pins that positive plus four
 LIVE negatives (called, elem segment, ref.func, re-exported) that must
 keep the #80 wording unchanged, on ARM relocatable, --cortex-m and RV32.
+P3-BUILTINS I4 (#1786): meld's pulseengine:async-edges section is carried
+byte for byte on the ARM relocatable object with R_ARM_ABS32 edge
+pointers; async_edges_1786 pins meld-fused v1/v2/v3 fixtures, a rust-lld
+link (each pointer = its export with the Thumb bit), one negative control
+per refusal, and the by-name refusal on every output that cannot carry it.
 ```

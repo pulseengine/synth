@@ -567,6 +567,14 @@ impl ElfBuilder {
         self.sections.push(section);
     }
 
+    /// The section header index the next [`add_section`] call gives its
+    /// section: user sections begin at 4 (null=0, shstrtab=1, strtab=2,
+    /// symtab=3), in the order they are added. For a symbol defined in a
+    /// section added later in the same build (P3-BUILTINS I4, #1786).
+    pub fn next_section_index(&self) -> u16 {
+        4 + self.sections.len() as u16
+    }
+
     /// Add a symbol
     pub fn add_symbol(&mut self, symbol: Symbol) {
         self.symbols.push(symbol);

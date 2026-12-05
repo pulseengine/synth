@@ -87,6 +87,16 @@ pub(crate) fn compile(
                 .into_owned()
         }
     };
+    // P3-BUILTINS I4 (#1786): only the ARM relocatable object carries meld's
+    // `pulseengine:async-edges` section; refuse rather than drop it.
+    if synth_core::async_edges::has_section(&wasm) {
+        anyhow::bail!(
+            "the module carries meld's `pulseengine:async-edges` section, and only the \
+             ARM relocatable object carries it (docs/embedder-abi-relocatable-arm.md); \
+             the x86_64 object has no place for it, so refusing rather than dropping \
+             the edges a runtime needs (#1786)"
+        );
+    }
     let obj = synth_backend_x86_64::compile_wasm(&wasm).map_err(|e| anyhow::anyhow!("{e}"))?;
     std::fs::write(output, &obj.elf)
         .with_context(|| format!("failed to write {}", output.display()))?;
