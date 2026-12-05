@@ -74,7 +74,12 @@ A CycloneDX 1.5 document with these top-level fields:
 3. **The output ELF binary** — an `application` component with the file name,
    SHA-256 hash, byte size, the target triple (e.g. `thumbv7em-none-eabi`,
    `riscv32imac-unknown-none-elf`), and the backend used (`arm`, `riscv`,
-   ...). These appear as `synth:`-namespaced `properties`.
+   ...). These appear as `synth:`-namespaced `properties`. An object compiled
+   with `-b aarch64 --embedder-protects` (#1811) carries three more:
+   `synth:safety-bounds` = `embedder-protects`, `synth:memory-protection` =
+   `embedder-page-protection` and `synth:embedder-window-bytes`, the address
+   window above the linear-memory base the embedder must reserve
+   (`docs/embedder-abi-relocatable-aarch64.md`). No other build carries them.
 
 4. **The WASM module's imports** — each imported function / memory / table /
    global becomes a `library` component (`synth:artifact: wasm-import`). This

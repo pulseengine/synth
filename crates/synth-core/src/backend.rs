@@ -119,6 +119,13 @@ pub struct CompileConfig {
     /// this is `None`, the legacy field wins (back-compat). If both are set,
     /// `safety_bounds` wins.
     pub safety_bounds: SafetyBounds,
+    /// RQ-92-EMBEDPROT (#1811): `--embedder-protects` — the EMBEDDER protects
+    /// linear memory with host page protection over the backend's documented
+    /// address window, so no per-access bounds check is emitted. Read by the
+    /// AArch64 backend only, and only with `safety_bounds == None` (it refuses
+    /// any other combination); the CLI refuses the flag on every other backend.
+    /// `false` (the default) changes nothing.
+    pub embedder_protects: bool,
     /// Hardware profile name (e.g. "nrf52840", "stm32f407")
     pub hardware: String,
     /// Skip optimization passes (direct instruction selection)
@@ -697,6 +704,7 @@ impl Default for CompileConfig {
             target: TargetSpec::cortex_m4(),
             bounds_check: false,
             safety_bounds: SafetyBounds::None,
+            embedder_protects: false,
             hardware: String::new(),
             no_optimize: false,
             loom_compat: false,

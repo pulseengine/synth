@@ -387,6 +387,38 @@ impl CycloneDxSbom {
         self
     }
 
+    /// RQ-92-EMBEDPROT (#1811): record that the output object was compiled
+    /// with `--embedder-protects` — no per-access bounds check, the EMBEDDER
+    /// protects linear memory over a `window_bytes` address window above its
+    /// base. Three properties on the output component (beside its target
+    /// triple and backend), so the record never reads as an unchecked build.
+    /// Not called otherwise, so every other SBOM is byte-identical to before.
+    pub fn with_embedder_protection(mut self, window_bytes: u64) -> Self {
+        if let Some(out) = self
+            .components
+            .iter_mut()
+            .find(|c| c.bom_ref.starts_with("elf:"))
+        {
+            for (name, value) in [
+                (
+                    "synth:safety-bounds",
+                    crate::safety_manifest::EMBEDDER_PROTECTS_BOUNDS.to_string(),
+                ),
+                (
+                    "synth:memory-protection",
+                    "embedder-page-protection".to_string(),
+                ),
+                ("synth:embedder-window-bytes", window_bytes.to_string()),
+            ] {
+                out.properties.push(Property {
+                    name: name.to_string(),
+                    value,
+                });
+            }
+        }
+        self
+    }
+
     pub fn to_json(&self) -> String {
         // `serde_json` preserves struct field declaration order, so the
         // output is deterministic (the timestamp aside).

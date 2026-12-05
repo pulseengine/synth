@@ -36,6 +36,64 @@ artifacts:
       - type: allocated-from
         target: RQ-92-AXIOMAUDIT
 
+  - id: RQ-92-EMBEDPROT-REC
+    type: system-arch-component
+    title: "Record: AArch64 objects can hand the bounds obligation to an embedder's page protection, on record"
+    status: draft
+    description: >
+        SERVES: O1 (Runs on target), reach. Refs #1811 item 2 (gale's POSIX
+        library-OS host with two tenants isolated by mprotect, and zwinger's
+        egress-proxy decision code as a tenant on it). Owner-approved design
+        ("optin", 2026-12-05).
+
+        THE CAPABILITY. `--embedder-protects` on `-b aarch64`: no per-access
+        guard on loads and stores (MemBounds::EmbedderProtected), the
+        embedder's host page protection over the window above x28 is the
+        trap. memory.size and memory.grow lower as under the default
+        `software`, and memory.copy/memory.fill KEEP their whole-range check,
+        because page protection faults after the byte loop has written the
+        bytes before the fault and wasm writes none. The safety manifest
+        records `"safety_bounds": "embedder-protects"`,
+        `"memory_protection": "embedder-page-protection"` and
+        `"embedder_window_bytes"`, never `none`; `--sbom` and
+        `--emit-provenance` record it too. Default output is unchanged.
+
+        THE WINDOW, derived from form_ea: x28 + uxtw(address) + offset, all
+        64-bit adds, the offset zero-extended or folded into the unsigned
+        scaled imm12, nothing subtracted. The highest byte is
+        x28 + (2^32 - 1) + (2^32 - 1) + 7, so the window is 2^33 + 6 =
+        8589934598 bytes (EMBEDDER_WINDOW_BYTES), not the 4 GiB the issue
+        assumed: a large memarg offset reaches a second 4 GiB.
+
+        REFUSED, each by name: every other backend (ARM's form is
+        --safety-bounds mpu --embedder-mpu); an explicit --safety-bounds or
+        --bounds-check beside it; --proven-safe; the single-function path; a
+        65536-page memory 0, whose size synth's 32-bit linear_memory_bytes
+        saturates to 4294967295. Multi-memory is refused on aarch64 with or
+        without the flag (#406), so #1811 item 1 is untouched.
+
+        REFUTING COMMAND: `cargo test -p synth-oracle --features exec --test
+        aarch64_embedder_protects_kiln_oracle` with `SYNTH` naming the binary
+        under test. RED on main (the flag is unknown, every compile fails).
+        GREEN on the lane: 22 in-bounds steps agree with kiln on the flag and
+        default objects, memory compared after each; 10 out-of-bounds
+        accesses fault at exactly x28 + zext(address) + offset with nothing
+        written, where the default object traps at brk; the widest access at
+        the highest address and offset reaches x28 + 0x2_0000_0005, the last
+        byte of the window; the default object minus 7 cmp guards and 3
+        always-trap brk is the flag object word for word. Potency: a 32-bit
+        offset add and a sign-extending base add are each caught.
+
+        FOUND ALONG THE WAY, not fixed here: on the default path a 65536-page
+        memory 0 is sized 4294967295 bytes, so memory.size lowers to 65535
+        (read from the emitted `mov w9, #0xffff`), and by the bound's
+        arithmetic a one-byte access to the last byte would trap (not
+        executed).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-92-EMBEDPROT
+
   - id: RQ-92-I64ARGS-REC
     type: system-arch-component
     title: "Record: An i64 call argument on ARM Thumb-2 is passed where base AAPCS puts it"
