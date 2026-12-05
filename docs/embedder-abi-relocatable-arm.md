@@ -352,7 +352,8 @@ start function at instantiation.
 - **Symbols:** every function is exported twice at the same address
   (`func_N` and, for exports, the wasm export name; under
   `--embedder-runs-start` the start function also carries the GLOBAL
-  `__synth_start`, above); imported functions
+  `__synth_start`, above; a module carrying meld's `pulseengine:async-edges`
+  section adds the three `__synth_async_edge*` symbols, below); imported functions
   become direct `func_N` BLs rewritten to the wasm field name, resolved by
   the linker (`arm_backend.rs:517-520`, #197). That is the ONLY way an
   import is called: a direct AAPCS `bl <bare field name>` — arguments in
@@ -412,6 +413,84 @@ The load-bearing workaround is the consumer's own:
 and ASSERT the rename landed (`nm | grep " T your_c_name$"`) rather than
 trusting it; a silent no-op surfaces three steps later as an unresolved
 reference.
+
+## meld's async edges: `pulseengine:async-edges` (P3-BUILTINS I4, #1786)
+
+meld describes each async-lower call between fused components (and, from
+format version 3, each stream/future type a built-in names) in the wasm
+custom section `pulseengine:async-edges`; its layout is meld's
+(`meld-core/src/async_edges.rs`, versions 1, 2 and 3, frozen). A runtime on
+the device (kiln-builtins, kiln-async) has no wasm to read it from, so the
+relocatable object carries it. A module without the section gets none of
+what follows, and its object is byte-identical to one compiled before this
+increment.
+
+### What the object carries (category (a) — FIXED by synth)
+
+| section (ALLOC, read-only PROGBITS) | content | symbol(s) |
+|---|---|---|
+| `.rodata.pulseengine.async_edges` | the section payload, **byte for byte** as meld wrote it — synth defines no format of its own and re-encodes nothing | GLOBAL `STT_OBJECT` `__synth_async_edges` at its start (`st_size` = length); GLOBAL `SHN_ABS` `__synth_async_edges_size`, `st_value` = length |
+| `.rodata.pulseengine.async_edge_fns` | for each edge, **in section order**, three 4-byte words: `[start, callback, return]` — 12 bytes per edge, 0 bytes for a section with no edge | GLOBAL `STT_OBJECT` `__synth_async_edge_fns` at its start (`st_size` = 12 × edges) |
+
+Each pointer word carries an `R_ARM_ABS32` relocation (in
+`.rel.rodata.pulseengine.async_edge_fns`) against the export's own
+`STT_FUNC` symbol, so the linker writes the function's address — **with the
+Thumb bit set** on a Thumb target (clear on A32). Edge *i*'s start adapter is
+the word at `__synth_async_edge_fns + 12*i`, its callback `+ 12*i + 4`, its
+return adapter `+ 12*i + 8`: the runtime indexes an edge by position and never
+looks a name up on the device. The edge's names are still in the payload, and
+each export also keeps its ordinary GLOBAL symbol (above).
+
+Both sections are ALLOC so they survive into flash; place them with your
+`.rodata` (a default GNU/LLVM script folds `.rodata.*` into `.rodata`). The
+payload has no alignment requirement (meld's fields are LEB128 and byte-wide);
+the pointer table is 4-byte aligned.
+
+### What synth checks before it carries the section
+
+The payload is parsed strictly against meld's three versions; the compile
+REFUSES, naming the field, on: an unknown version, trailing or truncated
+bytes, a LEB128 that is not minimal or does not fit 32 bits, a reserved
+`flags` bit, `max_edges` ≠ `edge_count`, a zero capacity, an undefined
+`param_kind`/`retptr`/`kind`/`memory_present` byte or result valtype, a
+`type_count` ≠ 0 in a version 1 or 2 section, a non-power-of-two
+`elem_align` (or one ≠ 1 for an untyped element), a non-empty v3 `adapter`
+name (version 3 always writes it empty, so a name means a later format),
+and a module carrying the section twice. Against the module, it refuses an
+edge whose `(import_module, import_field)` is not a function import, an
+edge whose start, callback or return export is not an exported function the
+module defines, a type entry whose import is not a function import, and a
+type `memory` outside the module's memory index space. An untyped
+stream/future (`elem_size` 0, `elem_align` 1) is valid, and so is a
+stream/future built-in import with no type entry (meld writes entries only for
+byte-copyable elements).
+
+An edge export the compile declined (for example under
+`--allow-skipped-exports`) refuses the compile: an edge without its code is
+not carryable. The section is read from the bytes given to synth, before
+`--loom` or the #418 arena bind rewrite the module.
+
+Every output that cannot carry the section REFUSES a module that has one,
+rather than dropping it: the AArch64, RISC-V and x86-64 backends, a
+self-contained image, the single-function path (`--func-index` /
+`--func-name`), and a multi-module `.wast`. Both the Thumb-2 (Cortex-M) and
+the A32 (Cortex-R5) relocatable objects carry it; the link check
+(`crates/synth-cli/tests/async_edges_1786.rs`, rust-lld) is Thumb-2 only.
+
+### What the embedder must arrange (category (b))
+
+- Read the payload at `__synth_async_edges` (length
+  `__synth_async_edges_size`) with a reader for meld's layout, and take edge
+  *i*'s three entry points from the pointer table, never by name.
+- Call those entry points with the same register contract as any export
+  (R9/R10/R11 set, AAPCS arguments): they are ordinary compiled exports.
+- Nothing here bounds-checks a type entry's `memory`/`elem_size` copies; that
+  is the runtime's job, against `R10` (memory 0) or `__synth_mem_size_<k>`.
+
+What this does NOT give you: no synth output runs the async protocol (no
+scheduler, no subtask or waitable table), and the stream/future built-ins
+are still ordinary imports bound by field name (above). A table-reached
+built-in import (one that sits only in a funcref slot) still gets no symbol.
 
 ## The multi-memory region table (#1145, RQ-62-MEMISOLATE)
 
