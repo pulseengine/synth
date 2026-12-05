@@ -44,7 +44,22 @@ pub struct SafetyManifest {
     /// `None` omits the key, so every manifest that is not an
     /// embedder-programmed `mpu` object is byte-identical to before.
     pub mpu_programming: Option<String>,
+    /// RQ-92-EMBEDPROT (#1811): `--embedder-protects` was accepted — the
+    /// EMBEDDER protects linear memory with host page protection and synth
+    /// emitted no per-access bounds check. The value is the size, in bytes, of
+    /// the address window above the linear-memory base that an emitted access
+    /// can touch (the backend's `EMBEDDER_WINDOW_BYTES`), which the embedder
+    /// must reserve. When set, `safety_bounds` serialises as
+    /// `"embedder-protects"` — never `"none"`, which would read as
+    /// unprotected — and the manifest gains `"memory_protection":
+    /// "embedder-page-protection"` and `"embedder_window_bytes"`. `None` omits
+    /// all of it, so every other manifest is byte-identical to before.
+    pub embedder_window_bytes: Option<u64>,
 }
+
+/// RQ-92-EMBEDPROT (#1811): the `safety_bounds` value a manifest records for
+/// an `--embedder-protects` object.
+pub const EMBEDDER_PROTECTS_BOUNDS: &str = "embedder-protects";
 
 impl SafetyManifest {
     /// Serialise to pretty-printed JSON. Deliberately handwritten to avoid
@@ -61,10 +76,14 @@ impl SafetyManifest {
             "  \"target_triple\": {},\n",
             json_string(&self.target_triple)
         ));
-        out.push_str(&format!(
-            "  \"safety_bounds\": {},\n",
-            json_string(self.safety_bounds.as_str())
-        ));
+        // RQ-92-EMBEDPROT (#1811): an embedder-protected object carries no
+        // inline guard, but it is not `none`: the obligation moved.
+        let bounds = if self.embedder_window_bytes.is_some() {
+            EMBEDDER_PROTECTS_BOUNDS
+        } else {
+            self.safety_bounds.as_str()
+        };
+        out.push_str(&format!("  \"safety_bounds\": {},\n", json_string(bounds)));
         out.push_str(&format!(
             "  \"safety_div_zero\": {},\n",
             self.safety_div_zero
@@ -79,6 +98,10 @@ impl SafetyManifest {
         ));
         if let Some(who) = &self.mpu_programming {
             out.push_str(&format!(",\n  \"mpu_programming\": {}", json_string(who)));
+        }
+        if let Some(window) = self.embedder_window_bytes {
+            out.push_str(",\n  \"memory_protection\": \"embedder-page-protection\"");
+            out.push_str(&format!(",\n  \"embedder_window_bytes\": {window}"));
         }
         out.push_str("\n}\n");
         out
@@ -137,6 +160,7 @@ mod tests {
             safety_div_overflow: true,
             linear_memory_bytes: 65536,
             mpu_programming: Some("embedder".to_string()),
+            embedder_window_bytes: None,
         }
     }
 
@@ -186,6 +210,24 @@ mod tests {
         };
         let json = m.to_json();
         assert!(json.contains("weird-\\\"quoted\\\"-triple"));
+    }
+
+    #[test]
+    fn json_embedder_protects_never_reads_none_1811() {
+        // The object's codegen mode is `None` (no inline guard), but the
+        // manifest must record the moved obligation, not "unprotected".
+        let m = SafetyManifest {
+            target_triple: "aarch64-unknown-none".to_string(),
+            safety_bounds: SafetyBounds::None,
+            mpu_programming: None,
+            embedder_window_bytes: Some(8_589_934_598),
+            ..sample()
+        };
+        let json = m.to_json();
+        assert!(json.contains("\"safety_bounds\": \"embedder-protects\""));
+        assert!(!json.contains("\"none\""));
+        assert!(json.contains("\"memory_protection\": \"embedder-page-protection\""));
+        assert!(json.ends_with("\"embedder_window_bytes\": 8589934598\n}\n"));
     }
 
     #[test]

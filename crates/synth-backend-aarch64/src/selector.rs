@@ -203,7 +203,38 @@ pub enum MemBounds {
     /// (pages × 64 KiB); `memory.grow` is not lowered on this backend, so the
     /// declared minimum IS the runtime size and the static limit is sound.
     Software { limit_bytes: u64 },
+    /// RQ-92-EMBEDPROT (#1811): `--embedder-protects`. Loads and stores as
+    /// [`Self::Unchecked`]: the EMBEDDER's page protection over the
+    /// [`EMBEDDER_WINDOW_BYTES`] window above `x28` is the trap. The limit
+    /// still feeds `memory.size`/`memory.grow` and the KEPT bulk-op range
+    /// check (page protection faults after the byte loop has written the
+    /// bytes before the fault; wasm writes none).
+    EmbedderProtected { limit_bytes: u64 },
 }
+
+impl MemBounds {
+    /// The declared memory size (`memory.size`/`grow`, the bulk-op range
+    /// checks); `None` under the unchecked opt-out.
+    fn static_limit(self) -> Option<u64> {
+        match self {
+            MemBounds::Unchecked => None,
+            MemBounds::Software { limit_bytes } | MemBounds::EmbedderProtected { limit_bytes } => {
+                Some(limit_bytes)
+            }
+        }
+    }
+}
+
+/// RQ-92-EMBEDPROT (#1811): log2 of the widest load/store (8 bytes), asserted
+/// in `form_ea` so a wider access cannot silently outgrow the window below.
+pub const MAX_ACCESS_LOG2: u32 = 3;
+
+/// RQ-92-EMBEDPROT (#1811): the bytes above `x28` a load or store can touch.
+/// `form_ea` adds the ZERO-extended address (`add x, x28, w, uxtw`) and the
+/// offset (unsigned scaled imm12, or zero-extended the same way) in 64 bits
+/// and subtracts nothing: never below `x28`, highest byte
+/// `x28 + (2^32 - 1) + (2^32 - 1) + 7`, so the window is 2^33 + 6 bytes.
+pub const EMBEDDER_WINDOW_BYTES: u64 = 2 * (u32::MAX as u64) + (1u64 << MAX_ACCESS_LOG2);
 
 /// Which register file a value-stack entry lives in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1502,6 +1533,8 @@ pub fn select_with_declared_locals(
                    offset: u32,
                    size_log2: u32|
      -> Result<(Reg, Option<u32>), SelectError> {
+        // RQ-92-EMBEDPROT (#1811): `EMBEDDER_WINDOW_BYTES` rests on this.
+        debug_assert!(size_log2 <= MAX_ACCESS_LOG2, "access wider than the window");
         // #865: prove the access in-bounds (or trap) BEFORE clobbering any
         // register — `addr` is still intact here.
         bounds_check(words, stack, addr, offset, size_log2)?;
@@ -2607,7 +2640,8 @@ pub fn select_with_declared_locals(
                          supported for aarch64 (#406) — loud-declining"
                     )));
                 }
-                let MemBounds::Software { limit_bytes } = bounds else {
+                // RQ-92-EMBEDPROT (#1811): lowers as under `software`.
+                let Some(limit_bytes) = bounds.static_limit() else {
                     return Err(SelectError(
                         "memory.size needs the module's memory limit, which is \
                          not threaded under --safety-bounds none — \
@@ -2636,7 +2670,8 @@ pub fn select_with_declared_locals(
                          supported for aarch64 (#406) — loud-declining"
                     )));
                 }
-                let MemBounds::Software { limit_bytes } = bounds else {
+                // RQ-92-EMBEDPROT (#1811): lowers as under `software`.
+                let Some(limit_bytes) = bounds.static_limit() else {
                     return Err(SelectError(
                         "memory.grow needs the module's memory limit, which is \
                          not threaded under --safety-bounds none — \
@@ -3009,7 +3044,8 @@ fn emit_memory_copy(
     bounds: MemBounds,
 ) {
     words.push(enc::mov_reg(cnt, n));
-    if let MemBounds::Software { limit_bytes } = bounds {
+    // RQ-92-EMBEDPROT (#1811): kept under `--embedder-protects`.
+    if let Some(limit_bytes) = bounds.static_limit() {
         words.extend(enc::mov_imm64(IP0, limit_bytes));
         bulk_range_check(words, s, cnt);
         bulk_range_check(words, d, cnt);
@@ -3062,7 +3098,8 @@ fn emit_memory_copy(
 /// ```
 fn emit_memory_fill(words: &mut Vec<u32>, d: Reg, val: Reg, n: Reg, cnt: Reg, bounds: MemBounds) {
     words.push(enc::mov_reg(cnt, n));
-    if let MemBounds::Software { limit_bytes } = bounds {
+    // RQ-92-EMBEDPROT (#1811): kept under `--embedder-protects`, as for copy.
+    if let Some(limit_bytes) = bounds.static_limit() {
         words.extend(enc::mov_imm64(IP0, limit_bytes));
         bulk_range_check(words, d, cnt);
     }
@@ -6206,5 +6243,116 @@ mod tests {
             );
             assert!(r.is_err(), "a memory-k bulk op must decline");
         }
+    }
+
+    // --- RQ-92-EMBEDPROT (#1811): `--embedder-protects` ---------------------
+
+    /// One access of every width and both directions, at a large offset
+    /// (materialized, not folded) and a small one (folded into imm12).
+    fn embedder_protects_access_ops() -> Vec<WasmOp> {
+        vec![
+            WasmOp::LocalGet(0),
+            WasmOp::I32Load8S {
+                offset: 3,
+                align: 0,
+            },
+            WasmOp::Drop,
+            WasmOp::LocalGet(0),
+            WasmOp::I32Load16U {
+                offset: 0x1_0000,
+                align: 1,
+            },
+            WasmOp::Drop,
+            WasmOp::LocalGet(0),
+            WasmOp::F32Load {
+                offset: 8,
+                align: 2,
+            },
+            WasmOp::Drop,
+            WasmOp::LocalGet(0),
+            WasmOp::LocalGet(0),
+            WasmOp::I64ExtendI32U,
+            WasmOp::I64Store {
+                offset: u32::MAX,
+                align: 3,
+            },
+            WasmOp::LocalGet(0),
+            WasmOp::I64Load {
+                offset: 0xFFFF_FFF0,
+                align: 3,
+            },
+            WasmOp::End,
+        ]
+    }
+
+    #[test]
+    fn embedder_protects_emits_no_per_access_guard_1811() {
+        // The loads and stores are EXACTLY the unchecked lowering: no
+        // `cmp`/`b.ls`/`brk` guard, not even the unconditional `brk` the
+        // software mode emits for an offset past the limit.
+        let ops = embedder_protects_access_ops();
+        let ep = sel_mem(&ops, 1, MemBounds::EmbedderProtected { limit_bytes: 65536 });
+        let unchecked = sel_mem(&ops, 1, MemBounds::Unchecked);
+        assert_eq!(ep, unchecked);
+        assert!(!ep.contains(&enc::brk(0)), "a guard survived: {ep:08x?}");
+        // ... while the default mode guards every one of them.
+        let sw = sel_mem(&ops, 1, MemBounds::Software { limit_bytes: 65536 });
+        assert_eq!(sw.iter().filter(|w| **w == enc::brk(0)).count(), 5);
+    }
+
+    #[test]
+    fn embedder_protects_keeps_size_grow_and_bulk_checks_1811() {
+        // memory.size / memory.grow need the limit and lower as in software;
+        // the bulk ops keep their whole-range check (nothing written before
+        // the trap, which page protection cannot give).
+        for ops in [
+            vec![WasmOp::MemorySize(0), WasmOp::End],
+            vec![WasmOp::LocalGet(0), WasmOp::MemoryGrow(0), WasmOp::End],
+            vec![
+                WasmOp::LocalGet(0),
+                WasmOp::LocalGet(1),
+                WasmOp::LocalGet(2),
+                WasmOp::MemoryFill,
+                WasmOp::End,
+            ],
+            vec![
+                WasmOp::LocalGet(0),
+                WasmOp::LocalGet(1),
+                WasmOp::LocalGet(2),
+                WasmOp::MemoryCopy,
+                WasmOp::End,
+            ],
+        ] {
+            let ep = sel_mem(
+                &ops,
+                3,
+                MemBounds::EmbedderProtected {
+                    limit_bytes: 131072,
+                },
+            );
+            let sw = sel_mem(
+                &ops,
+                3,
+                MemBounds::Software {
+                    limit_bytes: 131072,
+                },
+            );
+            assert_eq!(ep, sw, "{ops:?}");
+        }
+    }
+
+    #[test]
+    fn embedder_window_is_two_u32_ranges_plus_the_widest_access_1811() {
+        // base + zext(addr) + zext(offset) + (width - 1), widest = 8 bytes.
+        let highest = u64::from(u32::MAX) + u64::from(u32::MAX) + 7;
+        assert_eq!(EMBEDDER_WINDOW_BYTES, highest + 1);
+        assert_eq!(EMBEDDER_WINDOW_BYTES, (1u64 << 33) + 6);
+        // Every effective-address add is the ZERO-extending 64-bit form
+        // (`add x, x, w, uxtw`, option = 0b010): no sign extension, so no
+        // address below x28. Checked on the encoder the selector calls.
+        let w = enc::add_ext_uxtw(9, 28, 0);
+        assert_eq!(w >> 31, 1, "64-bit add");
+        assert_eq!((w >> 13) & 0b111, 0b010, "UXTW, not SXTW");
+        assert_eq!((w >> 30) & 1, 0, "ADD, not SUB");
     }
 }

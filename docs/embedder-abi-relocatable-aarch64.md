@@ -159,6 +159,123 @@ is why this object needs one precondition where the Cortex-M one needs three.
   normal-memory accesses, so even that is not load-bearing. 16-byte
   alignment is a reasonable habit, not a contract.
 
+## `--embedder-protects`: the embedder's page protection instead of synth's check (RQ-92-EMBEDPROT, #1811)
+
+`synth compile -b aarch64 --embedder-protects` emits **no per-access bounds
+check** on linear-memory loads and stores. The out-of-bounds trap wasm
+requires becomes the embedder's job, done with host page protection
+(`mmap`/`mprotect` `PROT_NONE`). This section is normative: an embedder that
+passes the flag takes on every obligation below.
+
+### What synth emits under the flag
+
+- **Loads and stores: no guard.** The selector receives
+  `MemBounds::EmbedderProtected { limit_bytes }`
+  (`crates/synth-backend-aarch64/src/backend.rs:204-223`, the enum at
+  `selector.rs:212`). The per-access check (`selector.rs:1498`) runs only
+  under `Software`, so each access is the bare effective-address computation
+  and `ldr`/`str`, byte-identical to `--safety-bounds none`.
+- **`memory.size` / `memory.grow`: unchanged.** Both are the constants they
+  are under the default `software` mode (the declared page count, and
+  `grow(n>0) = -1`).
+- **`memory.copy` / `memory.fill`: the whole-range check is KEPT**
+  (`emit_memory_copy`/`emit_memory_fill`, `selector.rs:3037`/`:3099`). Page
+  protection faults on the first out-of-region byte, after the byte loop has
+  written the bytes before it. Wasm traps before writing any byte, so synth
+  keeps that guarantee with its own check: one compare per range per bulk op,
+  not per byte.
+- **The records.** The safety manifest says `"safety_bounds":
+  "embedder-protects"`, `"memory_protection": "embedder-page-protection"` and
+  `"embedder_window_bytes": 8589934598`. It never says `none`, which would
+  read as unprotected. `--sbom` adds the same three facts as
+  `synth:safety-bounds`, `synth:memory-protection` and
+  `synth:embedder-window-bytes` properties on the output component, and
+  `--emit-provenance` adds `"memory_protection"`.
+
+### The window, derived from the address computation
+
+Every load and store forms its address in `form_ea` (`selector.rs:1530`):
+
+```text
+add  x_ea, x28, w_addr, uxtw        ; x28 + ZERO-extended 32-bit address
+; then either the memarg offset folds into the load/store's UNSIGNED
+; scaled imm12 (offset < 4096 * width, a multiple of width), or:
+mov  w_off, #offset                 ; movz [+ movk]
+add  x_ea, x_ea, w_off, uxtw        ; + ZERO-extended 32-bit offset
+ldr/str ..., [x_ea, #imm12 * width]
+```
+
+All three additions are 64-bit, the address and the offset are both
+zero-extended, and nothing is subtracted. So for a dynamic address `a` (u32)
+and a static memarg offset `o` (u32), an access of `w` bytes touches exactly
+
+```text
+x28 + a + o  ..=  x28 + a + o + (w - 1)
+```
+
+with no wrap below x28 and no wrap at 4 GiB. The widest access is 8 bytes
+(`MAX_ACCESS_LOG2 = 3`, `selector.rs:230`, asserted in `form_ea`), so the
+highest byte any access can touch is `x28 + (2^32 - 1) + (2^32 - 1) + 7`.
+The window is
+
+```text
+[x28, x28 + EMBEDDER_WINDOW_BYTES)   EMBEDDER_WINDOW_BYTES = 2^33 + 6 = 8589934598
+```
+
+(`selector.rs:237`). That is 8 GiB plus 6 bytes, **not 4 GiB**. A 4 GiB
+reservation covers the address alone. A large memarg offset reaches a
+second 4 GiB above it. `memory.copy`/`memory.fill` stay inside the declared
+size because their range check is kept.
+
+The CLI takes the manifest's figure from that constant (`main.rs:8066`). The
+execution oracle `crates/synth-oracle/tests/aarch64_embedder_protects_kiln_oracle.rs`
+checks it on emitted code. With pages mapped at the top of the window,
+`i64.load offset=0xFFFFFFFF` at address `0xFFFFFFFF` reads exactly
+`x28 + 0x1_FFFF_FFFE ..= x28 + 0x2_0000_0005`. With nothing mapped above the
+memory, each of ten out-of-bounds accesses faults at exactly
+`x28 + zext(a) + o`. Those cases include an address with bit 31 set, which
+sign extension would have sent below x28, and address-plus-offset sums past
+4 GiB, which a 32-bit add would have wrapped into the mapped memory.
+
+### The embedder's obligations
+
+1. **Map memory 0's declared size accessible at x28**, read/write, exactly
+   `initial_pages × 65536` bytes. That is the size `memory.size` reports and
+   the bulk-op checks use. Memory never grows on this backend.
+2. **Reserve the rest of the window inaccessible.** Every byte of
+   `[x28 + size, x28 + 8589934598)`, rounded up to your page size (so
+   8 GiB + one page in practice), must be reserved and `PROT_NONE`. Nothing
+   else may be mapped there: not a second tenant's memory, not a guard
+   shared with another mapping, not the heap. A narrower reservation turns
+   an out-of-bounds access into a read or write of whatever is mapped there.
+3. **Turn the fault into a wasm trap.** An out-of-bounds load or store
+   raises `SIGSEGV` (or `SIGBUS`) inside the export. The signal handler must
+   abandon the call and report a trap. Resuming the faulting instruction is
+   not a wasm semantics. The `brk #0` traps synth still emits (division,
+   conversion, `call_indirect`, the bulk-op range checks, `unreachable`)
+   raise `SIGTRAP` as before.
+4. **Keep each tenant's window disjoint.** Two modules in one process need two
+   x28 values whose windows do not overlap. Each tenant's x28 is set by the
+   embedder at its own entry points.
+
+### What the flag refuses (each by name)
+
+- Any backend other than `aarch64`. ARM has its own form,
+  `--relocatable --safety-bounds mpu --embedder-mpu`; RV32 and x86-64 have no
+  embedder-protection contract (`check_embedder_protects_request`,
+  `main.rs:1891`).
+- An explicit `--safety-bounds` (any value) or `--bounds-check` beside it: the
+  flag selects the bounds mode itself.
+- `--proven-safe`: there is no guard left to elide.
+- `--func-index` / `--func-name`: the flag is wired on the module path only.
+- A memory 0 whose size page protection cannot bound exactly
+  (`check_embedder_protects_memory`, `main.rs:1957`). Today that is a
+  65536-page memory, whose size synth's 32-bit `linear_memory_bytes`
+  saturates to 4294967295. `(pagesize 1)` memories are refused earlier, on
+  every aarch64 compile (#1339).
+- More than one memory: the multi-memory gate refuses those modules on
+  aarch64 with or without the flag (#406).
+
 ## Timing and preservation
 
 **`x28` must hold the base before the first export is entered, and the
@@ -365,9 +482,12 @@ Category (c). Do not build a harness on any of these:
 ## Compliance note
 
 With `--safety-bounds software` (the aarch64 default) every access traps
-out-of-bounds at `brk #0`; with `--safety-bounds none` there is no OOB trap —
-see the "Compliance envelope" section of `CLAUDE.md`. `memory.copy` and
+out-of-bounds at `brk #0`; with `--safety-bounds none` there is no OOB trap;
+with `--embedder-protects` synth emits no per-access check and the embedder's
+page protection over the 8 GiB + 6 B window above is the trap (the section
+above) — see the "Compliance envelope" section of `CLAUDE.md`. `memory.copy` and
 `memory.fill` on memory 0 (v0.92) check every range they touch against the
 declared size before the first byte is written, as wasm does, and trap at
-`brk #0`; under `none` they carry no check. Multi-memory is not lowered on
+`brk #0`; under `none` they carry no check; under `--embedder-protects` they
+keep it. Multi-memory is not lowered on
 this backend (declines loudly), the bulk forms on memory k included.

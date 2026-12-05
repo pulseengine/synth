@@ -194,10 +194,32 @@ impl AArch64Backend {
         // opt-out, and anything else (mask/mpu) HARD-ERRORS here too (defense
         // in depth behind the CLI's early rejection): accepting a mode and
         // emitting unchecked accesses is the #865 silent-no-op miscompile.
+        //
+        // RQ-92-EMBEDPROT (#1811): `--embedder-protects` arrives as
+        // `safety_bounds = none` + `embedder_protects`; it maps to
+        // `EmbedderProtected` (no per-access check, the limit still threaded
+        // for memory.size/grow and the bulk-op range checks). Under any other
+        // mode the flag is refused here as well as in the CLI: it would claim
+        // an obligation the emitted guards contradict.
+        if config.embedder_protects
+            && config.effective_safety_bounds() != synth_core::backend::SafetyBounds::None
+        {
+            return Err(BackendError::CompilationFailed(format!(
+                "--embedder-protects hands the bounds obligation to the embedder and \
+                 selects its own (unguarded) lowering; it cannot be combined with \
+                 --safety-bounds {} (#1811)",
+                config.effective_safety_bounds().as_str()
+            )));
+        }
         let bounds = match config.effective_safety_bounds() {
             synth_core::backend::SafetyBounds::Software => selector::MemBounds::Software {
                 limit_bytes: config.linear_memory_bytes as u64,
             },
+            synth_core::backend::SafetyBounds::None if config.embedder_protects => {
+                selector::MemBounds::EmbedderProtected {
+                    limit_bytes: config.linear_memory_bytes as u64,
+                }
+            }
             synth_core::backend::SafetyBounds::None => selector::MemBounds::Unchecked,
             other => {
                 return Err(BackendError::CompilationFailed(format!(

@@ -470,6 +470,26 @@ enum Commands {
         #[arg(long)]
         embedder_mpu: bool,
 
+        /// RQ-92-EMBEDPROT (#1811): declare that the EMBEDDER protects the
+        /// `-b aarch64` object's linear memory with host page protection
+        /// (`mprotect`/`mmap` PROT_NONE): memory 0's declared size accessible
+        /// at x28, and the rest of an 8 GiB + 6 B window above x28 reserved
+        /// and inaccessible, so an out-of-bounds access faults there. With
+        /// it, synth emits NO per-access bounds check on loads and stores
+        /// (the AArch64 default `--safety-bounds software` emits one per
+        /// access); `memory.size`/`memory.grow` and the whole-range checks of
+        /// `memory.copy`/`memory.fill` are unchanged. The safety manifest
+        /// records `"safety_bounds": "embedder-protects"` with the window,
+        /// never `none`; `--sbom` and `--emit-provenance` record it too.
+        /// AArch64 module path only; refused on every other backend, with an
+        /// explicit `--safety-bounds`/`--bounds-check`, with `--proven-safe`,
+        /// on `--func-index`/`--func-name`, and when memory 0's size is not a
+        /// whole number of 64 KiB (page protection could not end the region
+        /// where the memory ends). Obligations, and the window derivation:
+        /// docs/embedder-abi-relocatable-aarch64.md.
+        #[arg(long)]
+        embedder_protects: bool,
+
         /// #1145 (RQ-89-MEMLAYER6): under `--native-pointer-abi` on a
         /// multi-memory module, ASSERT that a cross-memory `memory.copy` never
         /// carries a value that is later used as an address in the DESTINATION
@@ -924,6 +944,7 @@ fn main() -> Result<()> {
             embedder_global_init,
             embedder_runs_start,
             embedder_mpu,
+            embedder_protects,
             embedder_copies_carry_no_pointers,
             native_pointer_abi,
             no_bind_cabi_arena,
@@ -950,6 +971,15 @@ fn main() -> Result<()> {
             // which `-b` their target needs).
             let backend_explicit = backend.is_some();
             let backend = backend.unwrap_or_else(|| "arm".to_string());
+            // RQ-92-EMBEDPROT (#1811): decided from the command line alone,
+            // before any backend-specific path (x86-64 included).
+            check_embedder_protects_request(
+                embedder_protects,
+                &backend,
+                safety_bounds.as_deref(),
+                bounds_check,
+                proven_safe.is_some(),
+            )?;
             // RQ-91-X86SKEL (#1741): x86-64 has its own, narrow path. Every
             // flag it does not accept is collected here BY NAME and refused
             // there, so none of them can be a silent no-op on x86-64.
@@ -1084,8 +1114,14 @@ fn main() -> Result<()> {
             // Phase 1 safety-bounds resolution. `--safety-bounds` takes
             // precedence; `--bounds-check` is the legacy alias and emits a
             // single-line deprecation notice when used.
-            let resolved_safety_bounds =
-                resolve_safety_bounds(safety_bounds.as_deref(), bounds_check, &backend)?;
+            let resolved_safety_bounds = if embedder_protects {
+                // RQ-92-EMBEDPROT (#1811): no inline guard is emitted; the
+                // backend reads `embedder_protects` beside this `None` and the
+                // safety records say `embedder-protects`, never `none`.
+                SafetyBounds::None
+            } else {
+                resolve_safety_bounds(safety_bounds.as_deref(), bounds_check, &backend)?
+            };
             check_mpu_request(
                 safety_bounds.as_deref(),
                 resolved_safety_bounds,
@@ -1132,6 +1168,7 @@ fn main() -> Result<()> {
                 embedder_global_init,
                 embedder_runs_start,
                 embedder_mpu,
+                embedder_protects,
                 embedder_copies_carry_no_pointers,
                 native_pointer_abi,
                 no_bind_cabi_arena,
@@ -2013,6 +2050,105 @@ fn check_mpu_request(
     Ok(())
 }
 
+/// RQ-92-EMBEDPROT (#1811): the `--embedder-protects` refusals decidable from
+/// the command line alone. The flag is an AArch64 declaration: the window it
+/// hands the embedder is derived from the AArch64 selector's address formation
+/// (`synth_backend_aarch64::selector::EMBEDDER_WINDOW_BYTES`). Every other
+/// backend refuses it by name — ARM has its own embedder mechanism
+/// (`--safety-bounds mpu --embedder-mpu`), and RV32 and x86-64 have no
+/// embedder-protection contract. It selects the bounds mode itself, so an
+/// explicit `--safety-bounds` or `--bounds-check` beside it is refused rather
+/// than one of the two silently winning.
+fn check_embedder_protects_request(
+    embedder_protects: bool,
+    backend: &str,
+    raw_safety_bounds: Option<&str>,
+    legacy_bounds_check: bool,
+    proven_safe: bool,
+) -> Result<()> {
+    if !embedder_protects {
+        return Ok(());
+    }
+    if backend != "aarch64" {
+        let alternative = if backend == "arm" {
+            " On ARM the embedder-protection form is --relocatable --safety-bounds \
+             mpu --embedder-mpu (docs/embedder-abi-relocatable-arm.md)."
+        } else {
+            ""
+        };
+        anyhow::bail!(
+            "--embedder-protects is only available with -b aarch64: it hands the \
+             bounds obligation to an embedder that reserves the AArch64 backend's \
+             documented address window above x28, and the '{backend}' backend has \
+             no such contract, so the flag would leave its accesses unprotected \
+             without saying so. Refusing (#1811).{alternative}"
+        );
+    }
+    if let Some(mode) = raw_safety_bounds {
+        anyhow::bail!(
+            "--embedder-protects selects the bounds mode itself (no per-access \
+             check; the embedder's page protection is the enforcement), so it \
+             cannot be combined with --safety-bounds {mode}. Drop one of them (#1811)"
+        );
+    }
+    if legacy_bounds_check {
+        anyhow::bail!(
+            "--embedder-protects selects the bounds mode itself (no per-access \
+             check), so it cannot be combined with --bounds-check (= --safety-bounds \
+             software). Drop one of them (#1811)"
+        );
+    }
+    if proven_safe {
+        // The proven-safe attestation records the bounds mode it elided
+        // guards under; under this flag there is no guard to elide, and the
+        // attestation's `safety_bounds` would read `none`.
+        anyhow::bail!(
+            "--proven-safe elides per-access bounds guards that scry proved \
+             in-bounds; under --embedder-protects synth emits no such guard, so \
+             there is nothing to elide. Drop one of them (#1811)"
+        );
+    }
+    Ok(())
+}
+
+/// RQ-92-EMBEDPROT (#1811): the module-level half of the window rule. Page
+/// protection is granular to the host page (4 KiB on Linux, 16 KiB on arm64
+/// macOS, up to 64 KiB elsewhere): the accessible region can end only on a
+/// page boundary. A memory 0 whose declared size is not a whole number of
+/// 64 KiB — only possible with the custom-page-sizes `(pagesize 1)` — would
+/// leave bytes past its end but inside the last page readable and writable,
+/// where wasm traps. Refused by name instead of silently widening the memory.
+///
+/// Reachable today through ONE shape: a 65536-page (4 GiB) memory 0, whose
+/// size synth's 32-bit `linear_memory_bytes` saturates to `u32::MAX` (the
+/// default path then bounds it one byte short and reports `memory.size` as
+/// 65535). `(pagesize 1)` itself is refused on aarch64 before this point
+/// (#1339); the rule is checked here so that lifting that refusal cannot
+/// silently widen what this flag accepts.
+fn check_embedder_protects_memory(memory0_bytes: u32) -> Result<()> {
+    if memory0_bytes == u32::MAX {
+        anyhow::bail!(
+            "--embedder-protects: memory 0 declares 65536 pages (4 GiB), which \
+             synth's 32-bit memory size saturates to 4294967295 bytes, so the size \
+             it would bake into memory.size and the bulk-op range checks is not the \
+             memory's, and page protection cannot end the accessible region one \
+             byte short of a page. Declare at most 65535 pages, or drop \
+             --embedder-protects. Refusing (#1811)"
+        );
+    }
+    if !memory0_bytes.is_multiple_of(65536) {
+        anyhow::bail!(
+            "--embedder-protects: memory 0 is {memory0_bytes} bytes, not a whole \
+             number of 64 KiB, so host page protection cannot end the accessible \
+             region where the memory ends — an access just past it would land in \
+             the same page and succeed where wasm traps. Declare memory 0 in \
+             64 KiB pages, or drop --embedder-protects (the default per-access \
+             check bounds it exactly). Refusing (#1811)"
+        );
+    }
+    Ok(())
+}
+
 fn resolve_safety_bounds(
     safety_bounds: Option<&str>,
     legacy_bounds_check: bool,
@@ -2067,8 +2203,13 @@ fn maybe_emit_safety_manifest(
     linear_memory_bytes: u32,
     // RQ-68-MPUHONEST (#1284): `--embedder-mpu` was passed.
     embedder_mpu: bool,
+    // RQ-92-EMBEDPROT (#1811): `Some(window)` under `--embedder-protects`.
+    embedder_window_bytes: Option<u64>,
 ) -> Result<()> {
-    if safety_bounds == SafetyBounds::None {
+    // RQ-92-EMBEDPROT (#1811): an `--embedder-protects` object compiles with
+    // `safety_bounds = none` (no inline guard) but ALWAYS gets a manifest —
+    // the obligation moved to the embedder, and that must be on record.
+    if safety_bounds == SafetyBounds::None && embedder_window_bytes.is_none() {
         return Ok(());
     }
     let manifest = SafetyManifest {
@@ -2087,6 +2228,7 @@ fn maybe_emit_safety_manifest(
         // `mpu` manifest; every other manifest keeps its pre-v0.68 bytes.
         mpu_programming: (safety_bounds == SafetyBounds::Mpu && embedder_mpu)
             .then(|| "embedder".to_string()),
+        embedder_window_bytes,
     };
     let sidecar = SafetyManifest::sidecar_path(elf_path);
     let json = manifest.to_json();
@@ -2300,6 +2442,8 @@ fn emit_sbom(
     imports: &[ImportEntry],
     // #1726: the `--local-export` names (empty on every other path).
     local_exports: &[String],
+    // RQ-92-EMBEDPROT (#1811): `Some(window)` under `--embedder-protects`.
+    embedder_window_bytes: Option<u64>,
 ) -> Result<()> {
     let inputs = synth_core::SbomInputs {
         synth_version: env!("CARGO_PKG_VERSION"),
@@ -2314,9 +2458,12 @@ fn emit_sbom(
     // #1292: SOURCE_DATE_EPOCH, when set, pins the timestamp (malformed = error).
     // #1293: record every SYNTH_* lever set for this build.
     let timestamp = synth_core::sbom::build_timestamp_rfc3339().map_err(|e| anyhow::anyhow!(e))?;
-    let sbom = synth_core::CycloneDxSbom::new(&inputs, timestamp)
+    let mut sbom = synth_core::CycloneDxSbom::new(&inputs, timestamp)
         .with_build_environment(&synth_core::sbom::synth_build_environment())
         .with_local_exports(local_exports);
+    if let Some(window) = embedder_window_bytes {
+        sbom = sbom.with_embedder_protection(window);
+    }
     std::fs::write(sbom_path, sbom.to_json())
         .with_context(|| format!("Failed to write SBOM: {}", sbom_path.display()))?;
     info!(
@@ -2361,6 +2508,9 @@ fn compile_command(
     // RQ-68-MPUHONEST (#1284): `--embedder-mpu` — the embedder programs the
     // MPU; the only condition under which `--safety-bounds mpu` is accepted.
     embedder_mpu: bool,
+    // RQ-92-EMBEDPROT (#1811): `--embedder-protects` — the embedder protects
+    // linear memory with host page protection; no per-access guard (AArch64).
+    embedder_protects: bool,
     embedder_copies_carry_no_pointers: bool,
     native_pointer_abi: bool,
     // #418: `--no-bind-cabi-arena` — keep the arena import an external symbol.
@@ -2486,6 +2636,22 @@ fn compile_command(
         None
     };
 
+    // RQ-92-EMBEDPROT (#1811): the flag is wired on the module path only —
+    // that is where memory 0's declaration is checked against the window
+    // rule and the obligation written into the manifest, SBOM and provenance
+    // records. The single-function wrapper does none of that, so it refuses
+    // rather than ship an unguarded object without the checks.
+    if embedder_protects && !use_all_exports {
+        anyhow::bail!(
+            "--embedder-protects is refused on the single-function path \
+             (--func-index / --func-name): the flag is wired on the module path \
+             only, where memory 0's declared size is checked against the page \
+             protection rule and the embedder's obligation is recorded. Compile \
+             the whole module (drop --func-index/--func-name, or pass \
+             --all-exports) (#1811)"
+        );
+    }
+
     // P3-BUILTINS I0 (#1046): the single-function path compiles ONE root (a
     // synth-owned image, or with `--relocatable` the #1565 one-root object);
     // the start function is not part of it, so there is no `__synth_start`
@@ -2520,6 +2686,7 @@ fn compile_command(
             embedder_global_init,
             embedder_runs_start,
             embedder_mpu,
+            embedder_protects,
             embedder_copies_carry_no_pointers,
             native_pointer_abi,
             no_bind_cabi_arena,
@@ -3177,6 +3344,8 @@ fn compile_command(
         single_func_linear_memory_bytes,
         // The single-function path refuses `mpu` up front.
         false,
+        // ... and `--embedder-protects` (#1811).
+        None,
     )?;
 
     // Emit a CycloneDX SBOM when requested. Only possible when synth compiled
@@ -3193,7 +3362,8 @@ fn compile_command(
                     target_spec,
                     backend_name,
                     &sbom_imports,
-                    &[], // #1726: the single-function path refuses --local-export
+                    &[],  // #1726: the single-function path refuses --local-export
+                    None, // the single-function path refuses --embedder-protects (#1811)
                 )?;
             }
             _ => {
@@ -5086,6 +5256,9 @@ fn compile_all_exports(
     // RQ-68-MPUHONEST (#1284): `--embedder-mpu` — the embedder programs the
     // MPU; the only condition under which `--safety-bounds mpu` is accepted.
     embedder_mpu: bool,
+    // RQ-92-EMBEDPROT (#1811): `--embedder-protects` (AArch64 only, checked
+    // by `check_embedder_protects_request` before any compile).
+    embedder_protects: bool,
     embedder_copies_carry_no_pointers: bool,
     native_pointer_abi: bool,
     // #418: `--no-bind-cabi-arena` — keep a sole `env::__cabi_arena_realloc`
@@ -5166,8 +5339,14 @@ fn compile_all_exports(
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "module".to_string());
-    let mut provenance_map =
-        emit_provenance.then(|| synth_core::provenance::ProvenanceMap::new(module_name.clone()));
+    let mut provenance_map = emit_provenance.then(|| {
+        let mut pm = synth_core::provenance::ProvenanceMap::new(module_name.clone());
+        // RQ-92-EMBEDPROT (#1811): the map records the moved obligation too.
+        if embedder_protects {
+            pm.memory_protection = Some("embedder-page-protection".to_string());
+        }
+        pm
+    });
 
     // #778: accumulate the synth-wcet-v1 report across functions. The core class
     // labels the sound cores (M3/M4); an unsupported/ambiguous target falls back to
@@ -6505,12 +6684,21 @@ fn compile_all_exports(
     // Set where the self-contained ARM image is built; that image is the
     // instantiator and reserves the import's declared minimum.
     let mut memory0_reserved_bytes: u32 = memory0_baked_bytes;
+    // RQ-92-EMBEDPROT (#1811): page protection must be able to end the
+    // accessible region exactly where memory 0 ends. (A module with more than
+    // one memory never reaches here on aarch64: the #406 gate above refuses
+    // it, flag or no flag.)
+    if embedder_protects {
+        check_embedder_protects_memory(memory0_baked_bytes)?;
+    }
 
     // Build compile config from CLI flags
     let config = CompileConfig {
         no_optimize,
         loom_compat,
         safety_bounds,
+        // RQ-92-EMBEDPROT (#1811): read by the AArch64 backend only.
+        embedder_protects,
         num_imports: max_num_imported_funcs,
         func_arg_counts,
         func_result_counts, // #851: per-function result count for aarch64 direct call
@@ -8070,12 +8258,17 @@ fn compile_all_exports(
     // Phase 1: emit safety-manifest.json next to the ELF when any
     // safety knob is active.
     let linear_mem_bytes = memory0_reserved_bytes; // RQ-89-IMPSIZE (#1584)
+    // RQ-92-EMBEDPROT (#1811): the window the embedder must reserve, taken
+    // from the selector that forms every address (never restated here).
+    let embedder_window_bytes =
+        embedder_protects.then_some(synth_backend_aarch64::selector::EMBEDDER_WINDOW_BYTES);
     maybe_emit_safety_manifest(
         &output,
         target_spec,
         safety_bounds,
         linear_mem_bytes,
         embedder_mpu,
+        embedder_window_bytes,
     )?;
 
     // Emit a CycloneDX SBOM when requested.
@@ -8091,6 +8284,7 @@ fn compile_all_exports(
             backend.name(),
             &all_imports,
             &local_exports,
+            embedder_window_bytes,
         )?;
     }
 

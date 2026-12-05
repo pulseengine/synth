@@ -160,3 +160,24 @@ artifacts:
       priority: must
       issue: "#1785"
       verification-track: execution
+
+  - id: RQ-92-EMBEDPROT
+    type: system-req
+    status: draft
+    title: "AArch64 objects can hand the bounds obligation to an embedder's page protection, on record"
+    description: >
+      `synth compile -b aarch64 --embedder-protects` shall emit every linear-memory load and store as an unguarded access to exactly x28 + zext(address) + offset, as checked by `cargo test -p synth-oracle --features exec --test aarch64_embedder_protects_kiln_oracle`.
+    tags:
+      - north-star-o1
+      - reach
+      - aarch64
+      - gale
+      - draft-v0.92
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1811"
+      verification-track: execution

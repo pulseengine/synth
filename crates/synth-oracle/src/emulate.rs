@@ -59,8 +59,8 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use unicorn_engine::{
-    Arch, Arm64CpuModel, ArmCpuModel, Mode, Prot, RegisterARM, RegisterARM64, RegisterRISCV,
-    Riscv32CpuModel, Unicorn, X86CpuModel, uc_error,
+    Arch, Arm64CpuModel, ArmCpuModel, HookType, Mode, Prot, RegisterARM, RegisterARM64,
+    RegisterRISCV, Riscv32CpuModel, Unicorn, X86CpuModel, uc_error,
 };
 
 use crate::compare::EmuOutcome;
@@ -498,6 +498,88 @@ fn run_a64(
     cfg: &EmuConfig,
     memory: Option<&[u8]>,
 ) -> Result<EmuRun, EmuError> {
+    run_a64_with(obj, sym, sig, args, cfg, memory, &[]).map(|w| w.run)
+}
+
+/// RQ-92-EMBEDPROT (#1811): one AArch64 run with further regions mapped
+/// beside linear memory, and the address of the first access to unmapped
+/// memory recorded. See [`run_a64_regions`].
+#[derive(Clone, Debug)]
+pub struct A64RegionRun {
+    pub run: EmuRun,
+    /// The data address unicorn reported for the first read, write or fetch
+    /// of unmapped memory (the run then stops, `Illegal`). `None` when no
+    /// such access happened.
+    pub fault_addr: Option<u64>,
+    /// Each extra region's bytes after the run, in the order given.
+    pub regions: Vec<Vec<u8>>,
+}
+
+/// RQ-92-EMBEDPROT (#1811): [`run_env`] for AArch64 with `regions` — each
+/// `(address, bytes)` mapped read/write at that ABSOLUTE address (page
+/// aligned, a whole number of pages) — beside linear memory 0 at
+/// [`MEM_BASE`]. It lets a test map pages inside the `--embedder-protects`
+/// window above `x28` and see exactly which bytes an access reaches, and
+/// reports where an access to the unmapped rest of the window faulted.
+/// Everything else is [`run_env`]'s AArch64 setup and checking, unchanged.
+pub fn run_a64_regions(
+    obj: &CompiledObject,
+    func: &str,
+    sig: &Signature,
+    args: &[WasmValue],
+    cfg: &EmuConfig,
+    memory: Option<&[u8]>,
+    regions: &[(u64, Vec<u8>)],
+) -> Result<A64RegionRun, EmuError> {
+    if cfg.cpu.machine() != Machine::AArch64 {
+        return Err(EmuError::Env("run_a64_regions is AArch64 only".into()));
+    }
+    if obj.machine != Machine::AArch64 {
+        return Err(EmuError::WrongMachine {
+            object: obj.machine,
+            cpu: cfg.cpu,
+        });
+    }
+    if !obj.relocs.is_empty() {
+        return Err(EmuError::Env(
+            "AArch64: only a linear memory is set up (no relocations)".into(),
+        ));
+    }
+    for (addr, bytes) in regions {
+        if addr & 0xFFF != 0 || bytes.is_empty() || bytes.len() & 0xFFF != 0 {
+            return Err(EmuError::Env(format!(
+                "region at {addr:#x} ({} bytes) is not whole pages",
+                bytes.len()
+            )));
+        }
+    }
+    let sym = obj
+        .func(func)
+        .ok_or_else(|| EmuError::NoSymbol(func.to_string()))?
+        .clone();
+    if sig.results.len() > 1 {
+        return Err(EmuError::Abi(
+            "multi-value results are not read back".into(),
+        ));
+    }
+    if args.len() != sig.params.len() || args.iter().zip(&sig.params).any(|(a, t)| a.ty() != *t) {
+        return Err(EmuError::Abi(format!(
+            "arguments {args:?} do not match params {:?}",
+            sig.params
+        )));
+    }
+    run_a64_with(obj, &sym, sig, args, cfg, memory, regions)
+}
+
+fn run_a64_with(
+    obj: &CompiledObject,
+    sym: &crate::synth::FuncSym,
+    sig: &Signature,
+    args: &[WasmValue],
+    cfg: &EmuConfig,
+    memory: Option<&[u8]>,
+    regions: &[(u64, Vec<u8>)],
+) -> Result<A64RegionRun, EmuError> {
     let machine = Machine::AArch64;
     let (gp, fp) = aapcs64_regs(args)?;
     let mut emu = uc(Unicorn::new(Arch::ARM64, Mode::ARM), "Unicorn::new")?;
@@ -578,6 +660,24 @@ fn run_a64(
         )?;
         uc(emu.mem_write(MEM_BASE, img), "write memory")?;
     }
+    for (addr, bytes) in regions {
+        uc(
+            emu.mem_map(*addr, bytes.len() as u64, Prot::READ | Prot::WRITE),
+            "map region",
+        )?;
+        uc(emu.mem_write(*addr, bytes), "write region")?;
+    }
+    let unmapped: Rc<Cell<Option<u64>>> = Rc::new(Cell::new(None));
+    let unmapped2 = Rc::clone(&unmapped);
+    uc(
+        emu.add_mem_hook(HookType::MEM_UNMAPPED, 1, 0, move |_, _, addr, _, _| {
+            if unmapped2.get().is_none() {
+                unmapped2.set(Some(addr));
+            }
+            false
+        }),
+        "add_mem_hook",
+    )?;
     let x28 = RegisterARM64::X0 as i32 + 28;
     let mut seeds = Vec::new();
     for (k, (r, name)) in callee_saved(machine).into_iter().enumerate() {
@@ -642,11 +742,21 @@ fn run_a64(
             )
         }
     };
-    Ok(EmuRun {
-        outcome,
-        cpu_model_readback: readback,
-        memory: read_memory(&emu, mem_len)?,
-        calls: Vec::new(),
+    let mut readback_regions = Vec::with_capacity(regions.len());
+    for (addr, bytes) in regions {
+        let mut b = vec![0u8; bytes.len()];
+        uc(emu.mem_read(*addr, &mut b), "read region")?;
+        readback_regions.push(b);
+    }
+    Ok(A64RegionRun {
+        run: EmuRun {
+            outcome,
+            cpu_model_readback: readback,
+            memory: read_memory(&emu, mem_len)?,
+            calls: Vec::new(),
+        },
+        fault_addr: unmapped.get(),
+        regions: readback_regions,
     })
 }
 
