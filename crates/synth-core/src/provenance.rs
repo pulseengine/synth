@@ -170,6 +170,12 @@ pub struct ProvenanceMap {
     /// unknown fields, and `default` reads older maps).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_exports: Vec<String>,
+    /// RQ-92-EMBEDPROT (#1811): `"embedder-page-protection"` when the object
+    /// was compiled with `--embedder-protects` (no per-access bounds check;
+    /// the embedder protects linear memory). Absent otherwise, so every other
+    /// map is byte-identical to before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_protection: Option<String>,
 }
 
 impl ProvenanceMap {
@@ -179,6 +185,7 @@ impl ProvenanceMap {
             module: module.into(),
             functions: Vec::new(),
             local_exports: Vec::new(),
+            memory_protection: None,
         }
     }
 

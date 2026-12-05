@@ -906,7 +906,9 @@ jobs:
           # 791 -> 1433: the requirement-statement split (docs/requirement-records.md)
           # adds 517 records. Measured under rivet 0.37.0 with externals stripped:
           # 916 before (125 slack left by earlier PRs), 1433 after.
-          ARTIFACT_FLOOR=1433
+          # 1433 -> 1435: RQ-92-EMBEDPROT and its -REC record (#1811). Measured
+          # the same way, base ab9e0221 1433, branch 1435.
+          ARTIFACT_FLOOR=1435
           MEASURED=$(rivet list 2>/dev/null | grep -Eo '^[0-9]+ artifacts$' | tail -1 | cut -d' ' -f1)
           echo "artifact-load floor=$ARTIFACT_FLOOR measured=${MEASURED:-<none>}"
           if [ -z "$MEASURED" ]; then

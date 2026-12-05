@@ -1091,6 +1091,40 @@ claims:
         glob: ['CLAUDE.md']
         min: 1
 
+  # RQ-92-EMBEDPROT (#1811): CLAUDE.md said spec-conformant OOB trapping "is
+  # unconditional on AArch64". `--safety-bounds none` already made that
+  # imprecise, and `--embedder-protects` hands the trap to the embedder's page
+  # protection. The new sentence is bound to the facts it rests on: the window
+  # constant the selector derives (and the manifest prints), the manifest
+  # value that replaces `none`, the CLI refusing the flag off aarch64, and the
+  # execution oracle that checks the window on emitted code. Removing any of
+  # them reds this claim instead of leaving the doc describing a mode that no
+  # longer exists or is no longer checked.
+  - id: SYNTH-AARCH64-EMBEDDER-PROTECTS-1811
+    doc: CLAUDE.md
+    text: "`--embedder-protects` hands the obligation"
+    evidence:
+      - kind: count-eq                       # the window, derived once
+        pattern: 'pub const EMBEDDER_WINDOW_BYTES: u64 = 2 \* \(u32::MAX as u64\) \+ \(1u64 << MAX_ACCESS_LOG2\);'
+        glob: ['crates/synth-backend-aarch64/src/selector.rs']
+        expect: 1
+      - kind: count-eq                       # ...from the widest access, 8 B
+        pattern: 'pub const MAX_ACCESS_LOG2: u32 = 3;'
+        glob: ['crates/synth-backend-aarch64/src/selector.rs']
+        expect: 1
+      - kind: count-eq                       # the manifest never says `none`
+        pattern: 'pub const EMBEDDER_PROTECTS_BOUNDS: &str = "embedder-protects";'
+        glob: ['crates/synth-core/src/safety_manifest.rs']
+        expect: 1
+      - kind: count-eq                       # refused on every other backend
+        pattern: '--embedder-protects is only available with -b aarch64'
+        glob: ['crates/synth-cli/src/main.rs']
+        expect: 1
+      - kind: count-eq                       # the execution oracle exists
+        pattern: 'fn the_window_top_is_where_the_selector_says\(\)'
+        glob: ['crates/synth-oracle/tests/aarch64_embedder_protects_kiln_oracle.rs']
+        expect: 1
+
   # #1619 (MEMKBULK, v0.90): CLAUDE.md said memory k "cannot be bounds-checked
   # on ANY profile". `--safety-bounds software` now guards every lowered
   # memory-k op against the region table's `__synth_mem_size_k`; `mask` still
@@ -4004,9 +4038,23 @@ claims:
       - kind: ratchet
         name: aarch64_selector_lines_code
         direction: down
-        value: 3293
+        value: 3330
         baseline: 3067
         waivers:
+          - to: 3330
+            reason: >-
+              RQ-92-EMBEDPROT (Refs #1811): 3293 -> 3330 (+37). The
+              --embedder-protects mode: one MemBounds variant (no per-access
+              guard; the limit still threaded), a three-arm accessor that
+              memory.size, memory.grow and the two bulk-op range checks now
+              read instead of matching Software alone, and the two constants
+              the embedder's window is derived from (MAX_ACCESS_LOG2, asserted
+              in form_ea, and EMBEDDER_WINDOW_BYTES, which the CLI writes into
+              the safety manifest instead of restating it), with their doc
+              comments. aarch64_embedder_protects_kiln_oracle.rs is red on main
+              (the flag is unknown) and green on the branch. Default AArch64
+              output is byte-identical to main. No hand-written arm was
+              replaced, so none could be deleted.
           - to: 3293
             reason: >-
               v0.92 plan B (bulk memory on AArch64): 3129 -> 3293 (+164).

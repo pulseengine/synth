@@ -515,7 +515,12 @@ v0.24.0. See the README "Roadmap — North Star" section for the full table.
 **In its default embedded configuration synth emits no out-of-bounds trap.** An
 OOB linear-memory access reads or writes whatever sits at `R11 + addr`.
 Spec-conformant OOB trapping requires `--safety-bounds software|mask` on
-ARM/RV32, and is unconditional on AArch64 (v0.52 #865). **`--safety-bounds mpu`
+ARM/RV32. On AArch64 it is the default (v0.52 #865): `--safety-bounds none` is
+the explicit unchecked opt-out, and `--embedder-protects` hands the obligation
+to the embedder. synth then emits no per-access check, the embedder's page
+protection over the 8 GiB + 6 B window above x28 is the trap, and the safety
+manifest records `embedder-protects`, never `none` (RQ-92-EMBEDPROT, #1811;
+`docs/embedder-abi-relocatable-aarch64.md`). **`--safety-bounds mpu`
 traps nothing from synth**: synth emits NO MPU or PMP programming on any path,
 so `mpu` is accepted only on an ARM `--relocatable` object with
 `--embedder-mpu` — embedder-programmed; containment demonstrated by gale on Renode and on STM32WB55 silicon (#1145) — and refused on

@@ -303,12 +303,13 @@ jobs:
           # same functions; every call relocation of every ARM and RV32
           # object read back from the relocation and symbol tables; AArch64
           # must REFUSE the four fixtures with an import call and bind the
-          # fifth. The only test binary that reports 5 passed.
+          # fifth. One of the two test binaries that report 5 passed (the
+          # other is tests/aarch64_embedder_protects_kiln_oracle.rs, below).
           grep -qx 'ORACLE wast-merge-1761 execution: 98 steps agree across 14 objects, 48 host calls matched' "$log"
           grep -qx 'ORACLE wast-merge-1761 structure: 47 call sites bound to their own module across 20 objects' "$log"
           grep -qx 'ORACLE wast-merge-1761 a64: 4 fixtures with an import call refused, 1 call site bound in the fixture without one' "$log"
           grep -qx 'ORACLE wast-merge-1761 control: 28 steps agree and 5 import call sites are bound on single-module input' "$log"
-          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 1
+          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 2
           # RQ-91-M0I32 (#1301): the ARMv6-M i32 lowering on the Cortex-M0 model.
           # The two shapes pinned wrong for #1754 are accepted probes since the
           # fix (RQ-92-WDGTHIN: 0 of 216 vectors wrong each), inside these counts.
@@ -441,3 +442,20 @@ jobs:
           grep -qE '(^|\.\.\. )ORACLE aarch64-kiln data-segments: 8615 steps agree across 5 probes, each after __synth_init_memory on zeroed memory$' "$log"
           grep -qx 'test skipping_the_copy_is_caught ... ok' "$log"
           grep -qx 'test first_wins_is_caught ... ok' "$log"
+          # RQ-92-EMBEDPROT (Refs #1811, tests/aarch64_embedder_protects_kiln_oracle.rs):
+          # -b aarch64 --embedder-protects. In-bounds accesses of every width,
+          # memory.size/grow(0) and an OOB memory.fill agree with kiln on the
+          # flag object and the default object (memory compared every step);
+          # with only the 64 KiB memory mapped, 10 OOB accesses fault at exactly
+          # x28 + zext(addr) + offset, writing nothing, where the default object
+          # traps at brk; pages mapped at the window top show the widest access
+          # ends at the last byte of EMBEDDER_WINDOW_BYTES; the default object
+          # minus its guards is the flag object word for word. Potency: a 32-bit
+          # offset add and a sign-extending base add are each caught. Its result
+          # line is the second "5 passed" above.
+          grep -qE '(^|\.\.\. )ORACLE aarch64-kiln embedder-protects: 22 in-bounds steps agree on the embedder-protects object, memory compared after each$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64-kiln embedder-protects: 22 in-bounds steps agree on the default object, memory compared after each$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: 10 OOB accesses fault at x28 \+ zext\(addr\) \+ offset with nothing written; the default object traps on all 10 \(kiln agrees\)$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: the widest access at the highest address and offset spans x28\+0x1fffffffe\.\.=x28\+0x200000005, the last byte of the 8589934598-byte window$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: 10 straight-line functions = default minus 7 cmp guards and 3 always-trap brk; 3 more byte-identical$' "$log"
+          grep -qx 'test a_wrapping_or_sign_extending_address_is_caught ... ok' "$log"
