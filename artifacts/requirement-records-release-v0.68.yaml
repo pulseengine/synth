@@ -1,0 +1,354 @@
+# Narrative records split from the requirements in artifacts/release-v0.68.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-68-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Feature-loop steps 1-2 (spar AADL -> WIT) — carried an EIGHTH time on an external blocker, re-verified at cut"
+    status: proposed
+    description: >
+      spar#445 (spar accepts property associations from UNDECLARED property sets
+      silently, rc=0) was OPEN at the v0.67 cut, checked 2026-09-16, last updated
+      2026-09-03. Generating WIT from an AADL model that spar will silently
+      mis-validate would manufacture the unearned confidence this programme exists to
+      prevent.
+
+      v0.67's cold review noted that artifacts for this N/A exist only from v0.63
+      onward (five files); recurrences one and two predate the artifact, so the
+      ordinal rests on prose in RQ-63-ARCHMODEL. The count is carried as the chain of
+      `carried-from:` links, which is re-derivable, and not as a remembered number.
+
+      The obligation is to re-check spar#445 AT CUT TIME and record the observed state
+      and date. If it has closed, the deferral ends and the AADL -> WIT path is
+      exercised for real.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-68-ARCHMODEL
+
+  - id: RQ-68-CLAIMSDRIFT-REC
+    type: system-arch-component
+    title: "Record: Documents that claim what the code does not do — f32 min/max, a link mode that always fails, superseded acceptance rates, a size ratio from an estimate, a stale Spectre policy, feature flags that do not build"
+    status: implemented
+    description: >
+      VERIFIED ON 9e519fec unless noted. The code is right in each case; the prose is
+      wrong, and no gate reads the prose.
+
+        #1285  FEATURE_MATRIX line 46 lists f32 "min/max" as lowering via VFP. Both
+               selectors decline: `F32Min not supported on ARM32: the available
+               lowering is not WASM NaN/±0-correct` — measured on cortex-m4f,
+               self-contained and --relocatable.
+        #1294  `synth compile --cortex-m --link` fails every time: synth passes its
+               own ET_EXEC output to arm-none-eabi-ld, which refuses it ("cannot use
+               executable file ... as input to a link"). README lists --link as
+               Implemented. Fix the path or stop listing it; the artifact decides with
+               evidence which one.
+        #1286  CLAUDE.md quotes 531/805 (66 %), 113 (14 %), 13 (1.6 %) as live
+               figures. They are marked SUPERSEDED by RQ-64-SCOPEGAP (#1085) in
+               favour of docs/status/ACCEPTANCE_LADDER.md (a 243-module REACHABLE
+               corpus, e.g. AArch64 49/243 = 20.2 %). NOTE THE DENOMINATOR CHANGE:
+               the ladder and the 805 figures measure different corpora, so the
+               correction cites the ladder rather than restating an "N-times
+               overstated" ratio across denominators.
+        #1287  docs/status/POC_ACHIEVEMENTS.md headlines "0.85x native code size
+               (15% smaller)". The issue reports that figure came from an ESTIMATED
+               baseline and measures 1.64x today; the re-measurement is re-derived
+               before the doc is corrected (a measured number replaces an estimated
+               one, never a remembered one).
+        #1288  docs/spectre-policy.md — stale citations and missing backend rows;
+               verified in lane.
+        #1279  `cargo build -p synth-memory --no-default-features` fails (7 errors
+               measured; the issue said six), and `--no-default-features` appears in
+               no CI job.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-68-CLAIMSDRIFT
+
+  - id: RQ-68-MPUHONEST-REC
+    type: system-arch-component
+    title: "Record: `--safety-bounds mpu` is accepted and emits NOTHING on ARM and RV32 — byte-identical to `none` on every path measured — while the docs advertise it as a safety mode"
+    status: implemented
+    description: >
+      MEASURED ON THREE PATHS, 9e519fec, same module:
+        --target cortex-m4 --all-exports   mpu == none, byte-identical
+        --cortex-m (full image + startup)  mpu == none, byte-identical
+        -b riscv                           mpu == none, byte-identical
+      No warning is printed.
+
+      `pmp` is a SECOND, UNDOCUMENTED spelling of the same mode:
+      `synth-core/src/backend.rs:55` parses `"mpu" | "pmp"` to `SafetyBounds::Mpu`,
+      neither `--help` nor the unknown-value error's "expected one of" list names it,
+      and `-b riscv --safety-bounds pmp` is byte-identical to both `none` and `mpu`
+      (measured). THE CLI's OWN `--help` IS AN ADVERTISING SURFACE: it describes
+      `mpu` as "rely on ARM MPU / RV32 PMP hardware enforcement". An invented value
+      is correctly rejected, so this is not a parser accepting anything -- it is two
+      real spellings that do nothing.
+
+      The only observable difference is a safety manifest
+      recording `"safety_bounds": "mpu"` with `"linear_memory_bytes": 0` and no
+      region description. `crates/synth-backend/src/mpu.rs` and `mpu_allocator.rs`
+      exist; nothing in `crates/synth-cli/src` drives either.
+
+      THIS IS THE MOST SERIOUS CLASS IN THE AUDIT, because the thing silently absent
+      is a memory-safety control a user selected by name. A user who passes
+      `--safety-bounds mpu` receives the "fastest, unsafe" default with a manifest
+      that says otherwise.
+
+      WHAT THIS ARTIFACT DOES NOT DO: implement MPU programming. CLAUDE.md records
+      that accepting `mpu` waits on gale's two-tenant fault criterion executing on an
+      MPU-bearing venue (#1145). The honest v0.68 deliverable is to STOP CLAIMING it:
+      refuse the flag loudly where synth emits nothing — the precedent already exists,
+      AArch64 hard-errors `mask`/`mpu` "rather than silently degrading" — and correct
+      every doc that advertises it (`docs/binary-safety-design.md` advertises
+      `--safety rtos` with MPU/PMP bounds and a `--safety-bounds <mpu|pmp|soft|mask|off>`
+      spelling; `docs/status/FEATURE_MATRIX.md`; the roadmap).
+
+      THE FORK, recorded, and NOT pre-decided for the lane: REFUSE (typed error,
+      matches AArch64, a user-visible behaviour change that must lead the release
+      notes) versus WARN (keeps a silent no-op compiling). The artifact implements
+      REFUSE for synth's own surfaces -- but if ANY consumer outside synth's own
+      tests and oracles is found passing `mpu` or `pmp` on ARM/RV32, the lane STOPS
+      and surfaces it, and the change becomes a two-step deprecation (warn in v0.68,
+      refuse after) rather than breaking a caller in one release.
+
+      EXTERNAL-CONSUMER CHECK, RUN AT PLAN TIME so the lane need not redo it
+      (2026-09-16, `gh search code` over org:pulseengine, excluding synth itself):
+      `"safety-bounds pmp"`, `"safety-bounds=mpu"` and `"safety-bounds=pmp"` return
+      nothing. `"safety-bounds mpu"` returns ONE hit and it is NOT an invocation:
+      pulseengine/gale `artifacts/gust_os_roadmap.yaml` states a future requirement
+      that each tenant's linear memory sit in a distinct MPU-protected region, tagged
+      `blocked-synth-1145`. jess's two synth invocations pass `--safety-bounds
+      software`. So no consumer found passes `mpu` or `pmp`, and REFUSE is safe for
+      v0.68 -- with the stated limit that code search indexes default branches only.
+      gale is the stakeholder a refusal naming #1145 should reach, and it is already
+      tracking that issue.
+
+      The existing
+      multi-memory ×
+      mpu refusal (`multi_memory_406.rs`, `mem_isolation_red_1145.py`) must keep its
+      current diagnostic, and no CI-wired oracle may depend on `mpu` compiling on
+      ARM/RV32 — checked before the change, not after it reds.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-68-MPUHONEST
+
+  - id: RQ-68-NOPCLASS-REC
+    type: system-arch-component
+    title: "Record: The Thumb-2 encoder returns Ok(NOP) for any op it does not handle — #615's class on the DEFAULT target, and the WCET soundness argument rests on a refusal that only exists on A32"
+    status: implemented
+    description: >
+      VERIFIED AGAINST SOURCE BEFORE SCOPING, on 9e519fec. `arm_encoder.rs:7011` is
+      a `_ =>` catch-all in the Thumb-2 encoder that returns the halfword `0xBF00`
+      (NOP) as `Ok`. Thumb-2 is the default ARM target. #615 fixed exactly this class
+      on the A32 path, where the matching arms return a typed `Err` ("refusing to emit
+      a silent NOP (#615)", `encode_arm`, `arm_encoder.rs:1934`), and never reached
+      the Thumb-2 encoder.
+
+      IT IS NOT HYPOTHETICAL. RQ-67-VFPREACH's two new ops compiled CLEAN before their
+      Thumb-2 arms existed and would have emitted a callee-saved VFP save that saves
+      nothing; only an exact-byte assertion caught it (#1272).
+
+      IT MAKES A SOUNDNESS ARGUMENT FALSE (#1289). `wcet_loops.rs:1074-1080` argues
+      that `may_move_sp` need not model `ArmOp::Call` because "`encode_thumb` REFUSES
+      it with a typed `Err` (#615)". The only refusal of `ArmOp::Call` in the encoder
+      is in `encode_arm` — the A32 path. On Thumb-2 a `Call` reaching the encoder falls
+      to the catch-all and becomes a NOP, so the premise the WCET bound depends on is
+      false on the default target. Fixing #1272 is what makes #1289's premise TRUE;
+      they are one mechanism, which is why they are one artifact.
+
+      SAME SHAPE, ONE LAYER UP (#1275, half-fixed in v0.67). `liveness.rs`
+      `vfp_word_effect` ends `_ => some2(vec![], vec![])` — an assertion of an EMPTY
+      VFP footprint for every variant it does not name. v0.67 added the two VPUSH/VPOP
+      arms (cf3eba66); the wildcard that claims "provably no S-word footprint" for the
+      remainder is still there.
+
+      THE RISK, recorded before the work. Turning a silent NOP into a typed Err can
+      make currently-"compiling" functions decline. Every such function is today
+      shipping a NOP where an operation should be, so each newly-loud decline is a
+      silent miscompile surfacing, not a regression — but it must be COUNTED and
+      NAMED, not discovered by a user. Gate on byte-identity over the corpus; any
+      function that changes from compiled to declined is listed by name with the op
+      that reached the catch-all.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-68-NOPCLASS
+
+  - id: RQ-68-ONESOURCE-REC
+    type: system-arch-component
+    title: "Record: Register-contract facts are declared many times across files — CALLEESAVE needed three copies changed, and graph_alloc silently assumes the ORDER of a const array in another crate"
+    status: implemented
+    description: >
+      VERIFIED ON 9e519fec: `liveness.rs` declares `const CALLEE_SAVED: [Reg; 5] =
+      [R4..R8]` at least twice (lines 4922 and 5056); `liveness.rs:7754` hard-codes
+      `ALLOCATABLE_POOL: usize = 9`, a magic number about `ALLOCATABLE_REGS: [Reg; 9]`
+      in `instruction_selector.rs:146`; `optimizer_bridge.rs:6950` still says the
+      optimized path "must not touch" R9/R10/R11/R12, which v0.67 established is the
+      opposite of what it does (#1290). RQ-67-CALLEESAVE had to change three of the
+      callee-saved copies to fix one defect (#1270, #1274).
+
+      TWO DIFFERENT FAILURES, NOT ONE, and the fix for the first does not cover the
+      second. A SET declared five times drifts when one copy is missed; a single
+      source fixes that. But `graph_alloc.rs:99` `caller_saved_prefix` computes
+      `take_while(R0..R3).count()` over the pool — it assumes the pool is ORDERED with
+      R0-R3 first. Single-sourcing the set leaves that assumption exactly as silent
+      (#1280). It needs its own guard: an asserted or typed ordering, with a test that
+      reorders the pool and goes red.
+
+      ALSO IN SCOPE, each verified present: `frame_size + 24` hard-codes the prologue
+      size in the direct selector's incoming stack-param addressing, commented
+      "24 = the fixed push {r4-r8,lr}" (#1273). v0.67 changed what the prologue saves.
+      On the DIRECT selector R9-R11 are not allocated, so the push is expected to stay
+      24 and the defect is expected to be LATENT — that expectation is VERIFIED FIRST
+      by an execution differential with a stack parameter, not assumed. The #649
+      globals-table guard is duplicated across the two self-contained image builders
+      (`main.rs:7723` and `:9245`, #1283).
+
+      THIS IS A PURE REFACTOR AND IS GATED AS ONE. North Star invariant 1 — derive
+      what you check against from the artifact you ship — applied to the register
+      contract. Byte-identity over the full corpus, or it does not land.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-68-ONESOURCE
+
+  - id: RQ-68-ORACLEABI-REC
+    type: system-arch-component
+    title: "Record: Oracles that hard-code the ABI facts they are meant to check — a bounds guard that cannot fail in its own harness, a contract spec nothing runs, generators nothing keeps fresh"
+    status: implemented
+    description: >
+      THE SHAPE: a check that encodes the fact it checks, so it agrees with the code
+      whether or not the code is right. Verified on 9e519fec where noted; the rest
+      are verified FIRST in the lane, and any that do not reproduce are closed with
+      the measurement rather than fixed.
+
+        #1276  six CI-wired WCET oracles set R10 to a linear-memory BASE and document
+               an "R10==R11 linear-memory-base convention". R10 is the memory SIZE
+               (the register contract; the software guard compares against it). With
+               R10 a large address, the bounds guard in that harness cannot fire, so
+               the oracle cannot observe a bounds defect. HIGHEST PRIORITY in this
+               artifact: an oracle unable to fail on a safety property.
+        #1278  13 oracle files under scripts/repro/ contain the literal 0x20000100
+               (measured by file grep; the issue said twelve). Rust computes the base
+               as OPTIMIZED_LINMEM_BASE + stack_reserve, and a wide memory map turns
+               a base shift into zeros read rather than a fault — so a moved base
+               reads as a quiet wrong answer in the harness, not a crash.
+        #1281  `//crates:verify_contracts` is defined in crates/BUILD.bazel and
+               invoked by no ci.yml step; claims.yaml pins the spec's LINE COUNT as
+               evidence. A spec nothing runs is a mirror that cannot fail.
+        #1282  two fixture generators have no staleness gate.
+        #1277  synth-abi / synth-analysis / synth-memory are reported to contribute
+               no symbols to the shipped `synth` binary while component-model
+               requirements are `implemented` on their unit tests — tested, not
+               shipped. The evidence-transfer class.
+
+      Each fix is shown RED-FIRST: plant the defect the oracle exists to catch and
+      confirm it now reds. #1276 in particular must demonstrate an out-of-bounds
+      access that the corrected harness catches and the current one misses.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-68-ORACLEABI
+
+  - id: RQ-68-REPRO-REC
+    type: system-arch-component
+    title: "Record: Same source, same file — relay built its drone firmware twice and got two different files; codegen IS deterministic, but nothing enforces it and the SBOM cannot tell builds apart"
+    status: implemented
+    description: >
+      THE REPORT. relay compiled bleeding-edge drone software to wasm and through
+      synth twice, and the outputs were not the same file. For a toolchain whose moat
+      is certification evidence, "same input, different bytes" is disqualifying
+      whether or not the code differs.
+
+      WHAT IS MEASURED, and it narrows the problem. On 9e519fec, the same module
+      compiled twice to `--target cortex-m4 --all-exports --sbom`: the ELF is
+      BYTE-IDENTICAL and the SBOM DIFFERS in exactly one field, a wall-clock
+      `"timestamp"` (#1292). The v0.67 audit reported codegen determinism holding
+      across a large matrix (#1291's figure: 207 modules, 282 .wast files, 12
+      configurations) — that is the audit's measurement and this artifact re-derives
+      it rather than restating it.
+
+      THREE GAPS, EACH A DIFFERENT MECHANISM:
+        #1291  nothing ENFORCES determinism. `ci.yml` has no job that builds twice
+               and compares; the property holds today by accident of implementation.
+        #1292  the SBOM carries a wall-clock timestamp and ignores
+               SOURCE_DATE_EPOCH, so two correct builds are never byte-identical.
+        #1293  the SBOM and the object record nothing about how they were built.
+               The audit reports several `SYNTH_*` environment levers that change
+               emitted bytes; two ELFs that DIFFER can carry indistinguishable SBOMs.
+               That is the likeliest explanation for a user seeing two different
+               files from "the same" build, and it is the one that matters most.
+
+      WHAT THIS IS NOT. It is not a claim that synth's codegen was non-deterministic;
+      the measurement says it was not. It is a claim that a user cannot currently
+      PROVE which build produced which file, and that CI would not notice if
+      determinism broke. The lever count behind #1293 is re-derived by enumerating
+      the levers the source actually reads, not taken from the issue.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-68-REPRO
+
+  - id: RQ-68-STATUSGATE-REC
+    type: system-arch-component
+    title: "Record: A release artifact left at `status: proposed` with a `manual:` done-when is invisible to BOTH the over-report and under-report rules — v0.67 cut with all seven artifacts unclaimed"
+    status: implemented
+    description: >
+      MEASURED ON v0.67's OWN CUT. The release commit said "5 implemented" while all
+      seven v0.67 artifacts were `status: proposed`, and RQ-67-VFPREACH had no
+      `landed:` at all for work that had shipped. status_evidence stayed green. The
+      cold review established why: R2 fires only on CLAIMING statuses, and R3 cannot
+      fire on a `manual:` done-when under a non-claiming status (the script says so
+      itself). With `proposed` + `manual:` across the board, both rules were
+      structurally inert for the entire artifact set. Flipping the five delivered
+      artifacts to `implemented` immediately re-armed R2, which then failed on two
+      missing `verified-by:`.
+
+      FOURTH INSTANCE. #1250 filed the class after v0.66; v0.66's cold review found a
+      live instance; v0.67 found a third and a fourth in one cut. A class this
+      recurrent is a gate defect, not a discipline problem.
+
+      THE FIX IS A RULE, NOT A REMINDER: when a release's delivery commit for an
+      artifact is on main, that artifact must either carry a claiming status or an
+      explicit non-delivery disposition (refuted, deferred) with its reason. Red-first
+      is free: v0.67's release candidate 63b95dc5 must red under the new rule, and
+      9e519fec must green.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-68-STATUSGATE
+
+  - id: RQ-68-SUBTRACT-REC
+    type: system-arch-component
+    title: "Record: selector_lines_code has not fallen in nine releases — the next lever is select_default.rs, and its size is MEASURED before it enters scope, because the last two named levers did not exist"
+    status: proposed
+    description: >
+      v0.66 scoped deletion-by-dead-mutant; all four sites were reachable and outside
+      the ratchet's population. v0.67 scoped the i64 immediate family; it does not
+      exist (no i64 const fold anywhere, so no arms to delete). Both plans named a
+      lever from an asymmetry in a report without checking the code it acts on.
+
+      SO THIS ARTIFACT'S FIRST OBLIGATION IS A MEASUREMENT, not a deletion.
+      `instruction_selector/select_default.rs` is 2509 non-test lines INSIDE this
+      ratchet's population, and its own module header states "Production ARM codegen
+      does NOT enter through here". Every arm there for an op that `select_with_stack`
+      matches explicitly is production-dead. HOW MANY LINES THAT IS IS UNMEASURED. A
+      hand-rolled match-arm parser was tried in v0.67 and produced four false
+      positives in a row, so its answer was not reported; the measurement uses a
+      real instrument (coverage over the shipped entry points, or the compiler's own
+      dead-code analysis once the test-only entry point is gated), not a regex.
+
+      THE GATE IS REACHABILITY, which is a weaker instrument than the byte-identity
+      gate this programme's deletions have used. That is stated up front: deleting
+      unreachable code is byte-identical by construction for shipped paths, but it
+      breaks the tests and benchmarks that reach it through `pub fn select()`, and
+      those must be migrated or retired explicitly, not deleted as a side effect.
+
+      IF THE MEASURED NUMBER IS SMALL OR ZERO, THE ARTIFACT PUBLISHES IT. A third
+      refutation, published, is a better outcome than a third scope hunt.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-68-SUBTRACT

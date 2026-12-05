@@ -5,16 +5,7 @@ artifacts:
     status: implemented
     title: "br_table/br_if with a value-carrying branch in an operand position is correct on both selectors"
     description: >
-        br_table and br_if with a value-carrying branch, or an if, in an operand
-        position produce wrong results on both selectors (spec br/br_if/br_table
-        operand cases).
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: Execute the
-        operand-position cases from the spec br, br_if and br_table files on
-        both selectors against wasmtime; report each case's outcome.
-        CITATION: #1215 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      `scripts/repro/brvalue_operand_1215_differential.py` shall find br_table and br_if with a value-carrying branch in an operand position matching wasmtime on the default, `--no-optimize` and `--relocatable` legs.
     tags:
       - feature-loop
       - bug

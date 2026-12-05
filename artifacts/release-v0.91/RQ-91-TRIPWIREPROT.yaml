@@ -5,43 +5,7 @@ artifacts:
     status: proposed
     title: "The ci_pool_tripwire drift cross-check runs on the runner, or its absence there is a red"
     description: >
-        Carried. ci_pool_tripwire.py cross-checks its pinned required
-        contexts against branch protection by calling `gh api
-        .../branches/main/protection/required_status_checks/contexts`.
-        On the CI runner that read is unavailable (no gh, or a token
-        that cannot read protection), the function returns None, and
-        the check prints UNAVAILABLE and passes. So in CI the drift
-        cross-check is vacuous: it has only ever bitten when run
-        locally.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
-        A refutation is a legitimate outcome, reported with numbers:
-        fetch the Claim Check job log of the latest ci.yml run on main
-        (`gh run list --workflow ci.yml --branch main --limit 1`, then
-        `gh api --allow-escape-sequences
-        repos/pulseengine/synth/actions/jobs/ID/logs`) and grep
-        `ci-pool:`. A line reading `pinned required contexts match
-        branch protection` refutes it.
-
-        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
-        synth 0.90.0 debug build from this tree: LIVE. Run 42422979955
-        on 2945628c, Claim Check job 128555197210: `ci-pool: live
-        required-context list UNAVAILABLE (no gh, no network, or no
-        token) — the pinned contract above still ran; only the drift
-        cross-check is skipped`, then `ci-pool: 0 failure(s)`.
-
-        CITATION: #1636 is where the matter was analysed. The number
-        names where it was analysed, not an open scope. It is closed,
-        so `issue-scope: closes` authorises nothing; the record
-        answers the residual it names, not the issue.
-
-        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
-        NOT DELIVERED, carried; still LIVE. The newest ci.yml run on main,
-        44889661244 on 0f0d082f, was queued, so the newest completed one was
-        read: run 44885852550 on 53dee34d, Claim Check job 136790929792
-        (success) prints `ci-pool: live required-context list UNAVAILABLE (no
-        gh, no network, or no token) — the pinned contract above still ran;
-        only the drift cross-check is skipped`, then `ci-pool: 0 failure(s)`.
+      The drift cross-check in `scripts/ci_pool_tripwire.py` shall fail the Claim Check job on the CI runner when main's branch-protection required contexts differ from the pinned contexts or cannot be read.
     tags:
       - feature-loop
       - process

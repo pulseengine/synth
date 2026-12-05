@@ -5,41 +5,7 @@ artifacts:
     status: proposed
     title: "The acceptance corpus is re-measured, and the modules v0.90 newly refuses are counted"
     description: >
-        Carried from the v0.90 cold review (A1). v0.90 added loud
-        refusals (#1640, #1645, #1604, #1568 shape 2, #1643's
-        call_indirect decline), but the number of real-world modules
-        that newly refuse is UNMEASURED: the acceptance corpus named
-        in docs/status/ACCEPTANCE_LADDER.md lives on a volume that was
-        not mounted at v0.90. The review's inference is that only
-        #1643's decline is reachable on the ladder's invocations; that
-        is an inference, not a measurement.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
-        A refutation is a legitimate outcome, reported with numbers:
-        `ls $WORK/corpora/wasm-243` and `ls /Volumes/`. With
-        the volume mounted, run every ladder rung as
-        docs/status/ACCEPTANCE_LADDER.md defines it with the v0.89.2
-        and 0.90.0 binaries and diff the refusals.
-
-        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
-        synth 0.90.0 debug build from this tree: LIVE: still
-        unmeasurable. `ls $WORK/corpora/wasm-243` gives No
-        such file or directory, and /Volumes/ lists only
-        com.apple.TimeMachine.localsnapshots, Data, Macintosh HD and
-        Recovery, the same state the v0.90 review recorded.
-
-        CITATION: #1643 is where the call_indirect decline, the one
-        new refusal the review could not rule off the ladder, was
-        analysed. It is closed. The number names where it was
-        analysed, not an open scope.
-
-        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
-        NOT PERFORMED, carried. `ls $WORK/corpora/wasm-243` gives No
-        such file or directory; /Volumes/ lists only
-        com.apple.TimeMachine.localsnapshots, Data, Macintosh HD and Recovery.
-        The ladder was not re-run in v0.91, so the modules v0.90 and v0.91
-        newly refuse stay UNMEASURED and unclaimed; the v0.91.0 CHANGELOG says
-        so. Awaited: the corpus volume mounted.
+      `docs/status/ACCEPTANCE_LADDER.md` shall record a re-run of every ladder rung over its named corpus at a stated commit and date, with modules newly refused by v0.90 and v0.91 counted per rung and diagnostic.
     tags:
       - feature-loop
       - process

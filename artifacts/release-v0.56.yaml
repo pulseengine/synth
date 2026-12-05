@@ -40,21 +40,7 @@ artifacts:
     type: system-req
     title: "A verification artifact cannot cite a test that does not exist"
     description: >
-      #911, spar#388 replicated. `artifacts/e2e-verification.yaml:363,387` cite
-      `cargo test -p synth-backend -- test_meld_import_table` and
-      `-- test_startup_memory_base`. Neither name is defined anywhere under
-      `crates/` — measured, 0 files each. A `cargo test` filter matching nothing
-      exits 0, so both artifacts claim verification by evidence that never runs.
-      This SHIPPED IN v0.55.0 and was found by the post-release hygiene sweep,
-      not by any gate.
-      Two parts, and the second is the point: (1) correct or remove the two
-      citations; (2) make the class unrepresentable — a check that every `run:`
-      in `artifacts/*.yaml` naming a test filter resolves to >= 1 test, so a
-      citation cannot outlive its test. That check belongs beside
-      `scripts/oracle_wiring_check.py`, which already enforces exactly this
-      shape for repro scripts; the artifacts surface simply never got one.
-      Red-first is mandatory: the new check must be seen to FAIL on the two
-      current citations before they are fixed.
+      A CI check over `artifacts/*.yaml` shall fail when a `run:` command names a test filter that matches no test defined under `crates/`.
     status: verified
     release: v0.56
     tags: [instrument-quality, traceability, vacuity, spar-ported]
@@ -73,23 +59,7 @@ artifacts:
     type: system-req
     title: "The pin sweep covers every surface a release bumps"
     description: >
-      #924, found by the gate-potency audit run before tagging v0.55.0.
-      `Version Pin Sweep` is one of the nine REQUIRED contexts, and
-      `scripts/check_version_pins.py` covers intra-workspace path-dep `version =`
-      pins and `MODULE.bazel` — two of the four surfaces a release actually
-      bumps. `Cargo.lock` and `npm/package.json` are ungated, and the only
-      `--locked` in ci.yml is `cargo install --locked kani-verifier`, a tool
-      install. A lock left at the previous version therefore builds and tests
-      green.
-      Not hypothetical: during v0.55 assembly the lock had ZERO 0.55.0 entries
-      after the bump, and is correct only because a human checked a count. The
-      identical defect was caught in the v0.52 cold review — twice by a human,
-      never by a gate.
-      A reviewer reading "Version Pin Sweep ✅" reasonably concludes the
-      release's versions are consistent; for half the surfaces that conclusion
-      is unwarranted. Extend the check, then NEGATIVE-CONTROL it (revert the
-      lock, confirm the job goes red, restore) — a gate added without that step
-      is only presumed potent.
+      `scripts/check_version_pins.py` shall fail when `Cargo.lock` or `npm/package.json` carries a version other than the release version.
     status: verified
     release: v0.56
     tags: [instrument-quality, release-process, gate-potency]
@@ -108,21 +78,7 @@ artifacts:
     type: system-req
     title: "Coverage distinguishes genuinely-untested lines from differential-covered ones"
     description: >
-      #923. `codecov/patch` fails on essentially every PR and has been treated
-      as advisory for dozens of merges — a habit that already contributed to
-      merging past a red Clippy (#683). Measured: there is NO `codecov.yml` in
-      the repo, so the check runs on codecov's defaults; the coverage JOB itself
-      passes; and VG-009 (shipped v0.55) explains much of the rest — the
-      execution differentials spawn an uninstrumented `synth` from other CI
-      jobs, emitting no profile data, so `backend.rs` reads ~42 % while being
-      exercised constantly.
-      MEASURE BEFORE ACTING (the planning method's own rule): classify every
-      flagged line as genuinely-uncovered vs covered-only-by-a-differential.
-      That split is the deliverable; it turns an ignored red into a work list.
-      Then write the tests the split says are real, and add a `codecov.yml`
-      stating a threshold someone chose — marking the patch status
-      `informational` EXPLICITLY if that is the intent, rather than leaving it
-      de-facto advisory for a future reader to infer from merge habits.
+      The repository shall contain a `codecov.yml` that states the `codecov/patch` threshold explicitly.
     status: implemented
     # v0.56 RELEASE-READINESS CORRECTION (honest grading, not back-dating):
     #   SHIPPED PARTIAL in v0.56.0: step 1 (measure the split) and step 3 (codecov.yml
@@ -148,23 +104,7 @@ artifacts:
     type: system-req
     title: "Release scope lives in rivet and survives the session that wrote it"
     description: >
-      Found while planning this release. Measured 2026-08-07: **1 of 264
-      artifacts carried a `release:` field**, and the v0.50–v0.55 plans lived in
-      session scratchpad markdown under /private/tmp — ephemeral by
-      construction. The documented method says scope is the set of artifacts
-      tagged `release: vX.Y` and that readiness is a query over their status;
-      neither was true here, so the roadmap could not be gated on verification
-      state.
-      This file is increment one. To finish the requirement: assign `release:`
-      to in-flight scope as it is committed to (not retroactively to history),
-      and make the readiness query part of the release-execution checklist so
-      "is v0.56 cuttable" is answered by rivet rather than by re-reading prose.
-      NOTE the honest limit: only 5 of 264 artifacts are `verified` today, so a
-      strict "every artifact verified" gate would block every release. Either
-      the lifecycle gets driven to `verified` for scoped items, or the gate is
-      stated in terms the project actually meets — deciding which IS part of
-      this requirement, and pretending otherwise would recreate the same
-      documented-but-not-in-force defect one level up.
+      Each artifact committed to a release's scope shall carry that release in its rivet `release:` field.
     status: implemented
     # v0.56 RELEASE-READINESS CORRECTION (honest grading, not back-dating):
     #   SHIPPED PARTIAL in v0.56.0: the core deliverable works and was exercised — the
@@ -201,39 +141,7 @@ artifacts:
     type: system-req
     title: "WAST conformance CHECKS its assertions — 383 of them currently do not"
     description: >
-      #928. `tests/wast/` carries 381 `assert_return` and 2 `assert_trap`
-      assertions. The only CI path over those files asserts that `synth compile`
-      exits 0; the expected values are parsed and DISCARDED. The backend's
-      primary correctness suite therefore grades "did an ELF come out", not "is
-      it right" — a codegen change making `i32.rem_s` return the wrong value
-      keeps it green.
-      This is the exit-0 vacuity class (#911, the v0.54 `sret_decide` gate that
-      printed MISMATCH and exited 0) sitting on the CORRECTNESS SUITE ITSELF,
-      and it is why #929/#930/#931 could ship: all three are silent wrong values
-      that a real conformance run catches immediately and a compile-only run
-      cannot see by construction.
-      Sharp comparison from the issue: kiln (the interpreter) has a real
-      conformance gate; synth (the compiler, whose output actually runs on
-      target) has none. `crates/synth-test/` already PARSES and COMPARES
-      assertions — the infrastructure exists and is simply not wired.
-      CORRECTED 2026-08-11 (doc-vs-source sweep): an earlier draft of this
-      requirement said the official WebAssembly testsuite was "absent". That was
-      FALSE and written by this project, not inherited — `tests/spec-testsuite`
-      is a checked-out submodule at 3453673 carrying 257 `.wast` files, with
-      `tests/spec/BUILD.bazel` targets that consume it.
-      The true statement is worse, not better: the suite is PRESENT, RUNNABLE and
-      UNRUN. No workflow invokes those targets — the only wast step in CI is
-      `bazel test //tests/renode/... --test_tag_filters=wast`, whose target tree
-      references `spec-testsuite` ZERO times, and whose `|| [ $? -eq 4 ]` suffix
-      swallows Bazel's "no tests matched" exit so the step passes while selecting
-      nothing. Meanwhile README.md:122 and FEATURE_MATRIX:122 both advertise a
-      "CI-tracked compile rate" over it.
-      So there are three states in the tree: a doc claiming CI tracks it, a CI
-      step that cannot reach it and cannot fail, and a requirement that called it
-      missing. Wiring the 257-file official suite is the natural continuation of
-      this requirement once the in-tree assertions execute.
-      Non-negotiable on delivery: the wired gate must report an EXECUTED
-      ASSERTION COUNT and fail on zero, or it recreates the defect it closes.
+      The WAST conformance CI path shall fail when the executed result of an `assert_return` or `assert_trap` in `tests/wast/` differs from its expected value.
     status: verified
     release: v0.56
     tags: [conformance, vacuity, instrument-quality, critical]
@@ -252,28 +160,7 @@ artifacts:
     type: system-req
     title: "--proven-safe: imported memory inverts the fail-closed contract (SECURITY)"
     description: >
-      #932, CRITICAL/SECURITY, in the v0.55.0 headline feature. REPRODUCED on
-      v0.55.0 before planning: for a module with an IMPORTED memory the derived
-      floor is 0, so the only document synth accepts is one claiming
-      `memory_min_bytes: 0` — and it then elides real bounds guards "against the
-      0 B floor". The TRUTHFUL document, stating the import's declared minimum,
-      is REFUSED.
-      Measured (`udf` guard count, cortex-m4, --safety-bounds software):
-        baseline, no --proven-safe .......... 2 guards
-        memory_min_bytes = 0     ACCEPTED ... 0 guards   <-- guards STRIPPED
-        memory_min_bytes = 65536 REFUSED .... 2 guards   <-- the TRUTH rejected
-      The contract is inverted: the honest analysis is rejected and the vacuous
-      one strips the guards. synth's own message — "proved 1 access site
-      in-bounds against the 0 B floor" — is self-refuting, since no access is in
-      bounds of a zero-byte memory. An imported memory is real at run time, so
-      this is an unguarded access at an attacker-controlled offset.
-      ROOT CAUSE of the miss, recorded so it is not repeated: the #901
-      differential used a module with a DECLARED memory. The imported shape was
-      never exercised, so the validator tested the shape it was written against
-      — the same blind spot recorded after v0.53 ("two validators share one
-      blind spot; only execution catches it").
-      Fix must include the imported-memory shape in the differential, and a
-      module whose floor cannot be established must REFUSE, never derive 0.
+      `synth compile --proven-safe` shall accept a fact document that states an imported memory's declared minimum.
     status: verified
     release: v0.56
     tags: [security, soundness, proven-safe, regression, critical]
@@ -292,16 +179,7 @@ artifacts:
     type: system-req
     title: "thumb-2 silently miscompiles a call with a non-last i64 parameter"
     description: >
-      #929, CRITICAL. Arguments land in the wrong registers for any call whose
-      i64 parameter is not last; exit 0, no warning, no decline. An ordinary
-      AAPCS shape, silently wrong.
-      Related history: #518 fixed an i64-PARAM miscompile in v0.2x and the
-      lesson recorded then was that i64 register-pair homing has to respect
-      AAPCS even alignment. This is the CALL side of the same contract, and it
-      survived because nothing executed a mixed-arity call and compared results
-      — see RQ-56-CONF.
-      Gate: an execution differential over the mixed i64/i32 argument
-      permutations against wasmtime, red-first on the current output.
+      The Thumb-2 backend shall place every argument of a call with a non-last i64 parameter in the AAPCS registers, checked by an execution differential against wasmtime over the mixed i64/i32 permutations.
     status: verified
     release: v0.56
     tags: [soundness, thumb-2, aapcs, miscompile, critical]
@@ -320,17 +198,7 @@ artifacts:
     type: system-req
     title: "Branch out of a value-producing block discards the value (thumb-2 + rv32)"
     description: >
-      #931 (rv32, CRITICAL) and #930 (thumb-2). On rv32 a `br` out of a
-      value-producing `block` discards its value and the merge reads the
-      FALLTHROUGH register — 8 `labels.wast` assertions. On thumb-2 a `br`/
-      `br_if` out of an `if` is not taken when its value operand is a block that
-      branches. Both are silent wrong values with exit 0.
-      Two backends, one shape: the branch-with-value path does not carry the
-      value to the join. Fixing them together is deliberate — a shared root
-      cause fixed twice tends to be fixed differently, and the cross-backend
-      parity ledger exists to keep the two honest about each other.
-      These are precisely the `labels.wast` assertions RQ-56-CONF would have
-      been checking, which is the argument for landing that first.
+      The RV32 and Thumb-2 backends shall return the spec value for each `labels.wast` assertion that branches out of a value-producing block with `br` or `br_if`.
     status: verified
     release: v0.56
     tags: [soundness, thumb-2, rv32, control-flow, miscompile, critical]

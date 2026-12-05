@@ -5,25 +5,7 @@ artifacts:
     status: implemented
     title: "A release of only-partial lanes can either authorise a closure or says plainly that it cannot"
     description: >
-        NEW, from v0.85's own tag. The strict closure gate failed on a VACUOUS AUTHORISED SET:
-        no artifact both named an issue and claimed completion, so nothing in the release
-        authorised any closure — and nothing was held open either, because holding open also
-        requires a claiming status. The previous release at least held one issue open. This one
-        holds none.
-
-        THE QUESTION IS NOT HOW TO GREEN THE GATE. Flipping a status to satisfy it would claim a
-        completion no lane reached, which is the ledger-loosening this programme refuses. The
-        question is whether a release whose lanes are honestly all partial has any legal way to
-        be non-vacuous, and if it does not, whether the gate's demand or the release's shape is
-        the thing to change.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: read the authorised-and-held-open derivation
-        and enumerate every status and disposition combination that produces a non-empty set. If
-        a non-claiming disposition can authorise or hold open, the vacuity was avoidable and
-        this lane is a fix; if none can, the gate demands something a partial-only release
-        cannot supply and THAT is the finding. Carry the gate's own potency controls, which
-        v0.85 confirmed fire.
+      The strict closure gate shall fail with a vacuous authorised-set verdict on a release whose lanes are all partial or deferred.
     tags:
       - feature-loop
       - process

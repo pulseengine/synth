@@ -5,13 +5,7 @@ artifacts:
     status: implemented
     title: "The no-show and cancel states are distinguishable, or the non-derivability is pinned"
     description: >
-        Detection is covered; the no-show/cancel SPLIT remains non-derivable from the
-        job object.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Sample a window; if any field
-        combination separates a no-show from an ordinary queued job, the split is
-        derivable after all.
+      The runner-shape self-test shall confirm that a queued job (`queued`, no conclusion) is separable from a cancelled job (`completed`, `cancelled`) as its positive control.
     tags:
       - feature-loop
       - process

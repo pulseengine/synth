@@ -5,14 +5,7 @@ artifacts:
     status: implemented
     title: "The compliance-on-release trigger blocker is reported at its source"
     description: >
-        Blocked outside this repository: bot-published releases do not trigger on-
-        release workflows.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers:
-        Re-read whether the compliance workflow ran for this release's tag; derive it
-        from the runs list.
-        CITATION: #1453 is where the trigger gap was analysed. The number names where the matter was analysed, not an open scope.
+      The release workflow shall produce a compliance report for every release.
     tags:
       - feature-loop
       - process

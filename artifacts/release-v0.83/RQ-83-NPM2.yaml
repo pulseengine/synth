@@ -5,19 +5,7 @@ artifacts:
     status: proposed
     title: "The npm gap, after the compliance conclusion stops skipping the publish job"
     description: >
-      ROTATING THE TOKEN WOULD HAVE CHANGED NOTHING. `release-npm.yml` gates its only job on
-      `github.event.workflow_run.conclusion == 'success'`, and v0.81's compliance wiring made the
-      Release run conclude FAILURE — so the npm job SKIPPED with zero steps and never reached its
-      preflight. A credential blocker that announced itself loudly every release now announces nothing.
-      The registry gap is twelve minor releases. This lane re-derives both against the live registry
-      and reports which blocker is binding.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-      legitimate outcome, reported with numbers:
-      `curl -sH 'User-Agent: synth-release-loop' https://registry.npmjs.org/@pulseengine/synth | python3
-      -c 'import json,sys; print(json.load(sys.stdin)["dist-tags"])'` — a 403 without a User-Agent is
-      NOT "not published"; and read the Release run's conclusion, because a skipped job is not a failed
-      one.
+      The `release-npm.yml` publish job shall run its npm authentication preflight after every tagged Release run, whatever the compliance conclusion of that run.
     tags:
       - feature-loop
       - process

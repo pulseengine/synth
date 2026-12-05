@@ -5,18 +5,7 @@ artifacts:
     status: implemented
     title: "An integer local rewritten on one path of an if/block is read stale on the other"
     description: >
-        SILENT MISCOMPILE, filed 2026-10-21: an integer local written on one
-        path of an if or block is read stale on the join, the integer twin of
-        the float home-register class fixed for #1436. A module compiles cleanly
-        and returns a different value than wasmtime.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: Compile the
-        reproducer recorded on #1566 with the current binary and execute it
-        against wasmtime; if every export already matches, the defect is gone
-        and the lane is moot, reported with the module and its outputs.
-        CITATION: #1566 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      synth shall compile an integer local rewritten on one path of an if or block so that it reads the rewritten value at the join, as `scripts/repro/int_home_alias_1566_differential.py` executes against wasmtime.
     tags:
       - feature-loop
       - bug

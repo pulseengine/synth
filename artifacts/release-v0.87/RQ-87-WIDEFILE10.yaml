@@ -5,13 +5,7 @@ artifacts:
     status: implemented
     title: "The wide-file rung is either exercised by a local fixture or its unobservability is accepted"
     description: >
-        The rung is reached ZERO times by every local fixture and the committed
-        reduction reaches no float rung at all. Either the differential comes from the
-        reporter's module or the unobservability is accepted.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Drive the recovery-statistics flag
-        again; a non-zero local try count refutes the unobservability.
+      The vfp-wide-file sweep shall report a zero try count as VACUOUS and exit non-zero when the recovery ladder recorded no tries on any rung.
     tags:
       - feature-loop
       - process

@@ -5,18 +5,7 @@ artifacts:
     status: implemented
     title: "The held divergence reply is stamped and rests only on objects in this tree"
     description: >
-        MEASURED at the v0.86 cut: the held reply carries NO version stamp in ANY
-        spelling — zero `v`-prefixed, zero release words, zero artifact ids — so v0.86's
-        brief was wrong that BOTH held drafts carried one. Its only version-shaped
-        tokens are `ekf@0.10.0#estimate`, the REPORTER'S OWN export name. Its substance
-        still rests on a disassembly of an object not in this tree.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Re-read the held draft and scan for a
-        stamp in all four spellings with a positive control. A re-stamp sweep MUST NOT
-        touch `ekf@0.10.0` — rewriting a reporter's own symbol inside a reply to them
-        violates conduct rule 2. Then confirm nothing asserts offsets against a rebuilt
-        object.
+      The held divergence reply shall carry a release-version stamp that a scan over four spellings (v-prefix, release word, artifact id, bare decimal) with a positive control detects.
     tags:
       - feature-loop
       - process

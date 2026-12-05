@@ -5,52 +5,7 @@ artifacts:
     status: proposed
     title: "Census the ARM NEVER set by PRIMARY blocker and name the top class — scope the reach fix, do not start it blind"
     description: >
-      The last measured ladder says 141 of 243 modules NEVER compile on ARM. That is the
-      reach headroom, and it is currently an undifferentiated number. This lane ranks it
-      by PRIMARY BLOCKER and names the largest class plus the oracle that class would
-      need — it does NOT start the fix.
-
-      RQ-63-RVGLOBAL's lesson applies directly and is why this is a separate lane from
-      the fix: a census's "N blocked" is a PRIMARY-blocker count, not a feature count,
-      and v0.63 misread its own census that way once already.
-
-      TWO CANDIDATES ARE ALREADY NAMED as well-trodden elsewhere and closable WITHOUT
-      spending the trust story (CLAUDE.md North Star EXTENSION), so the census should
-      confirm or refute their rank rather than discover them: AArch64 import dispatch is
-      the Wasker/wasm2c undefined-symbol pattern, which is synth's OWN ARM
-      `--relocatable` design ported; and multi-memory became a Wasm 3.0 standard on
-      2025-09-17, so "we only do standardized wasm" no longer declines it.
-
-      MULTI-MEMORY CARRIES A HARD CONSTRAINT that must be restated in any scoping:
-      memory k>0 CANNOT be bounds-checked on ANY profile (#1145, RQ-62-MEMISOLATE) —
-      the software guard compares against R10 and mask mode derives size-1 from R10,
-      both MEMORY 0's size by the register contract. So reach here ships with the
-      per-memory region table and an embedder obligation, never a silent guard.
-
-      THE GATING RULE IS NON-NEGOTIABLE: every reach increment ships with the oracle
-      that makes newly-accepted input safe, and THE ORACLE LANDS FIRST. Accepting more
-      and checking less is not reach.
-
-      DELIVERABLE: a ranked per-primary-blocker census of the NEVER set, the top class
-      named, and the oracle it would need stated. A refutation is a legitimate outcome
-      if the top class turns out to be something the project has already decided not to
-      do.
-
-      RESCOPED AT THE v0.78 CUT, because the predicate as first written could not be
-      EVALUATED. It required re-deriving the NEVER set "from RQ-78-LADDER's fresh
-      ladder", and that ladder is blocked: the 243-module corpus lives at
-      `$WORK/corpora/wasm-243` on an unmounted volume, and the host that
-      carries it refuses key, password and keyboard-interactive auth. A `must` artifact
-      whose done-when silently cannot be checked is worse than one that reports a
-      blocker, so the freshness half is separated from the naming half below and the
-      measurement's PROVENANCE is labelled rather than implied.
-
-      REFUTING COMMAND: read the ranking's measurement commit and date before citing any
-      row. The live ranking is the RQ-64-HISTOGRAM re-attribution (#1159, v0.64), NOT a
-      v0.78 measurement — and v0.63's own lesson is recorded beside it: RQ-63-ARMI64OFF
-      cleared a 46-module PRIMARY blocker and gained ZERO reach, because every one of the
-      46 landed on the next rung. Any inference of the form "clear the top class, gain N
-      modules" is that error and must be refuted, not repeated.
+      The ARM NEVER module set shall have its largest primary-blocker class named in the ranking, with the measurement provenance of that ranking stated.
     tags:
       - process
       - reach

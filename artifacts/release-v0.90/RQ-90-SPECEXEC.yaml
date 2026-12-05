@@ -5,27 +5,7 @@ artifacts:
     status: implemented
     title: "The spec suite executes its assert_return and assert_trap directives against an exact ratchet baseline"
     description: >
-        spec-suite.yml is a compile census over the 257 spec files: it
-        executes none of their directives, so execution correctness has no
-        external oracle in CI. The two oracles that do execute spec directives
-        (#197 on cortex-m4, #928 on tests/wast) set floats aside and do not
-        account for the directives they skip. This artifact makes the suite's
-        own assert_return / assert_trap directives an executed gate: every
-        directive is accounted for by reason, every failing one is pinned
-        exactly, and the executed count can never be 0.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: `grep -c
-        spec_exec .github/workflows/spec-suite.yml .github/workflows/ci.yml`
-        and `git ls-files scripts/repro | grep -c spec_exec`. Any executing
-        step refutes it.
-
-        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
-        0.89.2 debug build from this tree: LIVE. Both workflow counts are 0
-        and no spec_exec script is tracked.
-
-        CITATION: #1636 is where the matter was analysed. The number names
-        where it was analysed, not an open scope.
+      The `spec-suite execution (#1636)` CI job shall execute the spec suite's `assert_return` and `assert_trap` directives and fail when any failing directive is absent from its exact baseline.
     tags:
       - feature-loop
       - process

@@ -1,0 +1,760 @@
+# Narrative records split from the requirements in artifacts/release-v0.70.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-70-ALIAS-REC
+    type: system-arch-component
+    title: "Record: VCR-RA-003 policed a wasm LOCAL'S frame home with a spill slot's single-value rule — cpetig's export now emits, and the candidate fix that looked right was refuted by its own potency test"
+    status: implemented
+    description: >
+      MEASURED, on the reporter's module and command line
+      (`-b arm --target cortex-m7 --all-exports --relocatable
+      --embedder-data-init --embedder-global-init`):
+
+        BEFORE  fused.wasm  rc=1  1 of 21 skipped  1 SpillSlotAliased  NO OBJECT
+        AFTER   fused.wasm  rc=0  0 skipped                            69584-byte object
+
+      `pulseengine:falcon-cascade/controller@0.10.0#step` compiles. #1318's
+      remaining export is unblocked.
+
+      THE DEFECT, stated as the check's own comment states its premise: "Since
+      spill slots are single-value homes by the allocator's contract, ANY
+      overwrite of a slot with an outstanding (not-yet-reloaded) live value is
+      the #331 aliasing bug." The premise is TRUE for a spill slot. The defect is
+      that `validate_final_allocation` never verified the slot IS one — it
+      policed every `[sp,#N]` offset, including a wasm local's PERMANENT frame
+      home, where the selector emits a `Str` at every `local.set/tee` and an
+      `Ldr` at every `local.get`. Many writes interleaved with many reads is
+      correct by construction there; the rule reports the second `local.set` as a
+      miscompile.
+
+      THE LAYOUT, RE-DERIVED ON THE CURRENT TREE rather than recalled — and it
+      explains why v0.69 and v0.70 read slot 184 as two different locals. Both
+      readings were of REAL layouts, from DIFFERENT rungs of the recovery ladder:
+
+        rung             frame  spill_base  vfp_spill_base  i64_spill_base  local at 184
+        pre-re-lay         416         256             348             280  45  (f32)
+        final re-laid     1312         320               0             344  31  (i32)
+
+      The stream the validator rejects is the re-laid one, where 184 is i32 local
+      31's home (78 `local.set/tee`, 76 `local.get`) and lies in NO allocator
+      spill area — the VFP area is at 0..64, the call-spill scratch at 320..340,
+      the i64 pool at 344. Reading the first table and validating against the
+      second is the whole of the v0.69 misdiagnosis.
+
+      THE FIX is a SCOPE change, not a rule change. `validate_final_allocation`
+      keeps its name, its signature and its exact behaviour; a new
+      `validate_final_allocation_in_areas` takes the frame regions the allocator
+      actually hands out as spill slots. Inside a named area the check is
+      identical. `None` — the RV32 sibling, the optimized path, every existing
+      test, and the backend whenever the frame was re-laid after selection —
+      polices EVERY offset, exactly as before, so no caller loses one bit of #331
+      detection.
+
+      THE SEAM VALIDATES ITSELF. Between selection and validation the stream
+      passes through re-allocation, dead-frame elimination and prologue shrink,
+      any of which can re-lay or remove the frame. So the selector's record
+      carries the `frame_size` it describes, and the backend uses the areas ONLY
+      if the final stream still allocates exactly that frame
+      (`sub sp, sp, #frame_size`). On any mismatch it passes `None`. The fix can
+      go stale; it cannot go wrong.
+
+      A REFUTED CANDIDATE, RECORDED BECAUSE IT PASSED EVERYTHING THAT EXISTED.
+      The first fix counted a store whose value is consumed through its SOURCE
+      REGISTER as delivered (`Mov R4, R3` at 11114 carries the value the slot
+      copy would have). It was read from the emitted stream, not reasoned about;
+      it produced the IDENTICAL user-visible win above; and it passed all 34
+      `ra003` tests. It is UNSOUND: a value can have two uses, one from the
+      register and one from the slot. Inserting ONE instruction into the existing
+      red-half test — `Mov R3, R0` after the first store — makes it return
+      `Consistent` on a genuine #331 miscompile. The existing red test passed
+      only because its filler `movi R1, 0xBB` happens not to read `R0`. That one
+      instruction is the entire distance between a potent gate and a vacuous one,
+      and it now ships as
+      `ra003_red_spill_slot_aliasing_survives_a_register_use_1321`.
+
+      EVIDENCE. Re-derivable from this repository EXCEPT where marked
+      [REPORTER-ONLY] — those depend on cpetig's `fused.wasm`, which is an issue
+      attachment and not committed. RQ-70-FALCONCORPUS makes exactly this
+      criticism of v0.69's FALCON; it applies here and is labelled rather than
+      left implicit. The committed `spill_slot_alias_1321.wat` reduction is what
+      makes the FIX re-derivable; the reporter's module sizes are not.
+
+      REPORTER-CONFIRMED, 2026-09-19, ON THEIR OWN MODULE AND THEIR OWN
+      TOOLCHAIN. cpetig rebuilt from c18c185e and reported back: the
+      `--embedder-*` route on a NEWER build of the component
+      (`cascade-v1139-fused.wasm`, 41055 bytes) now gives `rc=0`, `Compiled 21
+      functions` with 0 skipped, 68374 bytes of code, 70172-byte ELF, 66
+      relocations, plus `verify-embedder OK: 0 reserved-register writes in 19140
+      instructions across 21 symbols`. In their words: "Previously this was
+      rc=1, 1 of 21 functions skipped with `SpillSlotAliased`, no object — i.e.
+      the #1321 fix lands." That is an INDEPENDENT reproduction by the blocked
+      party, which is the only acceptance test this lane ever had. Note the byte
+      counts differ from the [REPORTER-ONLY] line above because it is a
+      different build of their component, not a different result — recorded as
+      two measurements rather than reconciled into one.
+
+        - [REPORTER-ONLY] fused.wasm rc=1 -> rc=0, 1 of 21 skipped -> 0, and the
+          69584-byte object: measured on the reporter's attachment.
+        - `ra003` unit tests 34 -> 40: the potency test above, plus five pinning
+          the area semantics — `None` polices everything (the load-bearing
+          default), an EMPTY list means "unknown" and also polices everything,
+          an aliased slot INSIDE an area is still caught, and a slot outside
+          every area is a local home. The empty-list case was added after the
+          fix landed: `Some(&[])` would have disabled the #331 check entirely,
+          and although `select_with_stack` collapses an empty list to `None` so
+          nothing can produce it today, the degradation belongs in the predicate
+          rather than in one caller's care. The load-bearing question for any
+          "unknown" is whether it means POLICE EVERYTHING or POLICE NOTHING.
+        - ARM corpus sweep AFTER: PASS, compiled=175/195, executed=3428/3428
+          vectors, mismatches=0, faults=0.
+        - ARM corpus sweep BEFORE (same script, pre-fix binary): FAIL,
+          `PHASE A NEW DECLINE: spill_slot_alias_1321.wat`. The committed
+          54-CODE-LINE fixture (93 total; "code" = non-blank non-comment, the
+          same convention `npa_static_f32_1331.wat` states in its header) is
+          instruction-identical to the reporter's shape and is
+          NOT on EXPECTED_DECLINES, so the sweep reds if this fix ever regresses.
+        - [REPORTER-ONLY] `opt.wasm` is UNCHANGED at 7 of 17 skipped, the same 7 functions, all
+          declining for #1069 pool exhaustion / GI-FPU-002 — causes unrelated to
+          aliasing. The fix moves what it explains and nothing else.
+
+      HONEST RESIDUALS. (1) The committed fixture COMPILES but is not in the
+      sweep's executed set, so it evidences the decline being gone, not the
+      bytes being right; the 3428 executed vectors carry that weight for the
+      corpus. (2) `check_vfp_slot_aliasing` (#881) carries the same
+      single-value-per-slot model over the VFP word file, and under the #1069
+      rung VFP locals also get permanent frame homes — the same class, one tier
+      over. Its traffic is `VStr`/`VLdr`, which the integer check never matches,
+      so it is untouched here and NOT known to be clean. Filed as a follow-up
+      rather than widened into this lane unmeasured. (3) THE NARROWING RECORDS
+      FEWER AREAS, AND MEASURED IT LOSES NO DETECTION: `frame_spill_areas` omits
+      the i64 pool when `layout.spill_area_reserved` is false, which would leave
+      a slot handed out at `i64_spill_base` — the region that ALIASES the #204
+      param homes, the original #331 shape — unpoliced. That state is
+      unreachable. There are FIVE non-test `spill.alloc()` CALL SITES, all in
+      `instruction_selector.rs` and none in `select_with_stack.rs`: `:1104`
+      (`spill_deepest_reg`), `:3243` (`alloc_vfp_local_frame_slot`), `:4033`
+      (`spill_deepest_vfp`), `:8473` (arg-move cycles) and `:8657` (call-result
+      parking). Each is dominated by a guard, at EIGHT distinct GUARD sites; the
+      two counts differ because three of the five allocators are helpers reached
+      from more than one guarded caller.
+
+      Two guards test the flag directly and return the ladder-recoverable
+      exhaustion `Err` — `instruction_selector.rs:8461` and `:8650`, immediately
+      above the `:8473` and `:8657` allocations. The other three allocators sit
+      under a retry rung: `instruction_selector.rs:1076` gates `spill_deepest_reg`
+      on `spill_on_exhaustion` through a SHORT-CIRCUITING `||`; `:3392` and
+      `:5479` gate `alloc_vfp_local_frame_slot` on `vfp_frame_home_locals`; and
+      `select_with_stack.rs:884` and `:4936` gate the callers of
+      `vfp_reload_spilled`/`vfp_ensure_headroom`, which own the `:4033`
+      allocation, on `vfp_spill_on_exhaustion`. Every rung IMPLIES the area,
+      because `select_with_stack.rs:296` passes exactly that three-way disjunction
+      as `force_spill_area` and `has_i64` ORs it in. The eighth guard is
+      `instruction_selector.rs:1867`, the OTHER caller of `spill_deepest_reg`,
+      inside `alloc_consecutive_pair` — reached only by i64 pair allocation, which
+      implies `has_i64` by the same derivation.
+
+      UNTIL THE COLD REVIEW THIS SAID "all EIGHT non-test `spill.alloc()` sites",
+      evidenced with eight line numbers of which NONE is an allocation line, and
+      with a bare `:1867` sitting after two `select_with_stack.rs:` citations
+      although it belongs to `instruction_selector.rs`. The substance held — the
+      reviewer re-derived every caller set independently and agreed the narrowing
+      is sound — but a claim about SITES carried entirely by non-site citations is
+      not checkable, which in this release is the whole point. MEASURED, not only argued: an
+      `assert!(self.area_reserved)` planted in `SpillState::alloc` fired ZERO
+      times across the 766-test synth-synthesis suite AND the corpus sweep's 175
+      compiled modules / 3428 executed vectors, while a `should_panic` potency
+      test confirmed that same assert DOES fire when alloc is reached unreserved
+      — so the zero is evidence and not a dead probe. The probe was reverted and
+      the source sha256 restored byte-identical; it is not in the shipped tree —
+      WHICH MAKES THIS PARTICULAR EVIDENCE UNREPRODUCIBLE FROM THE SHIPPED
+      ARTEFACT, worth saying plainly in a release named "Evidence you can
+      re-derive". What a reader CAN re-derive is the static argument above — every
+      call site and every guard, named with line numbers — and the potency
+      reasoning. What they must take on trust is that the planted assert was run
+      and stayed silent. The reproducible form is a PERMANENT `debug_assert!` in
+      `SpillState::alloc`, a v0.71 candidate rather than a change to make at a cut.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-70-ALIAS
+
+  - id: RQ-70-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Feature-loop steps 1-2 (spar AADL -> WIT) are N/A again, carried on spar#445 — re-verified at the v0.70 cut, and the gate that could not SEE this filing is fixed in the same release"
+    status: proposed
+    description: |-
+      CARRIED, NOT FORGOTTEN. #1136 exists because a step marked N/A for the same
+      reason three releases running is a backlog item rather than an exemption.
+
+      RE-VERIFIED AT THE CUT, not remembered. Observed 2026-09-18T21:13:53Z by
+      querying the issue directly:
+
+          spar#445  state=OPEN  updatedAt=2026-09-03T10:57:37Z  comments=0
+
+      Unmoved since the v0.68 and v0.69 cuts, which recorded the same updatedAt. If it
+      had moved, this artifact would stop being carried.
+
+      THE COUNT IS THE `carried-from` CHAIN, NOT A REMEMBERED ORDINAL. An ordinal
+      like "the fifth N/A" must not be asserted from memory; walk the chain.
+
+      THIS PARAGRAPH REGRESSED A RETRACTION, AND THE v0.70 COLD REVIEW CAUGHT IT. It
+      read "Release artifacts only exist from v0.63", which is FALSE:
+      `artifacts/release-v0.56.yaml` onwards exist, SEVEN minors earlier. That is not
+      a new error — RQ-69-ARCHMODEL retracted this exact sentence in its own text
+      ("That is FALSE — `artifacts/release-v0.56.yaml` onwards exist") — it came back
+      because this artifact was written from its predecessor's SHAPE rather than from
+      the predecessor's CORRECTION. A retraction that lives only in last release's
+      prose is one copy-paste away from being un-retracted.
+
+      The chain, walked rather than recalled:
+
+          v0.63 RQ-63-ARCHMODEL  (chain head, no carried-from)
+          v0.64 <- RQ-63   v0.65 <- RQ-64   v0.66 <- RQ-65
+          v0.67 <- RQ-66   v0.68 <- RQ-67   v0.69 <- RQ-68   v0.70 <- RQ-69
+
+      WHY THIS FILING NEARLY DID NOT EXIST, AND WHAT CHANGED. v0.69's cold review
+      found RQ-69-ARCHMODEL had LOST its `feature-loop` tag, so the artifact filed to
+      keep a deferral VISIBLE was itself invisible to the conformance gate, and the
+      release read DOES-NOT-CONFORM until a human caught it. This release checked the
+      tags against the predecessor BEFORE the cut rather than after — the gate reported
+      `DERIVED-FAIL: the only filed steps-1-2 decision is RQ-63-ARCHMODEL, scoped to
+      release v0.63 - NOT v0.70` while there was still time to file rather than while
+      tagging.
+
+      The deeper half is also addressed, from a different direction: ci.yml runs that
+      gate's UNIT TESTS and never the gate itself, which is why a tag-time-only check
+      could rot unnoticed. RQ-70-DONEWHEN and RQ-70-WINDOWVAC in this same release both
+      attack that class — a gate whose output nobody reads is indistinguishable from a
+      gate that passes.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-70-ARCHMODEL
+
+  - id: RQ-70-CITEGAP-REC
+    type: system-arch-component
+    title: "Record: artifact_citation_check globs artifacts/*.yaml NON-recursively, so it has never scanned a single release artifact since v0.61"
+    status: implemented
+    description: |-
+      THREE defects, each re-derived at source before this was written — and the third
+      was found only BECAUSE the first two were fixed first.
+
+      1. THE GLOB IS NON-RECURSIVE. `artifacts/*.yaml` sees 30 of 136 artifact files.
+         Every release since v0.61 files under `artifacts/release-vX.Y/`, so 106 files
+         are invisible — including ALL 10 of v0.69's and ALL 9 of v0.70's.
+
+      2. IT READS ONLY `run:` KEYS. No release artifact has ever had one; they cite
+         under `done-when:` and `verified-by:`. This hid a citation even in a file the
+         old glob COULD see.
+
+      3. IT HAS ONE CITATION FORM, AND RELEASE ARTIFACTS USE TWO. `--test <target>`
+         names an integration-test FILE (`crates/*/tests/<target>.rs`); `--lib
+         <filter>` and `-- <filter>` are substrings over test PATHS. Measured on
+         v0.69's five citations: `--lib ra003` resolves as a substring, the four
+         `--test` target names do NOT. Widening the glob ALONE would have produced
+         FOUR FALSE FAILURES on perfectly valid citations.
+
+      RED-FIRST, run before any of this landed: planting
+      `--test this_test_does_not_exist_9999` into `implemented`
+      artifacts/release-v0.69/RQ-69-ELFNAMES.yaml left the gate at rc=0, still printing
+      "every cited test filter resolves to at least one test." After the fix the same
+      plant reds with the artifact, its status and the missing target file named.
+
+      A FALSE FAILURE THE WIDENING CAUSED, AND THE SCAN BUG BEHIND IT. With the glob
+      and keys fixed, SWVER-016 reported `--lib dwarf_line::` as dangling. It is
+      valid: `crates/synth-core/src/dwarf_line.rs` holds 3 `#[test]` fns and lib.rs
+      declares `pub mod dwarf_line`, so the real path is `dwarf_line::tests::<fn>`.
+      The scan built module paths only from `mod` DECLARATIONS, never from the FILE,
+      so it recorded `tests::<fn>` and missed it. Fixed by recording the file-derived
+      module path too — test names 5245 -> 7242, BOTH re-derived on the cut tree by
+      running the pre-fix script (`git show 624ca2c0:scripts/artifact_citation_check.py`)
+      and the shipped one against the same checkout. The pair published until the cold
+      review was `5243 -> 7242`, which is derivable from NO single tree: 5243/7239 are
+      this release's parent, 5245/7242 are the cut. Re-deriving one half of a
+      before/after pair and carrying the other is how a comparison stops being one.
+      That is the header's promised safe
+      direction working exactly as documented: the approximation failed LOUDLY.
+
+      WHY CLAIM-BEARING KEYS AND NOT ALL PROSE: RQ-69-PROSEGATE refuted the
+      prose-scanning shape one release ago — a gate reading DESCRIPTION cannot tell a
+      CLAIM from a MENTION, and flagged its own artifact four times. `run`/`done-when`/
+      `verified-by` are where an artifact POINTS AT evidence; `description` is where it
+      talks about it. This artifact names test filters in its own prose and must not be
+      held to them.
+
+      AFTER: 136 files scanned, 33 citations (15 target, 18 filter) over 7242 test
+      names and 133 test targets, 0 false claims, 1 pre-existing planned-but-unwritten
+      note. BEFORE: 30 files, 12 citations, and no release artifact ever looked at.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-70-CITEGAP
+
+  - id: RQ-70-DONEWHEN-REC
+    type: system-arch-component
+    title: "Record: Every done-when has been `manual:` since v0.66, so R3 cannot fire — and the conformance gate counts declarations, not evaluations"
+    status: implemented
+    description: |-
+      THE MEASURED ANSWER THE BRIEF ASKED FOR: the 100% is mostly a property of the
+      HABIT, and the compound predicates are genuinely good. Both halves are true, and
+      that is why this is not a call to ban `manual:`.
+
+      Manual share per release, derived: v0.61 12/15, v0.62 7/10, v0.63 8/12,
+      v0.64 7/10, v0.65 5/8, v0.66 8/8, v0.67 7/7, v0.68 9/9, v0.69 9/9.
+
+      READING ALL NINE v0.69 PREDICATES: each is a COMPOUND acceptance statement —
+      red-first AND a class sweep AND a named ceiling AND an execution differential.
+      No single `contains:` could carry one, and flattening them would lose the part
+      that makes them good. That is the habit's honest half.
+
+      But most carry a MECHANICAL CONJUNCT that was written in prose and checked by
+      nothing: ELFNAMES names `--test every_section_header_is_named_1307`, PAGESIZE
+      `--test refuses_custom_page_size_1315`, PMPLIB `--test mpu_honest_1284` and
+      `--test pmp_is_not_an_alias_1317`, VFPUNKNOWN `--lib ra003`, and SUBTRACT's
+      "`selector_lines_code` falls by the measured amount" IS a claims.yaml ratchet.
+      Five real test citations, none under a key any gate read — which is precisely
+      what RQ-70-CITEGAP measured from the other side. The evidence existed; `manual:`
+      was where it went to not be checked.
+
+      SO THE DELIVERABLE IS NOT A BAN, IT IS HONEST OUTPUT. `loop_conformance_check`
+      step 3 printed `{total} artifacts, {total}/{total} done-when` from FIELD
+      PRESENCE. A `manual:` signature is present and evaluated by nothing —
+      status_evidence's R3 fires only on `contains:`/`file:` — so four releases in
+      which NOTHING was machine-checked printed the same line as one in which
+      everything was. It now prints, on v0.69.0:
+
+        9 artifacts, 9/9 done-when DECLARED — 0 mechanically evaluable
+        (contains:/file:), 9 manual: (declared only; R3 cannot fire on these)
+
+      v0.69.0 still CONFORMS; nothing about the verdict changed, only what the gate
+      admits it measured.
+
+      THE OUTCOME, MEASURED ON THIS RELEASE RATHER THAN PREDICTED. Running the new
+      census over each release's artifacts:
+
+          v0.66  8 artifacts — 0 evaluable, 8 manual (100%)
+          v0.67  7 artifacts — 0 evaluable, 7 manual (100%)
+          v0.68  9 artifacts — 0 evaluable, 9 manual (100%)
+          v0.69  9 artifacts — 0 evaluable, 9 manual (100%)
+          v0.70  9 artifacts — 7 evaluable, 2 manual ( 22%)
+
+      So the answer to "is the 100% a property of the work or of the habit" is: the
+      HABIT, and the evidence is that it broke the moment something pushed back.
+      Nothing here bans `manual:`. What changed the number is that the STANDARD R9
+      states — "a predicate that cannot fail on the artifact's own definition of
+      failure" — was applied by hand to RQ-70-ALIAS's first `contains:` signature and
+      then to the rest, moving them onto wired oracles.
+
+      THE GATE ITSELF WOULD NOT HAVE FORCED THIS, and saying otherwise would be the
+      exact error this release is named against. MEASURED on this tree: set ALIAS's
+      done-when to `contains:crates/synth-synthesis/src/liveness.rs:...` and, with its
+      `verified-by` present, status_evidence exits 0 — R9 never fires. Delete the
+      `verified-by` and the same signature reds it (rc=1). R9 is disarmed by ANY
+      non-empty `verified-by`, and `is_crate_source()` is
+      `parts[0] == "crates" and "tests" not in parts[1:]` — this artifact quoted only
+      the first conjunct until the cold review restored the second. The conclusion
+      below re-derives either way, but a truncated quote of a predicate is not a quote
+      of it. So a
+      `contains:scripts/...` — which is 4 of this release's 7 evaluable signatures — is
+      outside its reach entirely. The 22% is a convention this release adopted, not a
+      gate it was compelled by; R9's enforceable perimeter is filed as follow-up. The two that remain `manual:` are the two DEFERRALS (ARCHMODEL and
+      PAGELIB), where no mechanical predicate exists because nothing landed.
+
+      That is the shape worth keeping: a gate that refuses a weak signature changes
+      behaviour where a rule banning a FORM would have flattened the compound
+      predicates that are the honest half.
+
+      THE RECOMMENDED PRACTICE, demonstrated in this release rather than asserted:
+      keep the compound `manual:` predicate AND record its mechanical conjunct in
+      `verified-by:`, which RQ-70-CITEGAP now checks. RQ-70-ALIAS is the worked
+      example — its done-when started as `manual:` and ended up pointing at the wired
+      corpus sweep's fixture, because a code-existence `contains:` cannot fail on that
+      artifact's own definition of failure. That judgement was applied by the author
+      against R9's stated standard, NOT enforced by R9 (see the measurement above).
+      v0.70 is the first release since v0.65 with a non-`manual:` signature, and it got
+      there by a standard applied, not by a gate compelling it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-70-DONEWHEN
+
+  - id: RQ-70-FALCONCORPUS-REC
+    type: system-arch-component
+    title: "Record: v0.69's headline numbers were not re-derivable, and \"the corpus\" names THREE different populations — two reduced fixtures land, the ambiguity is measured"
+    status: implemented
+    description: |-
+      TWO FINDINGS, both re-derived at source rather than restated.
+
+      ## 1. The reporter's modules were never committed, so FALCON's figures stand
+      alone
+
+      `git diff --name-status v0.68.0..v0.69.0 -- scripts/repro` adds FOUR files, not
+      the two this artifact first claimed: PAGESIZE's `custom_page_size_1315.wat` and
+      `shared_memory_1315.wat`, plus `prose_status_claim_1319.py` and
+      `proven_safe_fixture_race_1309.py`. The correction does not soften the finding —
+      none of the four is a falcon module.
+      cpetig's `fused.wasm` and `opt.wasm` live on an issue attachment, so FALCON's
+      826 identical / 209 identically failing / 0 changed, and
+      its 1-of-21 and 7-of-17 skip counts, cannot be reproduced from this repository by
+      anyone — and FALCON was one of v0.69's TWO `must` artifacts (RQ-69-FALCON and
+      RQ-69-PAGESIZE, the latter `implemented` with a `landed:`).
+
+      WHAT v0.70 DOES ABOUT IT: the honest route B, taken twice. Both of this release's
+      downstream blockers now have a COMMITTED REDUCTION that reproduces the reporter's
+      decline:
+
+        scripts/repro/spill_slot_alias_1321.wat   54 lines — reproduces the VCR-RA-003
+            SpillSlotAliased refusal on `falcon-cascade#step`. Pre-fix: rc=1, no
+            object. Post-fix: an 830-byte object.
+        scripts/repro/npa_static_f32_1331.wat     12 code lines — reproduces the
+            native-pointer static-data f32.load/f32.store decline, both strings.
+            Pre-fix: 2 of 2 skipped via #952. Post-fix: an 813-byte object.
+
+      Neither is on `EXPECTED_DECLINES`, so the wired ARM corpus sweep reds if either
+      regresses — verified by running that sweep against the pre-fix binaries, which
+      fails with `PHASE A NEW DECLINE` naming the fixture.
+
+      RESIDUAL, NAMED RATHER THAN CLOSED: the reduction reproduces the DECLINE, not the
+      reporter's whole module. FALCON's 826/209/0 remain non-re-derivable, and this
+      artifact does not claim otherwise. Committing the modules themselves still needs
+      the reporter's agreement and has not been asked for.
+
+      ## 2. "The corpus" names THREE populations, and prose never says which
+
+      The v0.69 planning noted two; the census finds three. Measured over every
+      committed script that walks `scripts/repro/`:
+
+        POPULATION A — `*.wat` only (193 modules AT v0.69.0):  7 scripts
+            byte_triage_242.py, determinism_check.py, gen_home_alias_class_1189.py,
+            arm_corpus_sweep_973.py, home_alias_audit_corpus_1189.py,
+            macho_host_link_rq64_differential.py, tier_census_1021.py
+        POPULATION B — `*.wat` + `*.wasm` (209 modules AT v0.69.0):  5 scripts
+            mutation_survey.py, self_contained_boot_sweep_1189_differential.py,
+            vcr_dec_001_join_alloc_measure.py, vcr_ver_004_shipping_path_audit.py,
+            tied_web_census_242.py
+        POPULATION C — `*.wasm` only:  1 script
+            partial_census_1017.py
+
+      That is how FALCON's "1035 = 207 x 5" and SUBTRACT's "965 = 193 x 5" were both
+      called "the corpus" in the SAME release and differ by 70 compiles.
+
+      AND EVERY ONE OF THOSE FIGURES IS ALREADY STALE, which is the point. Counted
+      with the SAME non-recursive glob the scripts use (`REPRO.glob("*.wat")` — a
+      recursive count differs again, because scripts/repro has subdirectories):
+
+          at v0.69.0        A=193  B=209    x5 = 965 / 1045
+          at the v0.70 cut  A=195  B=211    x5 = 975 / 1055
+          with this PR      A=195  B=211    x5 = 975 / 1055
+
+      So the plan's "1035 = 207 x 5" was right for the tree it was measured on and
+      wrong two releases later, and even "965" moves every time a fixture lands —
+      including the two this release adds. A number attributed to "the corpus"
+      cannot be checked, because "the corpus" is not one thing and is not fixed.
+
+      NOT UNIFIED, DELIBERATELY. The populations differ for reasons: byte-triage needs
+      two binaries per module and a `.wasm` has no second source, while the mutation
+      survey wants every module it can reach. Collapsing them would move measured
+      numbers across a dozen pinned gates for no correctness gain. The defect is the
+      unnamed attribution in PROSE, not the existence of two globs — so the deliverable
+      is the census, published here and citable, rather than a refactor that would
+      churn every pin in claims.yaml.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-70-FALCONCORPUS
+
+  - id: RQ-70-NPA-REC
+    type: system-arch-component
+    title: "Record: Static-data f32.load/f32.store now relocate under the native-pointer ABI — cpetig's blocked exports go 4 of 6 to 2, and the two that remain hit a DIFFERENT, named wall"
+    status: implemented
+    description: |-
+      REPRODUCED first, on the reporter's own command line
+      (`--target cortex-m7 --relocatable --all-exports --native-pointer-abi`) and their
+      module — and the issue's own excerpt UNDERCOUNTS, exactly as #1318's did:
+
+        reported in the issue:   2 functions
+        [REPORTER-ONLY — the module is an issue attachment (input.zip), not committed;
+         the committed `npa_static_f32_1331.wat` reproduces the SHAPE, not these counts.
+         RQ-70-FALCONCORPUS makes this criticism of v0.69 and it applies here too.]
+        measured on fb9af784:    6 of 22 functions, 4 of 6 EXPORTS, rc=1 via #952,
+                                 NO object emitted
+        reasons:                 4x f32.load and 3x f32.store "from/to the static-data
+                                 region under the native-pointer ABI"
+
+      AFTER, same command line, same module:
+
+        2 of 22 functions, 2 of 6 EXPORTS skipped
+        `rate#tick` and `attitude#tick` now compile; ZERO f32 static-data declines remain
+
+      REPORTER-CONFIRMED 2026-09-19, AND THE PREDICTED NEXT WALL IS THE ONE THEY HIT.
+      cpetig rebuilt from c18c185e and reported: "The f32 static-data declines are
+      gone ... the `GI-FPU-002 phase 1b` messages from the original report are gone."
+      They also name what now blocks `--native-pointer-abi` on their module:
+      `LdrSym literal pool out of range (#345)` in a single 50722-byte function —
+      which is exactly the wall this artifact predicted rather than a surprise.
+      #1331 therefore STAYS OPEN, and it stays open on the reporter's own evidence.
+
+      THE ASKED-AND-UNANSWERED QUESTION WAS ANSWERED BY DEMONSTRATION. v0.70 asked
+      whether `--native-pointer-abi` is load-bearing for their build or merely
+      preferred; no reply came, and the artifact was scoped without one. The
+      2026-09-19 comment settles it: they are shipping via
+      `--embedder-data-init --embedder-global-init`, which gives them rc=0 with 0
+      skipped today. So the NPA route is a PREFERENCE blocker, not a hard one — a
+      fact that should have lowered this lane's priority against ALIAS had it
+      arrived in time, and is recorded here so the v0.71 ranking starts from it
+      rather than re-deriving it.
+
+      THE MACHINERY ALREADY EXISTED AND THE FLOAT ARMS WERE SIMPLY NEVER GIVEN IT.
+      `emit_wasm_data_addr` relocates a base to `__synth_wasm_data + offset` (the ELF
+      builder retargets it to the owning segment symbol); the i32 sub-word arms got it
+      in #744 and the i64 arms in #746, both under #739. The float arms declined
+      LOUDLY instead — and that decline was RIGHT, not lazy: the raw
+      `[R11 + addr + #offset]` path BAKES the linmem offset as an un-relocated
+      MOVW/MOVT immediate, which mis-addresses the moment the linker places the region
+      and is invisible to BOTH the #678 `--shadow-stack-size` down-shift and the
+      post-link in-range oracle, because each walks RELOCATIONS. Baking would have
+      been the #739 silent OOB. So this ships the relocation, not the bake.
+
+      AND NO FLOAT ADDRESS MACHINERY WAS NEEDED. Both arms already route the 4 bytes
+      through a CORE register and bit-cast (`VMOV Sd,Rd` / `VMOV Rn,Sn`) — the
+      existing comment says why: "VLDR takes only a `[Rn,#imm]` address ... so rather
+      than reinvent the address machinery we LOAD the 4-byte word with the PROVEN
+      integer path". Only HOW THE ADDRESS IS FORMED changed; the bit-cast tail is
+      untouched, so the loaded and stored bytes are identical by construction.
+
+      THE TWO THAT REMAIN, AND WHY THIS IS NOT CLAIMED CLOSED. `position#tick` and
+      `ekf#estimate` now reach a DIFFERENT ceiling:
+
+        LdrSym literal pool out of range (#345): imm12=11744 > 4095 for symbol __synth_globals
+        LdrSym literal pool out of range (#345): imm12=4344  > 4095 for symbol __synth_globals
+
+      The f32 decline was HIDING this. Did the relocation's own pool entries cause it?
+      The magnitude answers: `imm12` is the PC-to-pool distance, so 11744 means the
+      function is roughly 11 KB of code, and each relocated access adds at most ONE
+      4-byte pool word. Even a generous 50 added entries (200 bytes) leaves ~11.5 KB —
+      still ~3x over the 4095 limit. This is a FUNCTION-SIZE wall (#345), pre-existing
+      and merely unmasked. Reported to the reporter as a named ceiling they can act on
+      rather than as a closed gap.
+
+      RED-FIRST, committed: `scripts/repro/npa_static_f32_1331.wat`, a 12-code-line
+      reduction carrying one dynamic-index `f32.load` and one `f32.store` at a memarg
+      offset above the SP global's initializer. Pre-fix it skips 2 of 2 functions with
+      exactly the two decline strings from the reporter's module and fails via #952;
+      post-fix it emits an 813-byte object. It is NOT on EXPECTED_DECLINES, so the
+      wired ARM corpus sweep reds if this regresses.
+
+      The CONST static-data address declines (#237, `try_fold_const_addr`) are
+      deliberately left as they are: a different address mode, and measured to fire on
+      none of the seven.
+
+      COMPLIANCE ENVELOPE — STATED BECAUSE IT CHANGED. The new f32 branches emit a raw
+      `Ldr`/`Str [base,#0]` and bypass `generate_load_with_bounds_check` /
+      `generate_store_with_bounds_check` entirely. So under `--native-pointer-abi
+      --safety-bounds software|mask`, an f32 static-data access that previously
+      LOUD-DECLINED now emits an UNGUARDED access. This is a CLASS EXTENSION, not a new
+      class: the i32 (#744) and i64 (#746) static-data arms have always done exactly
+      this, and the relocated address is compiler-derived rather than attacker-derived.
+      It is recorded here because CLAUDE.md requires the envelope be stated whenever it
+      moves, and because trading a loud decline for a silent unguarded access is
+      precisely the shape this project refuses to let pass unnoticed. Narrowing it —
+      routing the relocated base through the guard path — is follow-up on #1331, not
+      something this release claims.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-70-NPA
+
+  - id: RQ-70-PAGELIB-REC
+    type: system-arch-component
+    title: "Record: DEFERRED to v0.71 with the measurement: the custom-page-size refusal is CLI-only, and where it belongs depends on a downstream answer that does not exist yet"
+    status: proposed
+    description: |-
+      DEFERRED, NOT DROPPED — and deferred for the reason the v0.68 near-miss taught:
+      a refusal placed without the consumer's direction is one they have to route
+      around.
+
+      ## The measurement, verified at source on b3ea4b62 so v0.71 need not re-derive it
+
+      `refuse_custom_page_size` and `refuse_shared_memory` both live in
+      `crates/synth-cli/src/main.rs` (lines 3672 and 3720). `synth-core`'s decoder
+      DECODES the declaration and stops — its own doc comment says exactly that:
+
+          /// ... wasmparser decodes it; nothing in this workspace read it, so a
+          /// memory declared one byte long was reported and reserved as 65536 - and
+          /// `__synth_mem_size_N`, which the embedder programs one MPU region from
+          /// (#1145), inherited the over-grant by the page-size ratio. Consumed by
+          /// `refuse_custom_page_size` in `synth-cli` ...
+          pub page_size_log2: Option<u32>,
+
+      So a caller of the PUBLISHED `synth-core` — not the CLI — still gets a custom
+      page size silently ignored, and `__synth_mem_size_N` still inherits the
+      over-grant. This is the shape #1317 closed in the SAME release on the opposite
+      principle: the CLI refused `pmp` while the published library still aliased it to
+      `mpu`. Two halves of one class, one closed and one not.
+
+      ## Why it is not scoped in v0.70
+
+      The obvious fix — push the refusal down into `synth-core` — forecloses a choice
+      that is not mine to make. gale's page-granular sizing
+      (REQ-OS-MULTITENANT-001, #1145) is what would CONSUME this, and a 1-byte page
+      declaration is exactly the granularity a per-memory MPU region table might WANT.
+      Refusing it in the library would remove a mode before knowing whether an
+      executed criterion depends on it — which is precisely what v0.68 nearly did to
+      `--safety-bounds mpu`, and what [[feedback_consult_downstream_before_scoping_a_flag]]
+      records.
+
+      ASKED on #1145 (2026-09-18), three questions, none yet answered:
+        1. does `gust:os` call `synth-core` as a LIBRARY anywhere, or only the CLI?
+           (if only the CLI, the gap is real but nobody stands in it)
+        2. for per-memory MPU regions, should a custom page size be REFUSED or
+           HONOURED?
+        3. if honoured, is `__synth_mem_size_N` in BYTES the contract, or pages?
+
+      ## What v0.71 inherits
+
+      The measurement above, the question posted with a date, and the explicit note
+      that "CLI-only is fine for now" is an ACCEPTABLE answer that would keep this
+      deferred with a reason attached rather than silently dropped.
+
+      A CORRECTION TO THIS ARTIFACT'S OWN FIRST DRAFT, recorded rather than quietly
+      edited. It said "#1315 stays OPEN; this artifact is `proposed`, so the release
+      does not close it". That is FALSE: #1315 was CLOSED on the v0.69 tag
+      (2026-09-18T17:53:18Z) by RQ-69-PAGESIZE, which shipped the CLI refusal. The
+      reasoning was right and the fact was wrong — I applied the "do not close a
+      `proposed` artifact's issue" rule to an issue that another artifact had
+      already closed for its own, valid reason.
+
+      So this is a FOLLOW-UP to a closed issue, not a deferral of an open one, and
+      it therefore gets its OWN tracking issue (#1339) rather than reopening #1315: the
+      library-side gap is a different defect from the one v0.69 fixed. This
+      artifact is `proposed` because nothing landed, and the release closes
+      nothing on its account.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-70-PAGELIB
+
+  - id: RQ-70-RIVETNOTES-REC
+    type: system-arch-component
+    title: "Record: The CHANGELOG is hand-written prose about a typed artifact set rivet can diff — and the diff nobody ran reports 22 new warnings v0.69 shipped unseen"
+    status: implemented
+    description: |-
+      The CHANGELOG's per-release section is hand-written prose ABOUT A TYPED SET rivet
+      can diff. Every release someone re-types which artifacts landed — and v0.66 filed
+      two of its OWN artifacts under `[Unreleased]` because the list was remembered
+      rather than derived. The artifacts are structured data; the diff is a command.
+
+      WHAT SHIPS: `scripts/release_notes_from_rivet.py`, which extracts the previous
+      tag's rivet sources with `git archive` (bounded by the paths rivet.yaml itself
+      declares, so a moved source is a loud extract failure and not a silently narrower
+      diff), runs `rivet diff`, and emits the CHANGELOG section — the artifact list AND
+      the trace-graph delta.
+
+      THE DELTA IS THE PART NOBODY HAD LOOKED AT. Measured with the pinned rivet 0.37.0
+      between v0.69.0 and this tree: 9 added, 0 removed, 0 modified, 0 new ERRORS —
+      and 26 NEW WARNINGS, in four classes this release had shipped unseen:
+
+        - `id 'RQ-70-X' can't be used as a commit-trailer reference` — one per
+          artifact. The RQ-NN-NAME convention is not trailer-shaped, so rivet cannot
+          trace these through commits. The SAME convention RQ-70-WINDOWVAC just had to
+          teach status_evidence, found independently from the other side.
+        - `field 'req-type' has value 'process', allowed: [functional, performance,
+          interface, constraint, safety]` — six artifacts use a value the schema does
+          not define.
+        - `Every system requirement should be verified by at least one verification
+          measure` — no incoming `verifies` link, on every one.
+        - `prose mentions 'SWVER-016' but no typed link to it; add a link in
+          `links:` or remove the mention` — TWO, on RQ-70-CITEGAP and on this
+          artifact. Both name SWVER-016 in prose to say what the citation gate
+          checks, and neither carries a typed link to it, so rivet is right: the
+          mention is untraceable. Recorded rather than fixed, because adding a
+          `links:` entry to satisfy a warning about prose would assert a
+          traceability relationship neither artifact actually has.
+
+          THIS COUNT WAS WRONG IN THIS ARTIFACT UNTIL THE RELEASE CUT, and the
+          way it was wrong is the reason the generator exists. It read 25 in
+          three-plus-one classes with this one attributed to VCR-DEC-003 — an
+          artifact v0.70 never touched. Re-deriving on the cut tree gives 26,
+          and the fourth class is TWO warnings on two of this release's OWN
+          artifacts. A number carried between trees is a number that has stopped
+          being a measurement; that is the whole thesis of #1337, and it caught
+          its own artifact.
+
+      None is fixed here; all are now REPORTED, which is the difference between a
+      release that knows whether it improved the trace graph and one that does not.
+
+      THE VERSION CHECK IS THE LOAD-BEARING PART, and it is not hygiene. A developer
+      machine's `~/.cargo/bin/rivet` is routinely stale — this session's was 0.32.0
+      while CI pins 0.37.0, the #1236/#1308 PATH-shadow class — and an old rivet does
+      not merely miss findings: 0.32 reports "0 broken cross-refs" on a tree where
+      resolution never RAN, which reads as a clean bill of health. So the generator
+      REFUSES a rivet older than the CI pin, demonstrated live:
+
+        $ python3 scripts/release_notes_from_rivet.py --base v0.69.0 --rivet rivet
+        FAIL: rivet 0.32.0 is older than the CI pin 0.37.0 ...
+
+      and the pin is RE-DERIVED from ci.yml by
+      `test_release_notes_from_rivet.py::test_pin_is_not_below_ci` rather than
+      restated, so the two cannot drift apart behind a green gate — the
+      second-source-of-truth failure this repo keeps finding.
+
+      ANTI-VACUITY: a derivation that finds ZERO added artifacts REFUSES rather than
+      emitting an empty section. Zero added means the base tag is wrong, the sources
+      moved, or the extract failed — never that a release shipped nothing. An empty
+      section that read as "nothing shipped" is precisely the silent-success shape.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-70-RIVETNOTES
+
+  - id: RQ-70-WINDOWVAC-REC
+    type: system-arch-component
+    title: "Record: status_evidence's delivery window has matched ZERO commits for two releases — the anti-vacuity anchor is itself vacuous"
+    status: implemented
+    description: |-
+      RE-DERIVED with the script's own CONVENTIONAL regex and DELIVERY_TYPES rather
+      than restated from the issue:
+
+        window              commits  delivery-shaped  RQ-style  other-conventional
+        v0.62.0..v0.63.0         12                4         3                   5
+        v0.63.0..v0.64.0         17                8         3                   6
+        v0.64.0..v0.65.0         18                8         2                   8
+        v0.65.0..v0.66.0         15               11         0                   4
+        v0.66.0..v0.67.0         11                2         3                   6
+        v0.67.0..v0.68.0         10                0         8                   2
+        v0.68.0..v0.69.0         14                0         8                   6
+
+      The RQ-style column rising to 8 exactly as delivery-shaped falls to 0 IS the
+      mechanism. This project's delivery subjects became `RQ-NN-NAME (#issue): ...`
+      around v0.67; R10's window loop only ever matched `type(scope): `. Both
+      constraints bind: 8 of v0.69's subjects do not match the SHAPE at all, and the 6
+      that do are release(1)/chore(4)/plan(1), none in DELIVERY_TYPES.
+
+      THE GATE ALREADY HAD THE RECOGNIZER. `ARTIFACT_ID` (`^RQ-\d+-[A-Z0-9]+`) is what
+      R4 uses — which is why 88 delivery commits match overall — and it was simply
+      never applied in the WINDOW loop. So R10, the completeness floor that exists to
+      notice work landing while every artifact stays silent, was structurally blind to
+      the exact subject convention the project had adopted. Two releases reported a
+      vacuous 0 and passed.
+
+      CI COULD NOT HAVE CAUGHT IT: `grep -qE '^status-evidence-window: [0-9]+ ...'`,
+      and `[0-9]+` matches 0. That is #1243's shape again — a floor regex that does not
+      floor — so the floor now lives in the script, where it can say why.
+
+      FIXED, AND PROVEN BOTH WAYS. Replaying v0.68.0..v0.69.0 through
+      `--subjects-file` now reports 8 delivery-shaped, 8 attributed (was 0). NEGATIVE
+      CONTROL: rewriting those same subjects `RQ-69-` -> `DELIVERED-69-` — simulating
+      the next convention change — makes the new floor FIRE with the window size and
+      the reason. The floor is deliberately conditional on window size
+      (WINDOW_RECOGNIZER_FLOOR_COMMITS = 6): early in a cycle a window legitimately
+      holds only a plan commit, and a hard `> 0` would red every release the day after
+      its predecessor shipped. At this cut the v0.70 window is PAST that floor and
+      passing on evidence, not on size: `status-evidence-window: 2 delivery-shaped
+      commits since v0.69.0 - 2 attributed`. That distinction is the whole artifact:
+      a window silent because it RECOGNIZED deliveries is not the window this lane
+      found, which was silent because it could recognize none.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-70-WINDOWVAC

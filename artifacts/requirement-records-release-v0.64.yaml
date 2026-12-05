@@ -1,0 +1,446 @@
+# Narrative records split from the requirements in artifacts/release-v0.64.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-64-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Define how a synth-compiled artifact executes on a target, and model in AADL what AADL expresses — starting with timing, which already has a consumer reconstructing it"
+    status: proposed
+    description: >
+      CARRIED FROM v0.63, where it was deferred with the reason below. The
+      substance is unchanged; see RQ-63-ARCHMODEL for the full analysis, which is
+      not restated here so there is one source for it.
+
+      DEFERRAL REASON AS RECORDED AT v0.63:
+      DEFERRED from v0.63, blocked UPSTREAM and not by capacity. spar#445 is open: spar accepts undeclared property sets SILENTLY, so a synth model would declare an execution contract spar reads nothing from — the artifact would be green while asserting nothing, which is the vacuity class this release spent its scope finding (RQ-63-FLOOREQ, #1113, RQ-62-FLOORTIGHT). Building it now would produce a model that CANNOT FAIL, and filing that as evidence is worse than filing nothing. SECOND, INDEPENDENT BLOCKER, recorded so the first is not mistaken for the only one: the AADL -> WIT generation is byte-identical today, so a layout contract needs a SECOND codegen target before the model constrains anything observable. Both must clear before this is actionable; neither is synth's to clear. This is the THIRD release running that feature-loop steps 1-2 are N/A (#1136), which the loop's own rule says must be FILED rather than waved off — it is, and it stays open with this reason attached.
+
+      DEFERRED FROM v0.64, and the reason is unchanged from v0.63 because the
+      BLOCKER is unchanged. spar#445 — "spar accepts property associations from
+      UNDECLARED property sets silently" — is still OPEN with no activity since
+      2026-09-03, verified at v0.64 cut time rather than carried forward from
+      the v0.63 record.
+
+      This is an EXTERNAL blocker in a sibling repository, which is a different
+      kind of deferral from the three v0.63 carried into this release: nothing
+      here went stale, nothing got harder, and no measurement expired. It cannot
+      proceed because the tool it depends on silently ACCEPTS input it should
+      refuse — and building an architecture model on a parser that will not tell
+      you when you got it wrong produces exactly the unfalsifiable artifact this
+      programme exists to avoid.
+
+      FOURTH CONSECUTIVE RELEASE recording feature-loop steps 1-2 (spar AADL ->
+      WIT) as N/A. That recurrence is tracked by #1136 and is not waved off: the
+      loop's own rule says a recurring N/A is a backlog item, not an exemption,
+      and the precedent it cites paid off — witness MC/DC was N/A four releases
+      running, was filed as #912, and #978 made it real.
+
+      Worth stating because it is easy to miss: the conformance gate does NOT
+      accept this prose as evidence. `loop_conformance_check` derives its step
+      1-2 slot as NA-FILED only when a release-SCOPED artifact exists. So the
+      N/A is discharged by this artifact being FILED and SCOPED, not by anyone
+      asserting "synth is a Rust compiler, not AADL-architected" — which is
+      true, and has never been examined, which is the point of #1136.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-ARCHMODEL
+
+  - id: RQ-64-ARM64LINUX-REC
+    type: system-arch-component
+    title: "Record: synth already emits a linkable arm64-Linux library — true BY ACCIDENT, cited nowhere, gated by nothing"
+    status: implemented
+    description: >
+      Named as a residual in v0.63's RQ-63-MACHO deferral and promoted here
+      because it is the cheapest real capability claim available and it is
+      currently unclaimed.
+
+      Verified on the v0.63 tree:
+
+        $ synth compile m.wat -b aarch64 --target cortex-a53 \
+              --relocatable --all-exports -o host.o
+        $ file host.o
+        host.o: ELF 64-bit LSB relocatable, ARM aarch64, version 1 (SYSV)
+        $ nm host.o
+        0000000000000000 T f
+
+      A SysV ELF `ET_REL` for `EM_AARCH64` with real global symbols and
+      AAPCS64 argument passing. **On arm64 Linux that links into a normal
+      static library today** — Graviton, arm64 CI runners, arm64 containers.
+
+      IT IS TRUE BY ACCIDENT. No document claims it, no oracle links the
+      object with a host linker on that target, and no test executes the
+      result. So it can regress silently, and no consumer can be told it
+      works. A capability nobody claims is a capability nobody can use.
+
+      SCOPE IS DELIBERATELY THE CHEAP HALF of the container story. RQ-64-MACHO
+      is the Mach-O writer for macOS; this is only: prove the arm64-Linux ELF
+      path end to end, and write the claim down where a consumer will find it.
+      Splitting them means the claim can land without waiting on a new object
+      format — and it exercises exactly the oracle shape MACHO will need.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-ARM64LINUX
+
+  - id: RQ-64-CFOBLIG-REC
+    type: system-arch-component
+    title: "Record: The Block/End correspondence obligation — where all 180 of gale's remaining uncovered instances live"
+    status: implemented
+    description: >
+      CARRIED FROM v0.63, where it was deferred with the reason below. The
+      substance is unchanged; see RQ-63-CFOBLIG for the full analysis, which is
+      not restated here so there is one source for it.
+
+      DEFERRAL REASON AS RECORDED AT v0.63:
+      DEFERRED from v0.63 on scope, stated rather than quietly dropped. This is Rocq proof work on the Block/End correspondence obligation — the shape behind 64 of gale's 180 uncovered instructions — and it is neither started nor blocked. v0.63's capacity went to the reach lanes and to four defects found while cutting it (#1167 A32 wrong-address, #1168 unlinkable objects, #1171 non-determinism, RQ-63-FLOOREQ), three of which were silent miscompiles that outranked planned work. NOT DEFERRED FOR A BAD REASON: no measurement here went stale and nothing about it got harder. It is simply unstarted, and shipping a partial correspondence obligation would put a T3/admitted claim into the proof ledger to make a release look complete — the ledger is CI-gated precisely so that cannot happen quietly.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-CFOBLIG
+
+  - id: RQ-64-DEPS-REC
+    type: system-arch-component
+    title: "Record: Four dependabot PRs held for a week, three on bases so stale their CI verdict is meaningless"
+    status: implemented
+    description: >
+      Measured 2026-09-07. Four PRs open since 2026-08-31:
+
+        #1106  wit-parser 0.257.1 -> 0.258.0   base b552fb4c (v0.62-era)  1 fail
+        #1107  rivet      0.34.0  -> 0.35.0    base b552fb4c              1 fail
+        #1110  wast       257.0.1 -> 258.0.0   base b552fb4c              1 fail
+        #1108  z3         0.20.2  -> 0.21.0    base 506ef987  63 pass 0 fail
+
+      All four are 0.x-MINOR bumps, which `SYNTH-DEPENDABOT-MINORHOLD-ENFORCED-965`
+      holds by policy: under semver a 0.x minor is BREAKING, and this rule
+      exists because ordeal 0.9 -> 0.12 auto-merged as "minor" and hung Test
+      and Z3 for four to six hours across several days (#849).
+
+      TWO SEPARATE PROBLEMS, and conflating them is why they have sat:
+
+      1. THE HOLD IS CORRECT AND ITS EXIT IS UNDER-SPECIFIED. **Corrected
+         2026-09-07 — the original framing here ("HAS NO EXIT") was too
+         strong, and is left visible rather than edited away.** The workflow
+         DOES state one, at `dependabot-auto-merge.yml:20`: "A hold is a delay,
+         never a block: merge a held bump BY HAND once the FULL suite is green
+         ... the discriminator is CI, not a maintainer's read of the diff."
+         That criterion is right. What it omitted is everything about the TREE
+         THE SUITE RAN ON — base freshness, what to do when the refresh
+         mechanism is gone, and what happens to a bump nobody ever evaluates.
+         A criterion that cannot be applied is why these accumulated, not the
+         absence of one. `#1108` is fully green on a CURRENT base and is held
+         by policy alone.
+
+      2. THREE OF THEM ARE ON A BASE FROM BEFORE v0.62, so their single
+         failure is uninterpretable — it may be the bump, it may be the eight
+         intervening merges. **Attribution needs a baseline** (the v0.56
+         lesson: 88 -> 14 -> 5 once measured against main rather than guessed).
+         A red on a stale base is not evidence about the bump.
+
+      What this artifact must produce is the missing protocol, not four merge
+      decisions: what a held 0.x-minor bump needs before it can land (rebase,
+      the full suite including the Z3 feature path, and a stated reason), and
+      what happens to one that is never evaluated.
+
+      MEASURED 2026-09-07, AND IT CHANGES THE SHAPE OF THE FIX. The exit
+      everyone assumed exists — ask dependabot to rebase — is STRUCTURALLY
+      UNAVAILABLE on three of the four. Each carries a human
+      `Merge branch 'main' into dependabot/...` commit (`570cc34d`, `db05bfbc`,
+      `13aaf478`), and dependabot refuses to touch a branch with foreign
+      commits. It said so itself on all three at 06:05Z:
+
+        "Looks like this PR has been edited by someone other than Dependabot.
+         That means Dependabot can't rebase it - sorry!"
+
+      That is a ONE-WAY DOOR, not a transient decline: `@dependabot rebase`
+      will never work on these branches again. A well-intentioned merge —
+      almost certainly an attempt to make CI meaningful — permanently disabled
+      the mechanism for making CI meaningful. The remaining exits are
+      `@dependabot recreate` (discards the branch, rebuilds on current main,
+      restores bot management) or a human rebase.
+
+      SO THE HOLD HAD NO EXIT IN TWO SENSES AT ONCE: no POLICY saying when a
+      held bump is evaluated, and — on three of four — no MECHANISM to refresh
+      one even if the policy existed. Only the first was visible.
+
+      Attribution, re-derived rather than assumed: the sole red on all three is
+      `Rivet Federated Graph (advisory)`, which is GREEN on `main` at
+      `8862ee2f`. It is advisory AND measured on a tree whose merge-base is
+      `b552fb4c` (2026-09-03, pre-v0.63), so it attributes nothing to the bump
+      either way. A red on a stale base is not evidence about a dependency —
+      the v0.56 lesson (88 -> 14 -> 5 once measured against a baseline).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-DEPS
+
+  - id: RQ-64-FLOORPROSE-REC
+    type: system-arch-component
+    title: "Record: PREMISE CORRECTED before implementation: the floor lockstep is TWO files, not three, and the artifact copy is a dated transcript that cannot go stale"
+    status: implemented
+    description: >
+      SCOPED FROM A WRONG PREMISE, AND CORRECTED BEFORE ANY WORK WAS DONE.
+      Recorded in full rather than quietly rewritten, because the error is the
+      same shape this release exists to catch and the correction is the result.
+
+      AS ORIGINALLY WRITTEN, this artifact claimed the emulation floor must
+      move in lockstep across THREE files — `ci.yml`, `claims.yaml`, and
+      `RQ-63-FLOOREQ.yaml`'s `verified-by:` prose — and that the third "goes
+      stale silently" because nothing checks it, making it the same defect as
+      `RQ-62-FLOORTIGHT`'s literal `done-when` one field over.
+
+      MEASURED BEFORE IMPLEMENTING. Every occurrence of the live value,
+      classified by its FRAMING rather than counted:
+
+        claims.yaml               1   the verbatim pin — LIVE, gated
+        .github/workflows/ci.yml  1   the enforced value — LIVE, gated
+        RQ-63-FLOOREQ.yaml        3   all inside a RED-FIRST TRANSCRIPT of a
+                                      mutation test that was actually executed
+
+      THE LOCKSTEP IS TWO FILES, NOT THREE. And the artifact's three mentions
+      are a record of a measurement — "with the OLD floor the mutation was
+      EXIT=0; with the new one, EXIT=1" — which is TRUE FOREVER as a statement
+      about what was run at v0.63. It does not go stale; it becomes
+      HISTORICAL, which is exactly what a `verified-by:` is for. The rule this
+      artifact itself proposed — *an artifact records what was true when it
+      shipped* — is one the transcript already satisfies.
+
+      SO THE DEFECT DOES NOT EXIST, and implementing the fix would have
+      removed a legitimate measurement record to satisfy a rule it already
+      met. WHAT SURVIVES is two smaller and true things:
+
+      1. THE MERGE COST WAS REAL, AND THE DIAGNOSIS WAS OFF BY ONE. All four
+         v0.63 lane rebases did conflict on the floor — it was the largest
+         merge cost of the release — but on `ci.yml` and `claims.yaml`, the
+         two LIVE files. The artifact copy never caused a conflict. The
+         mitigation is unchanged and already practised: RE-DERIVE from
+         `oracle_wiring_check.py` on the merged tree, never merge the number
+         textually. Two files that must agree exactly IS the design (that is
+         RQ-63-FLOOREQ's equality), not a defect to remove.
+
+      2. A DATED TRANSCRIPT IS UNAMBIGUOUS; AN UNDATED ONE IS MERELY CORRECT.
+         A reader at v0.70 meets `324845` in the transcript and cannot tell at
+         a glance whether it is the value THEN or NOW. That is an ambiguity,
+         not staleness, and it is fixed by saying "at v0.63" beside it — which
+         is what this artifact now does instead of deleting the record.
+
+      HOW THE ERROR HAPPENED, since that is the transferable part: the artifact
+      was written from a `grep` for the literal, which returns occurrences and
+      cannot return FRAMING. Three hits in one file read as three copies; they
+      were one transcript. A count is not a diagnosis — the same lesson as
+      v0.63's "a blocker count is not a reach estimate", one domain over.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-FLOORPROSE
+
+  - id: RQ-64-HISTOGRAM-REC
+    type: system-arch-component
+    title: "Record: The ranked blocker histogram under-ranks any cause with a varying payload — and it is now what releases are scoped from"
+    status: implemented
+    description: >
+      #1159, filed at the v0.62 close-out, observed again from a second
+      direction while building v0.63's acceptance ladder, and promoted to
+      `must` here because v0.63 changed what the histogram is FOR.
+
+      `collapse_instance_lists()` exists so one CAUSE buckets as one row —
+      symbol lists, export names and initializer dumps are collapsed. It does
+      not mask NUMERIC payloads, so `encode_operand2: immediate 0x624` and
+      `... 0x5dc` count as separate causes. Observed from the spec census
+      (#1159) and independently from the corpus ladder, where a NEVER blocker
+      printed as `immediate 0x5dc (N)` — a decimal collapsed, the hex not.
+
+      WHY IT IS `must` NOW AND WAS `note` BEFORE. v0.63 established that a
+      blocker count is not a reach estimate: the census records only the FIRST
+      decline per function, so the ranked histogram is the ONLY signal about
+      what to fix next. v0.63 was scoped from that ranking and two of three
+      capability lanes returned near-zero reach — ARMI64OFF cleared 46 modules
+      and gained none. A cause fragmented across N rows is systematically
+      under-ranked against one with no varying payload, so the ranking that
+      the next release plans from is biased in a direction nobody can see.
+
+      No published number is wrong — the totals sum correctly, verified. The
+      defect is that the ORDER is untrustworthy, and order is now the product.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-HISTOGRAM
+
+  - id: RQ-64-JOINALIAS-REC
+    type: system-arch-component
+    title: "Record: SILENT MISCOMPILE: an if/else join register could alias a local's home register on the ARM direct selector — measured, oracle red-first, one-site fix, corpus byte-identical"
+    status: implemented
+    description: >
+      Found by the RQ-64-MVLOWER lane while strengthening the #1097 oracle
+      and reproduced by the coordinator on main (946cc304); filed as #1189.
+      NOT a multi-value defect: the then-arm of a plain `if (result i32)`
+      whose value is a bare `local.get` of a register-homed local pushes
+      the local's HOME REGISTER itself (uncopied), so the #313 join
+      `mov R_then, R_else` on the else path WRITES THE LOCAL. A later
+      `local.get` of that local then reads the join value:
+
+          c: mov  r0, r1     ; join writes r0 == local 0's home
+          e: adds r2, r0, r0 ; local.get 0 + join, BOTH r0     ir0(0)=18, want 9
+
+      Exit 0, no decline, no warning. The then-arm was right by accident
+      (r0 already held the wanted value), which is why every test taking
+      the then path passed. A silent wrong answer in the default
+      `--relocatable` ARM path is the exact failure this compiler exists to
+      prevent; the issue's blast radius was explicitly unmeasured, and the
+      measurement led the fix.
+
+      MEASURED BLAST RADIUS (18 shapes x 4 legs, one case table, main's
+      binary; the table is the oracle's docstring): the class is ONE SITE —
+      the then-arm result of a value-carrying if/else being a LIVE
+      register-homed local (param in R0..R3, or its i64 pair) on the ARM
+      DIRECT selector. That path is reached by every `--relocatable`
+      compile (#197) AND by every self-contained function the optimized
+      path declines and hands down (measured: `local.set` inside an arm,
+      an i64 param, a loop back-edge — identical bytes, identical wrong
+      answer). Both arms being homes copies local 1 INTO local 0; nested
+      joins alias twice; an else-arm `local.set` of the local is overwritten
+      by the join. NOT reached, each measured MATCH and pinned so the
+      boundary cannot move silently: a non-param local (promotion requires
+      every access at control-flow depth 0, so a then-arm read is always a
+      frame-slot reload into a fresh temp); an else-arm-only home read (the
+      home is only a SOURCE); a home dead after the join; `local.tee` (pushes
+      the tee'd temp); the #509 block join (fresh designated result
+      register); `loop (result)` (no join); a function with a `call`
+      (params frame-backed, #204/#193); ALL of RV32 (`local.get` copies a
+      param: `mv dst, a_n`); ALL of AArch64 (reconciliation into a reserved
+      slot, VCR-A64-CF-001).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-JOINALIAS
+
+  - id: RQ-64-MACHO-REC
+    type: system-arch-component
+    title: "Record: Shipping synth output as a normal host library is blocked by the CONTAINER, not the ISA — aarch64 already emits linkable objects, just not Mach-O"
+    status: implemented
+    description: >
+      CARRIED FROM v0.63, where it was deferred with the reason below. The
+      substance is unchanged; see RQ-63-MACHO for the full analysis, which is
+      not restated here so there is one source for it.
+
+      DEFERRAL REASON AS RECORDED AT v0.63:
+      DEFERRED from v0.63 on scope. The analysis stands and is unchanged: `-b aarch64 --relocatable` already emits a SysV ELF ET_REL with global symbols and AAPCS64, so arm64 Linux links a normal library TODAY, and macOS needs a Mach-O writer over IDENTICAL instruction bytes — no new ISA, no new proofs, the cheapest breadth available. WHAT IT STILL NEEDS, and why it was not rushed: the gating rule this release enforced on every reach increment (RQ-62-REACH — the oracle lands FIRST) applies here too, and the oracle is an EXECUTION one: link the emitted Mach-O with the host linker and RUN it against wasmtime, plus a byte-identity check of `.text` against the ELF path. That is a real lane, not a flag flip. Shipping a container without it would mean claiming a new output format on "it assembles", which is the standard this release rejected four times. The arm64-Linux ELF path this artifact OBSERVES to already work is still undocumented and ungated — true by accident, cited nowhere. That half is cheap and should lead the v0.64 increment.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-MACHO
+
+  - id: RQ-64-MVLOWER-REC
+    type: system-arch-component
+    title: "Record: Parameter-taking block types DECLINE on every backend but are still not LOWERED — and the acceptance oracle for relaxing that guard now exists"
+    status: implemented
+    description: >
+      CARRIED FROM v0.63, where it was deferred with the reason below. The
+      substance is unchanged; see RQ-63-MVLOWER for the full analysis, which is
+      not restated here so there is one source for it.
+
+      DEFERRAL REASON AS RECORDED AT v0.63:
+      DEFERRED from v0.63 DELIBERATELY, and this one would have been unsafe to land. Param-taking block types decline on every backend; lowering them means relaxing the #1096 guard. But #1097's oracle records what that guard protects against, with exact values: pre-#1096, if/ARM `ipe(0)` returned 0xC0DE0003 — an UNINITIALIZED REGISTER canary — and three more legs returned uninitialized-T2 or a mis-reconciled back-edge join. Relaxing the guard without first making those four vectors CORRECT re-introduces a silent wrong answer. THE RELEASE'S OWN GATING RULE FORBIDS IT: every reach increment ships with the oracle that makes the newly-accepted input safe, and the oracle lands FIRST. Here the acceptance oracle already exists (param_block_silent_1097_differential.py) and the LOWERING must be proven against it — which is exactly the right shape for a v0.64 lane and exactly the wrong thing to rush at the end of a release. Deferring costs acceptance; landing it wrong would cost correctness, and this release measured what that trade is worth (RQ-63-ACKDEFAULT).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-MVLOWER
+
+  - id: RQ-64-SCOPEGAP-REC
+    type: system-arch-component
+    title: "Record: synth has TWO artifact systems and one of them is unread — 124 artifacts get a status check and nothing else"
+    status: implemented
+    description: >
+      Measured while planning v0.64, and it explains a class of drift rather
+      than one instance.
+
+      `status_evidence_check` reports two populations:
+
+        status-evidence:    97 artifacts across 42 RELEASE files
+        programme-status:  391 artifacts across 67 artifact files
+
+      The first gets the full R-rules — R2 (claiming a status needs evidence),
+      R4 (the delivery commit must be acknowledged), R7/R8 (evidence belongs to
+      the release), R10 (every delivery commit is attributable). The second
+      gets P0–P2 only: the status key must exist and be legal. That is all.
+
+      So **124 artifacts carry no `release:` field**, live in 30 top-level
+      topic files (`cross-compilation.yaml`, `gale-integration.yaml`,
+      `verified-codegen-roadmap.yaml`, …), and are invisible to every release
+      query the planning skill defines. Among them are SIX `must` items,
+      including **VCR-TQ-001 and VCR-TQ-002 — tool qualification across
+      DO-178C / IEC 61508**, which the North Star names as the moat that
+      certification actually consumes.
+
+      THEY HAVE ALREADY DRIFTED, and nothing could have caught it: `VG-009`
+      and `VCR-REACH-002` still state aarch64 accepts **1.6 %** of real
+      modules. v0.63 measured 20.2 % on the reachable corpus and published a
+      full ladder. Two artifacts assert a superseded figure inside a repo whose
+      whole discipline is that load-bearing numbers are pinned.
+
+      THIS IS NOT "TRIAGE THE BACKLOG". The 124 are not a backlog anyone chose;
+      they are what falls through the gap between two systems, and adding a
+      `release:` to each would only move the problem. The decision this
+      artifact forces is: **what obligations does an UNSCOPED artifact carry?**
+      Plausible answers, to be chosen deliberately rather than drifted into:
+      (a) unscoped artifacts get a staleness rule — any measured figure they
+      cite must be pinned or dated; (b) they get folded into the release system
+      with an explicit `release: backlog`; (c) the topic files are declared
+      NARRATIVE and stripped of measured numbers entirely, so nothing in them
+      can go stale.
+
+      The v0.62 precedent applies: RQ-62-ROADMAPGATE brought the roadmap's 39
+      artifacts into P0–P2 scope after finding two with no status key at all.
+      This is the same finding one rule-tier up — the scope widened, the
+      OBLIGATIONS did not.
+
+      CORRECTION AT IMPLEMENTATION (2026-09-07), kept beside the finding
+      rather than edited into it: VG-009 is NOT a drifted acceptance figure.
+      Its only "1.6" is the substring of "41.6 %" — a LINE-COVERAGE number
+      the artifact frames as "measured at v0.54.0", unchanged since #918.
+      That is a grep hit on a correctly dated historical figure, exactly the
+      framing error this artifact warns against; a rule that flagged it
+      would be a false red, so none does. The measured corpus is ONE
+      acceptance instance — VCR-REACH-002's TITLE, undated present tense
+      over a description already dated by #1017 — plus the class the survey
+      found beside it. Survey: 293 unscoped artifacts (124 is the
+      NON-CLAIMING subset; 169 more are implemented/verified), 104 carrying
+      a figure token, and every genuinely stale one has ONE shape: a
+      REPO-DERIVED proof count restated as undated present-tense fact —
+      VG-002 /
+      ARCH-004 / SWVER-005 / TR-005 "188 Qed / 52 Admitted" (2026-03 numbers;
+      kernel recount 630 / 2), VER-001 "39 Qed", VER-002 "95 Qed",
+      VCR-ISA-001 "9 admits", undated increment-log sentences in VCR-SEL-001
+      / VCR-WASM-001 / SWVER-020 / SWVER-021, and VCR-X86-001's
+      undated-but-currently-equal "630 Qed" (correct today and ambiguous to
+      a reader at v0.70 — the point RQ-64-FLOORPROSE's correction, #1178,
+      kept). The rest of the
+      104 are threshold/ABI constants in requirements or measured results
+      that ARE a verification record's content.
+
+      DECISION: (a), narrowed to what is mechanically decidable — an
+      unscoped artifact is a RECORD: it cites a moving figure only as DATED
+      history (a version, an issue/PR number or an ISO date in the same
+      sentence) or names the derivation instead of the number. (b) rejected:
+      `release: backlog` mislabels the requirements base (BR-001 is the
+      trace root, not backlog work) and buys no rule — every R-rule presumes
+      a release window or evidence scoping these items lack, the false-red
+      argument RQ-62-ROADMAPGATE already made. (c) rejected on the survey:
+      stripping numbers destroys evidence to prevent staleness. "Pinned"
+      read as EQUALITY with the live pin rejected: it turns every citing
+      topic artifact into one more LIVE file that must move with the number
+      — and RQ-64-FLOORPROSE's correction (#1178) measured that v0.63's
+      largest merge cost sat on exactly the LIVE files (ci.yml, claims.yaml),
+      never on a dated transcript. Enforced in status_evidence_check.py as
+      S1 (an
+      undated repo-derived count in description or field prose) and S2 (an
+      undated measured figure in a title) over every artifact with no
+      version-shaped `release:` in a non-version-named topic file, with an
+      S-VACUOUS floor and a CI-pinned `programme-staleness:` line.
+      Description-level percentages stay human-reviewed: a threshold
+      ("shall achieve at least 80%") and a measurement are not mechanically
+      separable, and six threshold percentages in the requirements base
+      would be false reds. Stated as a residual, not a gap closed.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-64-SCOPEGAP

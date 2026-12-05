@@ -1,0 +1,300 @@
+# Narrative records split from the requirements in artifacts/release-v0.75.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-75-APTSHAPE-REC
+    type: system-arch-component
+    title: "Record: `APT_RE` only ever sees an installer that is the FIRST TOKEN of its `run:` value, because `str(job)` is a dict repr"
+    status: implemented
+    description: >
+      v0.74 widened this detector from `apt-get` to `apt(-get)?` and added a
+      `SCRIPT_RE` for one level of `bash scripts/x.sh`, and enumerated NINE spellings
+      it still misses.
+
+      ROUND 2 FOUND SOMETHING DEEPER THAN A SPELLING. The body being scanned is
+      `str(job)` — a dict REPR — so newlines render as a backslash and an `n`, and a
+      quote precedes the command. The detector therefore only ever matches an
+      installer that is the FIRST TOKEN of its `run:` value. Swapping two lines flips
+      CAUGHT to MISSED:
+
+          run: |                          run: |
+            apt-get install -y x            set -euo pipefail
+            set -euo pipefail               apt-get install -y x
+          -> CAUGHT                       -> MISSED
+
+      MEASURED AGAINST v0.74's NINE SPELLINGS, because "subsumes most of them" was
+      the first draft here and is FALSE: `job_text()` changes the verdict on
+      exactly ONE of the nine — the heredoc. aptitude, dpkg, two script levels,
+      `./scripts/x.sh`, `bash .github/x.sh`, a python wrapper, a make wrapper and
+      the `uses:` surface are all still unmatched, which `job_text`'s own
+      disclosure and six assertions in the test module already say. The position
+      defect and the spelling list are DIFFERENT holes; this lane closes the
+      first and leaves the second measured.
+
+      Widening the alternation is still the wrong shape: the real check is whether
+      the job's install step can RUN under `no_new_privs`, which needs executing
+      it, not grepping it.
+
+      WHAT IS LATENT, CORRECTED: an earlier draft of this artifact said "no
+      required context is on the self-hosted pool today". That is FALSE — FIVE
+      are (Clippy, Format, Version Pin Sweep, Claim Check, Rivet Validation) —
+      and `ci_pool_tripwire.py` itself refutes it 240 lines below the sentence
+      the claim was copied from. The empty set is the INTERSECTION this guard
+      exists for: a required context that is self-hosted AND needs apt. The
+      `should` priority rests on that intersection being empty, which is true;
+      it does not rest on the pool being empty, which is not.
+
+      AT DELIVERY this artifact must carry `issue-scope: outlives` — #1062 is a
+      standing capacity issue that no single lane closes. Not set while `proposed`
+      (R12).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-75-APTSHAPE
+
+  - id: RQ-75-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: spar#445 still unresolved — the THIRTEENTH consecutive N/A for the architecture-model step, filed so the deferral stays visible to the gate"
+    status: proposed
+    description: >
+      REFUTING COMMAND — read STATE before BODY:
+
+        gh api repos/pulseengine/spar/issues/445 --jq '.state + " " + .updated_at'
+
+      Feature-loop steps 1-2 (spar AADL -> WIT) have now been N/A for thirteen
+      consecutive releases. The recurring-N/A rule says three running is a backlog
+      item, and this is thirteen.
+
+      IT IS FILED, NOT WAIVED, and the distinction is the whole point: an N/A that
+      stops being recorded becomes an exemption by habit, and the conformance gate
+      then cannot see that a step of the loop has not run for THIRTEEN CONSECUTIVE
+      RELEASES. (An earlier draft said "over a year"; v0.63.0 was tagged
+      2026-09-06, so the true span is under three weeks — this programme's cadence
+      makes thirteen releases a short time, and the release COUNT is the honest
+      unit here, not the calendar.)
+      v0.69 already lost this artifact once — it dropped the `feature-loop` tag, so
+      the filing that exists to keep a deferral VISIBLE was invisible to the gate
+      that consumes it. Carry the tag.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-75-ARCHMODEL
+
+  - id: RQ-75-CALLSITE-REC
+    type: system-arch-component
+    title: "Record: Three releases running, a gate was tested one call short of where it runs — `gate()` and `main()` have never been driven"
+    status: implemented
+    description: >
+      REFUTING COMMANDS TO RUN BEFORE SCOPING THIS, and what they returned at
+      the v0.74 tag (re-run them; a finding that survives its own refutation is the
+      only kind worth scoping):
+
+        python3 scripts/merge_gate.py --self-test 2>&1 | grep -c '^  ok  '
+        -> 25
+
+        grep -rn 'merge_gate' scripts/test_*.py
+        -> (no test module imports it)
+
+      v0.74's round-1 gate pass applied TEN mutations to `gate()` and `main()` —
+      including forcing the whole rollup to SUCCESS, and `ok &= True` — and ALL TEN
+      passed `--self-test`. That is not a gap in coverage; it is the coverage
+      measuring a different function than the one CI runs.
+
+      THE CLASS, not the instance. v0.73 extracted `decide()` out of `gate()` because
+      the merge ritual consumes the decision, tested `decide()`, and left `gate()`
+      untested. v0.74 extracted `fidelity_exit()` out of `main()` for the identical
+      stated reason, tested `fidelity_exit()`, and left `main()` untested. Each
+      release moved the tested boundary one call outward and moved the gap with it.
+
+      DELIVERABLE: drive `main()` itself against a RECORDED `gh` rollup fixture. The
+      ten surviving mutations are the acceptance oracle — each must go red, and each
+      must be shown to have applied. Extracting an eleventh function is explicitly
+      NOT the deliverable.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-75-CALLSITE
+
+  - id: RQ-75-CLOSEWINDOW-REC
+    type: system-arch-component
+    title: "Record: `closed_since` was fixed at the v0.74 cut and tested by nobody — the network path has no offline driver"
+    status: implemented
+    description: >
+      FOUND AT THE v0.74 CUT, by running the closure gate instead of trusting it.
+      The search qualifier was built as `closed:>={date[:10]}`, truncating the tag's
+      timestamp to YYYY-MM-DD, which GitHub reads as MIDNIGHT. The window opened up to
+      24 hours before the tag and swept in the PREVIOUS releases' closure waves.
+
+      It had been correct for every prior release because releases were more than a
+      day apart. The defect did not change; the CADENCE did — v0.72, v0.73 and v0.74
+      all landed on one day. The gate then reported an EXTERNAL reporter's
+      correctly-closed issue as `CLOSED BUT NOT AUTHORISED`, whose prescribed remedy
+      is "Reopen it". The gate built to prevent v0.69's wrong CLOSURE was one step
+      from causing a wrong REOPENING.
+
+      WHY IT IS HERE AND NOT CLOSED. v0.74 fixed the truncation and did NOT test it,
+      and said so: `closed_since` takes the network path and no offline test reaches
+      it, so its evidence is a recorded measurement rather than a gate. That is the
+      same shape as RQ-75-CALLSITE one file over, which is why both are in this
+      release rather than either being a follow-up.
+
+      DELIVERABLE: drive `closed_since` against a RECORDED `gh` response, with the
+      day-granular qualifier as the red-first case.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-75-CLOSEWINDOW
+
+  - id: RQ-75-FLOORBIND-REC
+    type: system-arch-component
+    title: "Record: The islandpass floor is bound to the literal 3x5, so a fourth fixture silently restores the skip v0.74 closed"
+    status: implemented
+    description: >
+      v0.74 moved this oracle's floor from `compiles >= 4` to `emulations >= 15`,
+      which closed a real silent skip: a fixture reverting from "executes bit-exact"
+      to "refused" used to score green, because a refusing compiler still makes the
+      subprocess call the old floor counted.
+
+      THE NEW FLOOR IS A LITERAL. 15 is `3 fixtures x 5 ARGVALS` written out, not
+      derived, so adding a fourth fixture leaves the floor satisfiable by three — the
+      skip returns, quietly, in the commit that grows the corpus.
+
+      THREE MORE DEFEATS OF THE SAME ORACLE, each recorded with its mutation in
+      v0.74's round 2:
+        * it can be made to compare the compiler WITH ITSELF (`wasmtime_calls = 0`),
+          and the floor RISES while it prints "5/5 bit-exact vs wasmtime";
+        * `ARGVALS` can be set to all zeros with byte-identical output;
+        * the ungenerated spanning fixture can be shrunk BELOW the 4,095-byte imm12
+          reach — no island is placed at all — and the differential still reports
+          "compiles AND executes bit-exact", with `--check` green.
+
+      DELIVERABLE: bind the floor to `len(FIXTURES) * len(ARGVALS)`; refuse
+      `wasmtime_calls == 0`; refuse a degenerate ARGVALS; assert `.text >= 4096` per
+      spanning fixture. Four mutations, four reds, each shown to have applied.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-75-FLOORBIND
+
+  - id: RQ-75-PINDEBT3-REC
+    type: system-arch-component
+    title: "Record: Keep the ratchet falling — v0.74 moved `known_open_pins` 85 -> 84 by a fix, the first movement in seven releases"
+    status: proposed
+    description: >
+      REFUTING COMMAND, run it before assuming the direction holds:
+
+        python3 scripts/claim_check.py claims.yaml --metric | grep known_open
+
+      v0.73 built the attribution and closed no pin: the count ended at the value it
+      began at, and the release said so. v0.74 closed one, by fixing #1223's five
+      algebraic arms rather than by re-attributing anything.
+
+      AND v0.74's CLAIM THAT THIS WAS "THE FIRST REDUCTION SINCE THE RATCHET WAS
+      CREATED" IS FALSE. Verified directly at this cut:
+
+        git show v0.67.0:claims.yaml | grep -B2 -A4 'name: known_open_pins'
+          -> value: 85          (v0.74.0 and HEAD read 84)
+
+      and v0.67's own waiver reasons in that same block say the fall was BY
+      FIXES, not by re-measuring or merging entries: RQ-67-CALLEESAVE "closed 38
+      pins / 321 cases across THREE oracle tables" and RQ-67-HIGHWORD "closed 4
+      pins / 26 cases", each DELETED rather than re-pinned to 0. So the
+      charitable reading — "the first reduction BY A FIX" — is false as well.
+
+      THE SERIES, READ DIRECTLY AT EACH TAG (round 2 called the earlier hedge
+      evasive, and it was — 127 is v0.66.0's own `value:`, two `git show`s away):
+
+        v0.66.0  value: 127   (the ratchet is created here)
+        v0.67.0  value:  85   (a fall of 42, by fixes — that release's waivers
+                               say "closed 38 pins / 321 cases" and "closed 4
+                               pins / 26 cases", each DELETED not re-pinned)
+        v0.73.0  value:  85
+        v0.74.0  value:  84
+
+      So v0.74's was at least the THIRD movement, and the charitable reading
+      "the first BY A FIX" is false as well. Command:
+      `git show <tag>:claims.yaml | grep -B3 -A10 'name: known_open_pins'`.
+
+      A PREVIOUS VERSION OF THIS PARAGRAPH WARNED that the ratchet's `value:`
+      sits far from its key inside a long `tables:` block. That is FALSE for this
+      pin: `value:` is two lines below `name:`. The long `tables:` block belongs
+      to a DIFFERENT node — `known_open_pins` under `kind: pin-table`, which has
+      no `value:` at all — and confusing the two is what produced four wrong
+      readings, not the file's shape.
+
+      v0.74's reduction was the first in SEVEN RELEASES, which is the true and
+      still-notable statement.
+
+      THE DEFAULT OUTCOME IS THAT NOTHING MOVES, and that is the thing to argue
+      against rather than discover at the next cut. A pin says "this function returns
+      this wrong answer today, issue #N", exact in both directions; a release that
+      adds one and closes none is red by the ratchet, and a release that closes none
+      and adds none is green while the debt stands.
+
+      AT DELIVERY this artifact must carry `issue-scope: outlives` — #1373 is the
+      standing pin-debt issue. Not set while `proposed` (R12).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-75-PINDEBT3
+
+  - id: RQ-75-PROBEINPUT-REC
+    type: system-arch-component
+    title: "Record: The algebraic-identity probes exercise each shape at exactly ONE input — and #1223's closure waits on this"
+    status: implemented
+    description: >
+      v0.74 shipped this oracle, then had to repair it in the same release: round 1
+      wrapped every shape in `(i32.add <shape> (local.get 0))`, which masked three of
+      the five arms it names, and round 2 measured it at 2/5 potent for its own
+      stated population. Bare shapes took it to 4/5.
+
+      THE RESIDUAL ROUND 2 RECORDED: each shape is probed at exactly one input. An
+      identity can be coincidentally correct at a single value — `x * 1` and `x + 0`
+      agree with a great many wrong implementations when x is the one value tried —
+      so a 4/5 potency figure is a statement about one point, not about the arm.
+
+      DELIVERABLE: widen to a value set chosen to INCLUDE the operands that make each
+      identity coincidentally correct, and re-measure potency per arm. Arm D is
+      expected to stay masked at this shape; that is covered by
+      `test_algebraic_one_mul` and must be stated, not implied.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-75-PROBEINPUT
+
+  - id: RQ-75-REPLAY-REC
+    type: system-arch-component
+    title: "Record: #1318's repaired gate still asks what the file IS and never what it CONTAINS — a recorded ELF replays forever"
+    status: implemented
+    description: >
+      EXTERNAL REPORTER (cpetig). v0.74 repaired the null-stub defeat: the gate now
+      checks ELF magic, `e_machine` per leg, a non-empty `.text`, and a symbol per
+      non-declined export, across two invocations.
+
+      IT IS STILL DEFEATED, and v0.74 disclosed this rather than claiming otherwise.
+      A 30-line script that copies three PRE-RECORDED ELFs — right machine, right
+      symbols, `.text` overwritten with 0xDE filler — and prints the canned warning
+      lines passes the entire repaired step: rc=0, CHECKS=12/12, RESULT: PASS, both
+      CI greps satisfied.
+
+      TWO SEPARATE RESIDUALS, both recorded with their mutations:
+        (a) nothing reads the emitted CODE, so a replay is indistinguishable from a
+            compile. Closing it needs a decode or an execution differential.
+        (b) the two invocations are never cross-checked: `inspect_object` asserts
+            `compiled SUBSET-OF symbols` but never `declined INTERSECT symbols = {}`,
+            so an object carrying the three exports leg 1 just reported as DECLINED
+            passes.
+
+      AND THE FLOOR MOVE 3 -> 6 BOUGHT NOTHING, which is worth restating because it
+      is the tempting non-fix: `mode=compiles` counts subprocess INVOCATIONS, so
+      doubling the invocations doubled the floor and a stub satisfies both.
+
+      AT DELIVERY this artifact must carry `issue-scope: outlives`: #1318 stays OPEN
+      because the reporter's original ask is not what it delivers. The field is NOT set
+      while the status is `proposed` — R12 refuses it there, correctly, since an
+      undelivered artifact's issue stays open anyway and the declaration would be
+      empty.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-75-REPLAY

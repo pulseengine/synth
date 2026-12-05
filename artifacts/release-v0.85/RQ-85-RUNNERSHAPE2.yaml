@@ -5,21 +5,7 @@ artifacts:
     status: proposed
     title: "The no-show and cancellation classifier states what the job object cannot decide"
     description: >
-        The split between an operator cancellation and a runner no-show is NOT DERIVABLE from the
-        job object: both are identical on conclusion, runner name, runner identifier, runner group,
-        labels, step count, and the equality of started and created timestamps. What separates them
-        is the SHAPE across a run — a CLUSTER of unstarted jobs sharing one completion timestamp is
-        an operator cancel, a LONE unstarted job in an otherwise progressing run is a no-show.
-
-        The deliverable is a classifier that says which of the two it is AND says when it cannot
-        tell, including the three states the runner-name field actually takes — a real name, the
-        EMPTY STRING for a job that never got a runner, and absent. The empty string is the one that
-        breaks naive defaulting, because a null-coalescing default never fires on it.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a legitimate outcome, reported with numbers: feed the classifier one historical cluster and one historical lone unstarted job and confirm
-        it separates them; then feed it a job whose runner name is the empty string and confirm it
-        does not silently read as a named runner. If the population of either shape is EMPTY in the
-        window, that emptiness is the finding and must be reported rather than worked around.
+      The no-show and cancellation classifier shall test the runner-name states real name, empty string and absent explicitly, reading an empty string as no runner.
     tags:
       - feature-loop
       - process

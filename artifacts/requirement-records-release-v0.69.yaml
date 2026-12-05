@@ -1,0 +1,319 @@
+# Narrative records split from the requirements in artifacts/release-v0.69.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-69-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Feature-loop steps 1-2 (spar AADL -> WIT) are N/A again, carried on spar#445 — re-verified at cut with the observed state and date"
+    status: proposed
+    description: >
+      CARRIED, NOT FORGOTTEN. #1136 exists because a step marked N/A for the same
+      reason three releases running is a backlog item rather than an exemption. The
+      blocker is spar#445; at the v0.68 cut it was checked and recorded OPEN, last
+      updated 2026-09-03, with no comments.
+
+      THE COUNT IS THE `carried-from` CHAIN, NOT A REMEMBERED ORDINAL. Release
+      artifacts only exist from v0.63, so an ordinal like "the eighth N/A" cannot be
+      derived from the artifact set and must not be asserted from memory — v0.68
+      recorded the chain and the two prose recurrences it can actually cite.
+
+      THE OBLIGATION THIS RELEASE IS THE SAME SMALL ONE: re-verify spar#445 AT THE
+      CUT, record the observed state and the UTC date, and extend the chain. If it
+      has moved, the artifact stops being carried.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-69-ARCHMODEL
+
+  - id: RQ-69-ELFNAMES-REC
+    type: system-arch-component
+    title: "Record: The ARM ELF builder names `.strtab` and `.symtab` one byte early, so both sections read as unnamed and a tool looking either up by name finds nothing"
+    status: implemented
+    description: >
+      REPRODUCED ON THE v0.68.0 TAG before this artifact was written. A
+      `--target cortex-m4 --all-exports --relocatable` object's section headers:
+
+        idx 1  '.shstrtab'  sh_name=1
+        idx 2  ''           sh_name=10   <- SHT_STRTAB
+        idx 3  ''           sh_name=18   <- SHT_SYMTAB
+
+      `.shstrtab` occupies bytes 1..10 of the string table, so offset 10 is its
+      terminating NUL: both headers point one byte short of their own name. Every
+      other section resolves correctly, which is why this survived — the object
+      links and runs.
+
+      WHAT IT COSTS. A consumer that looks up `.symtab` BY NAME gets nothing and
+      concludes the object has no symbol table, rather than getting an error. That is
+      not hypothetical: it is how this was found. During v0.68 a differential harness
+      read a synth object with pyelftools, found no `.symtab` by name, and the first
+      hypothesis was a missing symbol table. The silence was read as absence.
+
+      This is a two-offset fix in hand-written header construction. Its value is not
+      the fix but the GATE: an assertion that every emitted section header resolves
+      to a non-empty name, which no test made before.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-69-ELFNAMES
+
+  - id: RQ-69-FALCON-REC
+    type: system-arch-component
+    title: "Record: A real downstream module's EXPORTED entry point declines: falcon-cascade fails on #1069 spill-slot exhaustion, and its wasm-opt'd form adds six GI-FPU-002 failures"
+    status: proposed
+    description: >
+      REPRODUCED ON THE v0.68.0 TAG (bd81bc8c) with the reporter's own command line
+      (`--target cortex-m7 --relocatable --all-exports --embedder-data-init
+      --embedder-global-init`) and their two attached modules, before this artifact
+      was written:
+
+        fused.wasm  1 of 21 functions skipped — `pulseengine:falcon-cascade/
+                    controller@0.10.0#step`, the EXPORT, on "#1069: spill-slot pool
+                    exhausted while frame-homing a VFP local".
+        opt.wasm    7 of 17 functions skipped — `step` on #1069, plus func_4,
+                    func_5, func_8, func_10, func_11, func_12, all six on
+                    "GI-FPU-002: an integer operation peeked an f32 (VFP) stack
+                    value".
+
+      TWO NUMBERS THE REPORT ITSELF DID NOT HAVE, which is why they are re-derived
+      here: the optimized module skips SEVEN functions, not the two its excerpt
+      shows; and the optimized module fails MORE than the unoptimized one. The
+      second fact is the reason this is one artifact with TWO reproductions rather
+      than one defect seen twice — wasm-opt's output shape is what surfaces
+      GI-FPU-002, and #1069 is present in both.
+
+      BOTH ARE LOUD DECLINES, NOT MISCOMPILES. The affected functions are left out
+      of the object. That is the intended failure direction and it does not help the
+      reporter, whose needed export is the one declining. Reach, in the sense
+      CLAUDE.md's north star means it: a proof about input we refuse is worth
+      nothing.
+
+      #1069's retry already sizes a pool from the function's local count, and that
+      also fails here, so this is not "the first attempt was too small". Whether the
+      honest outcome is a raised ceiling or a NAMED ceiling is exactly what the lane
+      measures; a decline whose limit is documented and reported is a publishable
+      outcome, a claim that the module compiles when only some functions do is not.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-69-FALCON
+
+  - id: RQ-69-PAGESIZE-REC
+    type: system-arch-component
+    title: "Record: A declared custom page size is accepted and ignored — a 1-byte memory is reported and reserved as 64 KiB, and the #1145 MPU region table is derived from that number"
+    status: implemented
+    description: >
+      REPRODUCED ON THE v0.68.0 TAG with gale's module before this artifact was
+      written. `(memory $a 1 1 (pagesize 1))` twice over, compiled
+      `--target cortex-m3 --all-exports --relocatable --embedder-data-init`: rc=0,
+      no diagnostic, `__synth_mem_size_0` = `__synth_mem_size_1` = 0x10000, and
+      `__synth_mem_base_1` carries st_size 65536. The declared memory is ONE BYTE.
+
+      NOT A MULTI-MEMORY QUIRK. A single `(memory 1 1 (pagesize 1))` module with an
+      `i32.load` also compiles rc=0 on `--cortex-m`, on `--target cortex-m3
+      --all-exports --relocatable`, and on `-b riscv --all-exports`. The mechanism is
+      one line of evidence: `grep -rn page_size_log2 crates --include='*.rs'` returns
+      ZERO hits. No code reads the declared page size, so every memory is sized in
+      64 KiB pages.
+
+      WHY IT IS A MUST AND NOT A CURIOSITY. `__synth_mem_size_N` is what the embedder
+      programs one MPU region from (#1145, shipped v0.62). A tenant declaring a 1-byte
+      memory receives a 64 KiB grant — the region table over-grants by the page-size
+      ratio, and the isolation story built on that table inherits the error. gale's
+      REQ-OS-MULTITENANT-001 is blocked on page-granular region sizing, which makes
+      the declared page size the DECLARATIVE route to small per-tenant regions: the
+      tenant states its size instead of synth inferring it.
+
+      SECOND MEMBER OF THE SAME CLASS, MEASURED WHILE VERIFYING THE FIRST:
+      `(memory 1 1 shared)` also compiles rc=0 with no diagnostic. Atomic operations
+      are loudly declined, so the practical blast radius is smaller, but `shared` is
+      a declared property synth neither honours nor mentions. The lane enumerates the
+      class rather than fixing one member: every module-level declaration the decoder
+      accepts and no backend reads.
+
+      SCOPE IS THE REFUSAL, NOT THE CAPABILITY. gale asked for exactly this ordering
+      — refuse `(pagesize N)` with N != 65536 until it is honoured, then consider
+      honouring it as the first per-memory sizing mechanism. Honouring it is
+      capability work with its own oracle and is NOT in this artifact.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-69-PAGESIZE
+
+  - id: RQ-69-PMPLIB-REC
+    type: system-arch-component
+    title: "Record: v0.68 made the CLI refuse `--safety-bounds pmp`; the PUBLISHED library still parses it to Mpu, with a unit test pinning the alias"
+    status: implemented
+    description: >
+      FOUND BY v0.68's CLEAN-ROOM REVIEW (F8) and re-measured on the v0.68.0 binary
+      before this artifact was written. Two residuals of RQ-68-MPUHONEST:
+
+        - `synth-core/src/backend.rs:55` still has `"mpu" | "pmp" => Ok(SafetyBounds::
+          Mpu)`, and `backend.rs:997` asserts it. `synth-core` is published to
+          crates.io — a library caller gets exactly the silent alias the CLI refuses.
+        - On AArch64 `--safety-bounds pmp` IS refused, but by the pre-existing #865
+          check, whose message says "--safety-bounds mpu is not implemented on the
+          aarch64 backend". One backend answers a `pmp` request by talking about
+          `mpu`, which is the aliasing the v0.68 notes say no longer happens. On
+          `--cortex-m` and `-b riscv` the same flag gets the RQ-68 diagnostic.
+
+      The v0.68 release notes were narrowed to state exactly this rather than
+      shipping the broader claim. The claim and the code are now consistent; making
+      the CODE match the intent is this artifact.
+
+      SMALL, AND THAT IS THE POINT. The fix is a parse arm, a flipped pinned test,
+      and a check-ordering change. It is here because a refusal that holds only at
+      the outermost layer is a refusal with a hole, and the hole is in the half we
+      publish for other people to build on.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-69-PMPLIB
+
+  - id: RQ-69-PROSEGATE-REC
+    type: system-arch-component
+    title: "Record: R11 reads the structured status; it cannot see an artifact's PROSE claiming a different one — and the rule that would cannot tell a CLAIM from a MENTION, so no gate ships"
+    status: proposed
+    description: >
+      v0.68 shipped R11 (#1250): a delivered artifact must carry a claiming status or
+      an explicit disposition. R11 is not vacuous — deleting an artifact's
+      `disposition` in a copy reds it, which v0.68's cold review checked. In the same
+      release that review found `RQ-68-CLAIMSDRIFT.yaml` saying "Status stays
+      `proposed` with `disposition: partial`" while the artifact was `implemented`
+      with no disposition. The gate reads fields; the false statement was in prose.
+
+      THE OBVIOUS RULE IS REFUTED, AND THAT REFUTATION IS PART OF THE SCOPE.
+
+      CORRECTED AT DELIVERY (#1319, PR #1328) — this paragraph was written at plan
+      time from a hand scan, and the measurement it anticipated did not confirm it.
+      It said THREE mismatches on 433 blocks. The committed script
+      (`scripts/repro/prose_status_claim_1319.py`) finds SIX on 442, and zero of
+      them is the live false claim this paragraph names first: RQ-68-CLAIMSDRIFT was
+      fixed by v0.68's cold review before this release opened, so it survives only at
+      commit 3e6a520b. The three rows below are the ones the hand scan caught; the
+      three it missed (RQ-59-FRESHNESS, RQ-62-ROADMAPGATE, RQ-68-STATUSGATE, plus
+      VCR-PERF-002) are grammatical accidents listed in `landed:`. The numbers to
+      read are the ones in `landed:`, which a command re-derives; these are kept,
+      corrected rather than deleted, because an artifact quietly rewriting its own
+      premise to match its result is the failure this release is named for.
+
+      The plan-time scan, as written:
+
+        RQ-68-CLAIMSDRIFT  implemented  "Status stays `proposed` ..."   LIVE FALSE CLAIM
+        RQ-61-CICAP        implemented  "Status stays proposed"        NARRATIVE — the
+                           same sentence continues "This sentence read 'Status stays
+                           proposed' when written one commit earlier — corrected"
+        RQ-62-EMBEDDER     implemented  "Status stays proposed:"       NARRATIVE — the
+                           record continues "CLOSED ON THE INTEGRATOR'S CONFIRMATION
+                           (#1131)"
+
+      Two of three are records correctly narrating their own history — which the
+      measurement did confirm, and is the load-bearing half: a gate people route
+      around is worse than no gate, and this project has twice shipped a checker that
+      was itself the defect. The ratio was wrong (it is 0 true positives against 1
+      false positive after the principled filters, not 1-in-3); the conclusion it was
+      reasoning toward was right.
+
+      SO THE ARTIFACT IS SHAPED AROUND ITS NEGATIVE CONTROL: any rule must red on
+      RQ-68-CLAIMSDRIFT as written and stay green on RQ-61-CICAP and RQ-62-EMBEDDER,
+      WITHOUT naming them. If no such rule exists that is not hand-tuned per
+      artifact, the honest outcome is to publish the measurement and ship no gate —
+      a refutation, like RQ-67-SUBTRACT's, not a failure.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-69-PROSEGATE
+
+  - id: RQ-69-SUBTRACT-REC
+    type: system-arch-component
+    title: "Record: v0.68 MEASURED select_default's 88 Helium-guarded arms production-dead by construction; this release DELETES them, or says why not with the measurement"
+    status: implemented
+    description: >
+      THE FOURTH LEVER, AND THE FIRST ONE THAT EXISTS. v0.66 and v0.67 each named a
+      lever that turned out not to exist, and v0.67's artifact was published as a
+      refutation. v0.68 stopped naming and measured: `select_default.rs` executes 34
+      of 1616 executable lines over the shipped CLI and corpus; the unexecuted
+      remainder is an UPPER BOUND and not a deletion set, because the fallthrough
+      forwards any unmatched op. Inside that bound one subset is dead BY
+      CONSTRUCTION rather than by coverage: 88 `if self.has_helium` arms, where
+      `set_helium(true)` occurs only inside `mod tests` and the decoder refuses every
+      SIMD operator on every target.
+
+      v0.68's cold review independently confirmed all three legs, and measured the
+      one that looked like an exception: a v128 module is refused at decode on
+      cortex-m55 exactly as on cortex-m4. There is no target on which these arms run.
+
+      SO THIS IS A DELETION WITH AN ORACLE, NOT A CLEANUP. The ratchet exists to make
+      subtraction visible: `selector_lines_code` fell 20224 -> 20201 in v0.68 from
+      ONESOURCE, not from this artifact. If the 88 arms come out, the pin moves
+      again and the movement is the evidence.
+
+      AND THE REFUSAL DIRECTION IS LOAD-BEARING: a deletion that moves emitted bytes
+      without an oracle proving the new bytes correct is refused, not explained. Byte
+      identity over the corpus gates this, exactly as it gated ONESOURCE.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-69-SUBTRACT
+
+  - id: RQ-69-TESTISO-REC
+    type: system-arch-component
+    title: "Record: The proven-safe #901 tests build fixture paths from a fixed name under the system temp dir, so two test processes on one machine share them"
+    status: implemented
+    description: >
+      VERIFIED AT SOURCE ON v0.68.0 before this artifact was written:
+
+        crates/synth-core/src/proven_safe.rs:485   temp_dir()/"proven_safe_901_unit"
+        crates/synth-core/src/proven_safe.rs:607   temp_dir()/"proven_safe_901_unit/definitely-absent.json"
+        crates/synth-cli/tests/proven_safe_bounds_901.rs:81  temp_dir()/"proven_safe_bounds_901"
+
+      Every process that runs these tests writes the same paths. Concurrent runs —
+      two cargo invocations locally, or two jobs on one self-hosted runner, which
+      this project has — can see each other's fixtures. The failure mode is a flaky
+      test, and a flaky test in a gate is a gate that gets ignored.
+
+      NOT YET OBSERVED FAILING, and that is stated rather than dressed up: this was
+      found by reading, filed as #1309 during v0.68, and is scoped here because the
+      shared self-hosted runners make it reachable rather than theoretical. The fix
+      is per-process unique directories with cleanup.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-69-TESTISO
+
+  - id: RQ-69-VFPUNKNOWN-REC
+    type: system-arch-component
+    title: "Record: The #881 across-call VFP checker stops at an op whose footprint it cannot model and returns 'no violation' — and v0.68 routed 25 MVE ops into exactly that path"
+    status: implemented
+    description: >
+      VERIFIED AT SOURCE ON v0.68.0 before this artifact was written.
+      `liveness::vfp_word_effect` returns `None` for ops whose VFP footprint it does
+      not model. Its two callers disagree about what `None` means, and only one of
+      them is conservative:
+
+        - the spill-slot non-aliasing check WIDENS: `None` bumps the def-version of
+          every S-word. Unknown is treated as "could be anything" — the sound
+          direction.
+        - `check_vfp_caller_saved_across_calls` STOPS: both the backward producer
+          scan and the forward consumer scan do `None => break`, and the function
+          then returns `None`, which its caller reads as "no violation found".
+
+      A break before the producer means the producer is never seen; a break before
+      the consumer means the read-after-call is never seen. Either way the checker
+      reports the same thing it reports when the code is genuinely fine.
+
+      WHY NOW. RQ-68-NOPCLASS (#1275) stopped `vfp_word_effect` from asserting an
+      EMPTY footprint for 25 MVE variants — the wildcard that claimed "provably no
+      S-word footprint" is gone, and those ops now return `None`. That was the right
+      fix: an unmodelled op must not claim to touch nothing. But it also means 25 ops
+      now take the path that silently ends the scan. The v0.68 fix moved the
+      dishonesty rather than removing it, which is worth saying plainly.
+
+      THE RULE, and it is the same one the spill-slot caller already follows: a
+      checker that cannot decide must say so, not return the answer that means
+      "safe". Whether the honest form is widening (as the sibling does), a reported
+      UNKNOWN, or a refusal is the lane's measurement — but "stopped looking" and
+      "looked and found nothing" must stop being the same return value.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-69-VFPUNKNOWN

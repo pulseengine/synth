@@ -1,0 +1,754 @@
+# Narrative records split from the requirements in artifacts/release-v0.59.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-59-A64PANIC-REC
+    type: system-arch-component
+    title: "Record: aarch64 ELF builder PANICS (exit 101) where ARM and RISC-V decline cleanly"
+    status: implemented
+    description: >
+      #1013. The aarch64 ELF builder PANICS — exit 101 with a RUST_BACKTRACE
+      note — when a retained function holds a relocation against a function the
+      backend legitimately declined. The DECISION is right: it must not ship an
+      unrelocated placeholder. The MECHANISM is wrong: a panic is not a decline.
+
+      This is a cross-backend PARITY gap with a known-good reference, the same
+      shape as RQ-59-WARALIAS: ARM and RISC-V already do the right thing on the
+      IDENTICAL module (clean exit 1, machine-readable reason). So the fix is to
+      make aarch64 refuse the way its siblings already refuse, not to invent a
+      policy.
+
+      PROVENANCE, which is why it earns a slot in a release it was not planned
+      for: it is the ONLY panic across a corpus of 805 REAL-WORLD wasm modules
+      (toolchain output and wasm.directory components, not spec fixtures) —
+      the other 787 aarch64 refusals were clean. One unhandled path in an
+      otherwise honest frontier.
+
+      RED-FIRST: the repro is a 4.7 KB real-world `httparse` fixture with 5
+      functions, already named in #1013 and present at
+      `loom/tests/corpus/httparse.wasm`. Land a test that FAILS on the panic
+      (asserting a clean non-zero exit and a reason string, NOT merely
+      "does not crash") before the fix. A test that only asserts absence of a
+      panic passes for the wrong reasons the moment the code path moves.
+
+      SCOPE DISCIPLINE: fix the mechanism, not the surrounding aarch64 gaps.
+      #1017 ranks import dispatch (~121 modules) and active data segments (44)
+      far above this one module — those are a v0.60 capability push, not this.
+
+      MEASURED CORRECTION (lane finding vs. #1013's table): neither sibling
+      actually exits 1 on the identical module. ARM COMPILES the wide br_table
+      outright (exit 0, func_0 placed); RISC-V declines func_0 but emits the
+      object with `synth_func_0` as an UNDEFINED symbol and the relocation
+      retained — loud at link time, never a silent hole (exit 0). aarch64
+      cannot express undefined externals in its ELF builder yet (#1017-adjacent
+      v0.60 scope), so the landed fix matches aarch64's OWN known-good refusal
+      shape (the #851 active-data-segment decline): BackendError instead of
+      panic, clean exit 1, reason naming the dangling symbol and the #851
+      unrelocated-placeholder class, no partial object left behind.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-A64PANIC
+
+  - id: RQ-59-CRSWEEP-REC
+    type: system-arch-component
+    title: "Record: The requirements board advertises 11 critical/high findings that are not open"
+    status: implemented
+    description: >
+      `artifacts/code-review-findings.yaml` carries 11 artifacts at status
+      `proposed` labelled critical (CR-C1..C5) or high (CR-H2..H8). SPOT-CHECKED
+      2026-08-20 against HEAD, three are demonstrably ALREADY FIXED:
+
+        CR-C1 "division by zero not trapped" — the div-by-zero trap idiom
+              exists in the selector; #494 phase 2b elides it ONLY under a
+              proven divisor-nonzero fact. CLAUDE.md records all four i32
+              div/rem trap guards discharged (#73).
+        CR-C4/C5 "allocator wraps through R10/R11" — `ALLOCATABLE_POOL = 9`,
+              the pool is R0-R8; R10 (memory size) and R11 (memory base) are
+              not allocatable.
+        CR-H3 "no callee-saved preservation" — `abi_contract.rs` exists and
+              VCR-VER-004 (ABI observable-contract validator) is `implemented`.
+
+      This is the SAME defect class the last six releases kept finding, one
+      level up: a record that is locally coherent, looks rigorous, and stopped
+      being true. A board claiming eleven open criticals it does not have is
+      not a cosmetic problem — it makes the release-readiness query, which
+      v0.58 just started relying on, untrustworthy.
+
+      Do the whole set, not the three spot-checked. For EACH: reproduce against
+      the current binary, then either close with the evidence and the shipping
+      ref, or keep it open with a precise "remaining:" note. TRUST THE BINARY
+      OVER THE TRACKER — an entry saying `proposed` is not evidence a defect
+      exists, exactly as `implemented` was not evidence one was fixed.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-CRSWEEP
+
+  - id: RQ-59-DATASEG-REC
+    type: system-arch-component
+    title: "Record: ARM relocatable path silently drops active data segments — refuse the way aarch64 does"
+    status: implemented
+    description: >
+      #1041. The Thumb-2/A32 `--relocatable` path (and the import-forced
+      ET_REL path — the same builder) accepted a module carrying active data
+      segments, emitted NONE of the initializer bytes, emitted no data symbol,
+      printed no warning, and exited 0. Every static initialised by a data
+      segment then reads whatever the target memory happens to contain — 0xFF
+      on unwritten flash/RAM. Same fixture, three backends: RV32 ships the
+      bytes as `.wasm_data` records (#798), aarch64 REFUSES LOUDLY (#851),
+      ARM silently dropped. ARM was the only backend that neither ships the
+      data nor says it did not — a loud decline costs a build failure; this
+      cost a wrong answer at runtime, arbitrarily far from its cause. It
+      completely explains gale#278's `state(0) == 255` (0xFF is what you read
+      from memory never written) with no runtime bug required.
+
+      THE FIX (this release): the ARM relocatable object REFUSES a
+      data-carrying module unless the path actually materializes the region
+      (the `--native-pointer-abi` geometry, which ships PROGBITS `.data`,
+      is untouched). The non-const-offset memory-0 segment (legacy-dropped at
+      decode, #851 records the reason) is refused on the same arm, matching
+      aarch64. `--embedder-data-init` is the explicit escape hatch (the #952
+      `--allow-skipped-exports` shape): it declares that the embedder
+      populates memory 0's segments at instantiation — the contract the
+      differential harnesses always implemented implicitly ("the embedder
+      populates its init segments", multi_segment_static_data_differential) —
+      and changes no emitted byte. RED-FIRST: the test asserts a clean
+      non-zero exit AND a reason string naming the data segments — never mere
+      byte absence, which was already true on the broken behaviour.
+
+      SHIPPING the data on this path is deliberately NOT this artifact:
+      RISC-V's sparse `.wasm_data` records placed by the generated linker
+      script and copied at reset are the known-good reference, and that
+      capability work belongs to v0.60 (VCR-REACH-002).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-DATASEG
+
+  - id: RQ-59-GLOBALINIT-REC
+    type: system-arch-component
+    title: "Record: ARM plain --relocatable SILENTLY DROPS nonzero global initializers"
+    status: implemented
+    description: >
+      #1052, found by the RQ-59-STARTFN lane resolving an observation the
+      RQ-59-DATASEG lane had flagged but not filed.
+
+      `(global (mut i32) (i32.const 42))` with a `global.get` export compiles
+      exit-0 on the ARM plain `--relocatable` path to an object whose ENTIRE
+      text is `push; ldr.w r0,[r9]; pop`. **0x2A appears nowhere in the ELF** —
+      no `.data`, no `__synth_globals`. wasmtime returns 42; synth returns
+      whatever the embedder left at R9.
+
+      IT IS OUTSIDE THE EMBEDDER CONTRACT, established rather than assumed. The
+      contract documents R9 as the globals-table BASE only. There is no sentence
+      anywhere assigning initializer EVALUATION to the embedder — in explicit
+      contrast to the data-segment sentence ("the embedder populates its init
+      segments") that justified #1041's refuse-with-flag. Every other path
+      ships inits, materializes them at reset (#649 treated this exact class as
+      a bug there), or loud-skips (RV32). The plain relocatable path alone does
+      none of the three.
+
+      WHY IT SURVIVED, and this is the part worth carrying: the sole
+      relocatable-path globals harness maps a ZEROED region, annotated
+      `# zeroed globals table (inits are 0)`. It passes — correctly — because
+      that fixture's initializers happen to be zero. A harness that cannot
+      distinguish "the initializers were written" from "the initializers were
+      all zero anyway" has been green over this bug for its whole existence.
+      Same family as #1055 (the param-clobber fuzz harness checking "before
+      FIRST read") and #1054's expansion-validator comment ("the expansion may
+      clobber it freely"): three checkers encoding a property easier to state
+      and weaker than the one that matters.
+
+      MINIMUM: refuse loudly, matching the house style now used three times —
+      aarch64's #851, #1049's ARM data-segment refusal, #1053's start-section
+      refusal. Materializing initializers is capability work and NOT this
+      artifact.
+
+      RED-FIRST, and the assertion shape is the whole point: the test must
+      assert a NON-ZERO EXIT and a reason naming the global initializers. It
+      must NOT assert "the initializer value is absent from the object" — that
+      passes today, on the broken behaviour, which is exactly how this survived.
+
+      WHILE THERE: strengthen the zeroed-globals harness so it could notice.
+      A fixture with a NONZERO initializer is the minimum; better, assert the
+      served image equals the runtime image the way VCR-VER-003 does for data
+      segments. If a refusal makes that harness unrunnable, say so and follow
+      #1049's shape (default refuses; any escape hatch is explicit, and emitted
+      bytes identical either way).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-GLOBALINIT
+
+  - id: RQ-59-I64SHIFT-REC
+    type: system-arch-component
+    title: "Record: i64 variable shifts CLOBBER their own shift-amount operand — both selectors, executed"
+    status: implemented
+    description: >
+      #1048, found by the RQ-59-TIERCENSUS measurement (#1047) — the census that
+      was scoped to COUNT, not to hunt. It executed every rule-emitted encoder
+      expansion under unicorn and diffed the register state, and this fell out.
+
+      The Thumb-2 and A32 expansions of `ArmOp::I64Shl` / `I64ShrU` / `I64ShrS`
+      open by masking the shift amount IN PLACE (`& 63`) and writing `amt-32`
+      into the amount's HOME HIGH REGISTER. Re-read the amount after the shift
+      and you get a mangled value. Executed on main, both selectors, with and
+      without `--relocatable`:
+
+        (func (export "f") (param $x i64) (param $amt i64) (result i64)
+          local.get $x  local.get $amt  i64.shl
+          local.get $amt  i64.add)      ;; read the amount AGAIN
+
+        amt=3   -> 11                    correct 11               (control)
+        amt=35  -> 47244640291           correct 34359738403      MISMATCH
+        amt=64  -> 1                     correct 65               MISMATCH
+        amt=67  -> 11                    correct 75               MISMATCH
+        amt=127 -> 9223372169998762047   correct 9223372036854775935  MISMATCH
+
+      SAME CLASS AS #1021, DIFFERENT REGISTER TIER. #1021 clobbered a RESERVED
+      GLOBAL (R11, the linear-memory base); this clobbers the CALLER'S OWN
+      OPERAND. That is why TIERCENSUS's reserved-register subset was `{Popcnt}`
+      and still did not bound the risk — the operand tier was outside what that
+      subset measures.
+
+      THE OBSERVATION THAT MATTERS MOST: the wired `i64_shr_599` differential
+      PASSES on the very binary where this miscompiles. The existing oracle is
+      structurally blind to the class, which is precisely the argument for
+      VCR-TIER-001's canary gate (v0.60) — a guard that would have caught BOTH
+      #1021 and this one.
+
+      RED-FIRST with the repro above as an execution differential asserting the
+      VALUE. Fix all three shift expansions on BOTH backends. Then say why
+      `i64_shr_599` could not see it, and whether the fix makes it able to.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-I64SHIFT
+
+  - id: RQ-59-MEASURE-REC
+    type: system-arch-component
+    title: "Record: Greedy vs colourer, measured — the FLIP / DO-NOT-FLIP verdict for increment 4"
+    status: implemented
+    description: >
+      Increments 2 and 3 each ended in an explicit DO NOT FLIP with a stated
+      reason. Increment 4 must end the same way: a VERDICT, backed by numbers,
+      not an impression.
+
+      After RQ-59-REACH, measure the colourer against the shipping greedy
+      allocator on the same corpus: functions attempted vs declined (full
+      histogram), spill counts, frame traffic, and instruction counts. State
+      plainly whether the colourer now DOMINATES greedy on the functions it
+      covers, and if not, which bucket is the new limiting factor.
+
+      ATTRIBUTION NEEDS A BASELINE (v0.56 lesson, measured 88 -> 14 -> 5): run
+      the comparison against the SHIPPING path on the same host in the same
+      pass, never against remembered numbers. A regression that also
+      reproduces with the flag off is not this increment's regression.
+
+      DO NOT FLIP THE DEFAULT IN THIS RELEASE regardless of the verdict — the
+      arc is spike -> measure -> flip-when-dominates -> Rocq-mechanize ->
+      retire greedy, and flipping is its own gated step with silicon evidence.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-MEASURE
+
+  - id: RQ-59-MINORHOLD-REC
+    type: system-arch-component
+    title: "Record: Enforce the 0.x-minor dependency hold instead of commenting it"
+    status: implemented
+    description: >
+      #965. The hold is DOCUMENTED and not ENFORCED; auto-merge has been
+      disabled BY HAND three times (#938, #997, #998). `object` 0.39 -> 0.40 is
+      the fresh specimen: semver called it minor (major = 0) and it broke 16
+      call sites across THREE unrelated newtype surfaces — `Rel::r_type()` ->
+      `elf::RelocationType`, the `RelocationFlags::Elf { r_type }`
+      DESTRUCTURING sites (which no `.r_type(` search finds, because it is a
+      struct pattern), and `st_bind()`/`st_type()` -> `SymbolBind`/`SymbolType`
+      — in the crate the ELF differentials read symtabs with. Without the hand
+      disable that lands on main red.
+
+      The enforcement must gate on CI, not on a maintainer's read of the diff.
+      A method note from fixing #938 is the reason: the sweep was asserted
+      complete from a grep and was WRONG TWICE (2 sites -> 6 -> 16). A grep is
+      a hypothesis about where a change lands; the compiler is the oracle.
+
+      Prior art to honour: the ordeal 0.9 -> 0.12 bump auto-merged as "minor"
+      and hung Test + Z3 for 4-6 hours across days. Solver and
+      binary-format deps deserve the full suite green, including the separate
+      `--features z3-solver` path, before merge.
+
+      RED-FIRST: the gate must be shown REFUSING a 0.x-minor bump, not merely
+      present. A gate that cannot fail is indistinguishable from one that
+      passes.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-MINORHOLD
+
+  - id: RQ-59-PARTIALCENSUS-REC
+    type: system-arch-component
+    title: "Record: Measure how much of the real-world decline rate is one-function-blocks-the-module"
+    status: implemented
+    description: >
+      #1017 surfaced a POLICY question synth has never answered, and asked it
+      without assuming the answer: when a module has one unsupported function,
+      should synth emit the functions that DID compile plus a machine-readable
+      manifest of what was skipped, or keep refusing the whole module?
+
+      Its own framing is worth preserving verbatim, because it names the fork:
+      "I can see the argument that a partially-compiled object must never ship
+      for a safety target — in which case the answer is 'no, by design', and
+      that is worth stating explicitly somewhere, because from outside it
+      currently looks like a capability gap when it is a policy."
+
+      THE DECISION IS DEFERRED PENDING MEASUREMENT (maintainer's call,
+      2026-08-21). This artifact is the measurement, NOT the feature.
+
+      WHAT TO MEASURE, and why the existing number is not enough: #1017 reports
+      ~151 of arm's 265 declines are of the form "N of M functions were skipped"
+      versus ~6 genuine feature refusals — but states plainly that this covers
+      only the TOP-12 decline reasons and is therefore a LOWER BOUND. Re-derive
+      it over the FULL decline set, per module:
+        a. how many modules decline solely because of one-function-blocks-module,
+        b. what fraction of FUNCTIONS in those modules compiled successfully,
+        c. the distribution — is it one bad function in hundreds, or half the
+           module? The policy answer differs sharply between those.
+        d. how many are components (of 101 pulled from wasm.directory, 101
+           declined, 88 for import dispatch) versus plain modules.
+
+      REPORT THE NUMBERS AND STOP. Do not implement `--allow-partial`. The
+      output of this artifact is the census that lets the policy question be
+      answered on evidence rather than intuition — and if the census shows the
+      one-function case is a small minority, the honest answer is that the
+      refusal is policy and should be DOCUMENTED as such rather than softened.
+
+      CENSUS RESULT (2026-08-25, scripts/repro/partial_census_1017.py, synth
+      main @ v0.58.0-26-ge2102518, backend=arm, --all-exports --relocatable).
+      CORPUS: 307 unique modules (sha256-dedup, 489 MB; 183 core + 124
+      components), every *.wasm in the org's own repos on this machine — the
+      org-repo stratum of #1017's 805; the wasm.directory components are NOT
+      in it, and per-module verdicts are on CURRENT MAIN, not v0.58.0 (e.g.
+      loom's httparse.wasm, arm rc=1 in #1017, is ACCEPT_FULL today).
+        a. Skip-only share is even HIGHER than #1017's top-12 lower bound:
+           50 of 56 hard declines (89%; core 34/38, components 16/18) have
+           NO module-level blocker — the sole cause is per-function skips.
+        b/c. But "one bad function in hundreds" is FALSE on this corpus: the
+           median skip-only decline compiles 77% of its requested functions
+           (core; components 75%), histogram core 4x(25-50] 9x(50-75]
+           20x(75-90] 1x(90-100) — unimodal around "a quarter of the module
+           fails", never a single-function tail. The skips are SYSTEMATIC
+           (top core causes: AAPCS i64/f64 register-pair call args 27 mod /
+           179 fn; f64/f32 FPU target policy 117+ fn; i64/f64 stack args 59
+           fn; i64 imm12 offset 54 fn; LdrSym Thumb-only 44 fn; register
+           exhaustion 62 fn; plus three defect classes: rule_i32_rotl side
+           condition, VCR-RA JoinValueNotAvailable, encode_operand2 rotated
+           immediates). One function is not blocking the module; dozens are,
+           sharing a few root causes.
+        d. Components (org-built): 106/124 ACCEPT on arm — import dispatch
+           does NOT dominate this stratum (that was aarch64-specific).
+      PRUNE-THEN-COMPILE (DO-178C shape, conservative call graph incl.
+      indirect-target over-approximation): converts only 2 of 34 core
+      skip-only declines to FULL compiles; 14 are entry-poisoned (the sole
+      real export, usually _start, itself declines) and 18 have a surviving
+      export that reaches a skipped function. Components unresolved (16).
+      ALSO MEASURED: synth ALREADY ships exit-0 partial objects when only
+      internal helpers decline — 125 of 307 modules (41%) are
+      ACCEPT_INTERNAL_SKIPS (median 93% of functions present); #952 gates
+      EXPORTS only. And 77 of 249 accepts carry active data segments that
+      ARM --relocatable currently DROPS silently (#1041): ACCEPT here means
+      "functions compiled", not "image complete".
+      WHAT THIS CORPUS CANNOT SUPPORT: the 805-module distribution, the
+      wasm.directory component stratum, and v0.58.0-exact verdicts.
+      RECOMMENDATION: keep the refusal, document it as policy (it is already
+      policy at export granularity and already NOT policy for internals);
+      the evidence-backed lever is the short systematic-cause list above,
+      not --allow-partial (which would ship objects missing ~a quarter of
+      their functions) and not prune tooling (2/34 today).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-PARTIALCENSUS
+
+  - id: RQ-59-POPCNT-REC
+    type: system-arch-component
+    title: "Record: i32.popcnt clobbers R11 — the linear-memory base — and R11 leaks to the caller"
+    status: implemented
+    description: >
+      #1021, found by RQ-59-CRSWEEP as CR-H7: the ONLY one of eleven
+      critical/high code-review findings still live, and it EXECUTES. A
+      memory-safety miscompile shipped in v0.58.0.
+
+      The Thumb-2 i32 Popcnt expansion takes R11 as a second scratch — its own
+      comment says "We need a second scratch register. Use R11." — with six R11
+      writes. R11 is the WASM LINEAR MEMORY BASE, materialized at entry and
+      relied on by every subsequent LDR/STR. The A32 transcription (#615)
+      deliberately mirrors "the Thumb-2 arm's register contract (R11 + R12 as
+      scratch)" and inherits the same defect.
+
+      EXECUTED, not inferred (unicorn vs wasmtime, --cortex-m):
+        (i32.store (i32.const 0) (i32.const 1234)) then
+        (i32.add (i32.popcnt (local.get 0)) (i32.load (i32.const 0)))
+        f(0xFF) expected 1242, OBSERVED 0x20020008 — popcnt(0xFF)=8 plus the
+        word at ADDRESS 0 (the vector table's initial SP), because R11 ended as
+        r5>>16 = 0.
+
+      WORSE THAN A WRONG ANSWER IN ONE FUNCTION: R11 is not in the pushed set,
+      so it LEAKS TO THE CALLER and every later [R11] access in the whole call
+      chain reads through the garbage base. Reachable from BOTH selector paths.
+      i64.popcnt is NOT affected (R3/R4/R5/R12, all pushed) — that asymmetry is
+      a useful control, and a fix should explain why i64 got it right.
+
+      RED-FIRST with the repro above as an execution differential. Rework the
+      expansion to avoid R11 entirely; do not "save and restore" R11 around the
+      expansion without arguing why that is safe on every path including the
+      trap edges.
+
+      SCOPE NOTE: the maintainer chose to fold this into v0.59 rather than cut a
+      v0.58.1 patch (2026-08-21). The precedent for the other choice was
+      v0.56.2, cut mid-v0.57 for the ARM identity-mask OOB (#959).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-POPCNT
+
+  - id: RQ-59-REACH-REC
+    type: system-arch-component
+    title: "Record: VCR-REACH-001: widen the shared op model to the i64 register-pair pseudo-ops"
+    status: implemented
+    description: >
+      THE HEADLINE. Increment 4 of VCR-DEC-001. `unmodeled-op` is 47 % of all
+      colourer declines (175 of 633 functions), and a per-function census
+      attributes 167 of those 175 to ONE family — the i64 register-pair
+      pseudo-ops: `I64Const` (96 functions), `I32WrapI64` (61), `I64Shl` (51),
+      `I64Ldr` (36), `I64ShrU` (28), `I64Str` (28) and siblings.
+
+      Widen the SHARED op model (the one `graph_alloc` and the validators both
+      read) to cover that family, so the colourer stops declining on it.
+
+      *** PREMISE CORRECTED 2026-08-20, BEFORE ANY LANE RAN. ***
+
+      The scope above was written from VCR-REACH-001's description, which
+      presents increment 4 as future work. THE CODE DISAGREES, and the code is
+      the oracle. `pair_effect` EXISTS at `liveness.rs:4366` and already models
+      `I64Const`, `I64Ldr` and `I64Str`; `graph_alloc.rs` carries `pair_effect`,
+      `pair_early_clobber` and `pair_low_reg_only` behind explicit "INCREMENT 4"
+      comments, one of which records the outcome: "increment 4's model moved 114
+      relocatable functions out of `unmodeled-op`, and 96 of them landed straight
+      in `single-block` until this condition was widened."
+
+      So the i64 register-pair widening — the thing this artifact was written to
+      do — HAS ALREADY LANDED. The roadmap artifact is stale, which is the same
+      class RQ-59-CRSWEEP exists for, hitting the North Star's own record.
+
+      MEASURED ON CURRENT MAIN (158-file `scripts/repro` corpus, `--relocatable`,
+      `SYNTH_GRAPH_ALLOC=1 SYNTH_GRAPH_ALLOC_STATS=1`):
+
+        identity-colouring   72
+        unmodeled-op         65
+        single-block         65
+        call-indirect-pseudo 17
+        unreachable-block    16
+        numeric-branch       13
+
+      NOT directly comparable to the roadmap's v0.54 figures — that census was
+      over 633 FUNCTIONS on a different corpus, this is 158 FILES — so read the
+      RANK, not the magnitudes. Two things changed that matter:
+
+      (1) `unmodeled-op` is no longer the dominant bucket. It was 47 % of all
+          declines; it is now roughly level with `single-block`.
+      (2) `identity-colouring` is now the LARGEST bucket, and it is NOT A REACH
+          FAILURE AT ALL. Read `graph_alloc.rs`: it means the colourer produced
+          a rewrite IDENTICAL to its input and handed the function to the
+          shipping pass, which "may still find a segment-local win we did not".
+          That is the colourer SUCCEEDING with no improvement available.
+          Counting it beside `unmodeled-op` conflates "I cannot handle this"
+          with "I handled it and there was nothing to do".
+
+      THE LANE'S JOB IS THEREFORE DIFFERENT FROM THE PARAGRAPH ABOVE:
+        a. Re-derive the per-function census on the SAME corpus the roadmap used,
+           so the before/after is apples-to-apples. State which corpus.
+        b. SEPARATE genuine reach failures from `identity-colouring` successes in
+           every number you report. A histogram that mixes them cannot answer
+           "is the colourer limited?".
+        c. Find what ACTUALLY forces the remaining `unmodeled-op` declines — the
+           complete blocker set per function, not the first blocker — and report
+           it BEFORE widening anything.
+        d. Only then widen, and only what the census names.
+      If (c) shows the residue is a long tail with no dominant family, say so.
+      That is a finding and it outranks the increment — it would mean reach is no
+      longer the limiting factor and the endgame's next step is elsewhere.
+
+      THE GATE IS NOT "it compiles". It is the DECLINE HISTOGRAM: re-run the
+      633-function ARM repro corpus and report the full before/after
+      distribution, not just the total. Every function the colourer newly
+      emits must stay VCR-RA-003-clean, `validate_cfg_rewrite`-clean and clean
+      under the ABI observable contract — those are the acceptance oracles the
+      whole endgame is built against, and widening reach must not buy coverage
+      with soundness.
+
+      FLAG STAYS OFF. This increment does not flip anything; with
+      `SYNTH_GRAPH_ALLOC` unset the shipping path must remain byte-for-byte
+      identical (the GOLDEN trick — frozen fixtures bit-identical). A decline
+      that cannot be handled still returns None and falls back, never
+      hard-fails.
+
+      FALSIFIABLE: if the histogram does not move materially, `unmodeled-op`
+      was not the real limit and the 167/175 census was wrong. Report that as
+      the finding; it outranks the increment.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-REACH
+
+  - id: RQ-59-STARTFN-REC
+    type: system-arch-component
+    title: "Record: All three backends SILENTLY DROP the (start) function — no decoder arm at all"
+    status: implemented
+    description: >
+      #1046, found by the RQ-59-DATASEG class check (#1049) while looking for
+      siblings of the data-segment silent drop.
+
+      The decoder has NO `Payload::StartSection` arm. A module's `(start f)`
+      is discarded outright: wasmtime returns 42 on the repro, synth-compiled
+      code returns 0, exit 0, no warning — on ARM, RISC-V AND AArch64.
+
+      THIRD SILENT-DROP OF THE SAME SHAPE found in one session, after #1041
+      (ARM relocatable discarding active data segments) and alongside #1048.
+      Synth accepts the input, discards part of its semantics, and reports
+      success. That is the one behaviour the honest-frontier philosophy exists
+      to prevent: a loud decline costs a build failure, a silent drop costs a
+      wrong answer arbitrarily far from its cause.
+
+      MINIMUM: refuse loudly, the way aarch64 already refuses active data
+      segments (#851) and the way #1049 made ARM refuse them. Implementing
+      start-function invocation is a capability question and NOT this artifact.
+
+      RED-FIRST: the test must assert a non-zero exit and a reason naming the
+      start section — NOT the absence of a call, which passes today on the
+      broken behaviour.
+
+      WHILE THERE: the DATASEG lane reported two softer same-class observations
+      it did not file — non-zero global initializers and active element-segment
+      table images also never reach the plain-relocatable object, though both
+      are arguably inside the documented R9/R11 embedder contract. Determine
+      which side of the contract each falls on and say so; if either is outside
+      it, that is a fourth silent drop and it outranks this fix.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-STARTFN
+
+  - id: RQ-59-SUBTRACT-REC
+    type: system-arch-component
+    title: "Record: Keep the ratchet falling — the v0.58 thesis does not get one release"
+    status: implemented
+    description: >
+      v0.58 made the selector shrink for the first time (code region 18,480 ->
+      17,961; wildcards 62 -> 55; rules 50 -> 74). The failure mode this
+      guards against is a metric that moves once and is then quietly abandoned
+      — the exact shape of VCR-SEL-001 reaching 50 rules at v0.45.0 and sitting
+      flat for twelve releases while the file grew.
+
+      So every release from here carries a subtraction obligation. For v0.59:
+      more Rocq-proved DSL rules with the hand-written arms DELETED (never
+      added alongside), and/or the next SPLIT unit.
+
+      RQ-58-SPLIT stated its boundary precisely and that boundary is the input:
+      helpers are NOT partitioned by path-exclusivity (bounds-check generators
+      are genuinely shared; `pop_call_args` and the spill machinery are
+      direct-path-only today but stay in the core), and the 10,621-line test
+      module stays in the parent.
+
+      GATES UNCHANGED: byte-identical across all 10 frozen anchors per moved
+      unit; the family-aware ratchet means relocation earns ZERO credit, so
+      only real deletion moves the ceiling. A deletion that moves emitted bytes
+      without an oracle proving the new bytes correct is REFUSED, not explained.
+
+      LANDED (v0.59): VCR-SEL-001 increment 6 — SIX new Rocq-proved rules
+      (74 -> 80, all Qed on the generated model), each with its hand-written
+      emission DELETED, never alongside: the sign-extension family
+      (i32.extend8_s/16_s via new SXTB/SXTH model instructions with
+      DEFINED — not axiomatized — semantics; i64.extend8/16/32_s via new
+      narrow pseudo-ops; axiom count unchanged at 93) plus rule_i64_const,
+      the first rule over a dynamic i64 immediate (new imm64 DSL concept).
+      select_default's I64ExtendI32S / I32WrapI64 hand constructions
+      delegated to their increment-5 rules; I64ExtendI32U delegation
+      REFUSED on byte-identity (its rule lowers to the MOV+MOVW pair, the
+      sd path emits the single pseudo — different bytes, no oracle, arm
+      stays, refusal documented at the arm). Ratchet: code region
+      18,291 -> 18,278, wildcards 56 -> 55 (the family match's
+      `_ => unreachable!()` went with its arm), rules floor 74 -> 80,
+      all banked. Evidence: the prior corpus had ZERO extendN_s coverage —
+      sign_extend_family.wat ADDED FIRST, then a 704-row corpus manifest
+      (176 fixtures x 4 configs, declines pinned with reasons) identical
+      to the pre-deletion baseline per deletion commit; 10/10 frozen
+      anchors; #973 ARM corpus sweep PASS (2,502 emulated vectors, 0
+      mismatches, incl. the new fixture). Residual: the tracked coq/*.ml
+      extraction snapshots were found stale since #697 and refreshed;
+      they have no consumer and no freshness gate — wiring one is a
+      policy call left to the hub.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-SUBTRACT
+
+  - id: RQ-59-TIERCENSUS-REC
+    type: system-arch-component
+    title: "Record: Census: which Rocq-proved rules sit above an unproven encoder expansion?"
+    status: implemented
+    description: >
+      The architectural finding behind #1021, and it is bigger than the instance.
+
+      `rule_i32_popcnt` IS Rocq-proved. It emits the `ArmOp::Popcnt` PSEUDO-OP,
+      and the defect lives in that pseudo-op's ENCODER EXPANSION. The proof is
+      stated at PSEUDO-OP TIER, ABOVE the expansion — so a genuine proof sits
+      above a defective lowering and cannot see it. The verified path certifies
+      "the selector emits Popcnt correctly" while the thing Popcnt BECOMES
+      destroys the memory base.
+
+      This is the same shape as v0.57's `ArmSemantics::encode_op` silently
+      no-oping 87 of 222 ops (a Rocq-proved rotl rule "validated" by a model
+      executing neither instruction), one layer lower: there the MODEL did not
+      reach the instructions; here the PROOF does not reach the expansion.
+
+      MEASURE THE GAP — this artifact is a census, NOT a fix (maintainer's call,
+      2026-08-21; the fix is a v0.60 program):
+        a. Of the 80 rules in the VCR-SEL-001 manifest, how many emit a
+           PSEUDO-OP rather than real encodable instructions?
+        b. For each such rule, is the expansion itself proved, byte-oracled by a
+           frozen anchor, or covered by an execution differential — or is it
+           unguarded?
+        c. Report the UNGUARDED set explicitly. That number is the real size of
+           the gap and it is currently unknown.
+        d. Note which pseudo-ops use registers outside the pushed set as scratch
+           — #1021's mechanism — since that is the subset that can corrupt state
+           beyond its own result.
+
+      REPORT AND STOP. Do not rework the tier boundary here. A census that finds
+      the unguarded set is SMALL is as valuable as one that finds it large — it
+      would mean #1021 is close to a one-off rather than a systemic hole, and
+      that changes how v0.60 should be scoped.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-TIERCENSUS
+
+  - id: RQ-59-WARALIAS-REC
+    type: system-arch-component
+    title: "Record: ARM: local.set/local.tee CLOBBERS an earlier local.get of the same local"
+    status: implemented
+    description: >
+      #989. On ARM `local.get $x` pushes the local's HOME REGISTER onto the
+      operand stack; a later `local.set`/`local.tee` of the SAME local writes
+      that home register directly, destroying the value the earlier `local.get`
+      pushed. Wrong value for every argument downstream.
+
+      RV32 ALREADY HAS THE GUARD (`snapshot_aliases`) and its fixture comment
+      says so in as many words — "Without it these miscompile (the get reads
+      the post-write value)". ARM has no equivalent. So this is a cross-backend
+      PARITY gap with a known-good reference implementation, not a design
+      question.
+
+      No register pressure, no i64, no spill, no exotic shape is required to
+      reach it. RED-FIRST: land the execution differential (unicorn vs
+      wasmtime) BEFORE the fix so the red is on the record, per the #973
+      template. Check whether the RV32 guard's own coverage is non-vacuous
+      while you are there — a guard nobody can observe firing is the defect
+      class this project keeps finding.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-WARALIAS
+
+  - id: RQ-59-WCETI64-REC
+    type: system-arch-component
+    title: "Record: Price the i64 residual ops the WCET model still declines on"
+    status: implemented
+    description: >
+      SAME OP FAMILY, DIFFERENT SUBSYSTEM — which is why it rides with
+      RQ-59-REACH rather than waiting.
+
+      #936 priced `I64Const`/`I64Ldr`/`I64Str` in the WCET model and recorded
+      an HONEST RESIDUAL: `I64Sub` (a saturating trunc-sat conversion
+      sequence), `I64ExtendI32S`/`I64ExtendI32U`, and `I32WrapI64` are ALSO
+      real direct-selector emissions with NO price. Measured consequence: a
+      function that narrows an i64 read to i32 (`i64.load` + `i32.wrap_i64` —
+      a plausible OS shape) still LOUD-DECLINES a bound, now on `I32WrapI64`
+      instead of `I64Ldr`.
+
+      Price them the way #936 did and NOT the way it first tried: size each
+      from the REAL Thumb-2 encoder's own byte length per instance
+      (`straightline_expansion_real`), never a hand-mirrored predicate. #936
+      tried an exact hand mirror of `i64_effective_base`'s offset-fold
+      threshold first and found it UNSOUND at authoring, because the
+      address-materialization ADD can need its own MOVW for a large offset,
+      which only the real encoder's output reflects.
+
+      Remember `scan_for_decline` reports only the FIRST decline per function,
+      so the residual set must be re-derived after each op is priced, not
+      assumed from the previous run.
+
+      Gate: the bound must stay SOUND (>= actual) on the unicorn cross-check,
+      and `.text` must be unchanged — the sidecar is byte-invisible.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-WCETI64
+
+  - id: RQ-59-ZEROINIT-REC
+    type: system-arch-component
+    title: "Record: ARM: a local written on only ONE arm of a br_if is never zero-initialised"
+    status: implemented
+    description: >
+      #990. WASM mandates every non-parameter local starts at zero. On ARM a
+      local written on only ONE path of a `br_if` gets a frame slot that is
+      never initialised, and the merge point reads it — the function returns
+      whatever was on the stack below SP. Information disclosure, not just a
+      wrong answer.
+
+      This is the PLAIN-LOCAL half of a class already half-fixed: #970 fixed
+      the conditionally-written PARAMETER half (count_params counted only
+      params read-before-written), and #457 covered read-before-write
+      zero-init. Neither covers a plain local written on one arm.
+
+      NOTE THE INTERACTION with #970's own finding: zero-init is gated on the
+      first access being a READ, and here the first access is the WRITE — so
+      zero-init does not rescue it. Any fix must not regress #970's fixture.
+      RED-FIRST with an executed differential.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-ZEROINIT
+
+  - id: RQ-59-FRESHNESS-REC
+    type: system-arch-component
+    title: "Record: 48 of 58 compile-then-parse sites still cannot notice a stale artifact"
+    status: implemented
+    description: >
+      RQ-58-FLAKE's stated residual. Its survey found 58 compile-then-parse
+      sites across 34 files, and the shape is sharp: EXIT STATUS is checked at
+      all 58, but FRESHNESS at only 7. The loud direction is covered almost
+      everywhere and the silent one almost nowhere — a stale-but-valid artifact
+      read as fresh does not fail, it re-confirms the previous run's digest as
+      this run's evidence.
+
+      v0.58 converted 10, deliberately including all 9 sites in
+      `frozen_codegen_bytes.rs` because those SHA-256 anchors are what every
+      other byte gate leans on. The remaining 48 are NAMED in #1006 with the
+      reason each was left: several split the compile and the read into
+      separate helpers taking a `&str` path, so no scan can attribute a read to
+      its compile, and refactoring ~30 gate files without a per-file oracle is
+      the failure mode this project exists to prevent.
+
+      So this is not a sweep — convert in batches WITH a per-batch oracle, and
+      state what remains. Reuse `artifact_guard::compile_artifact`. The
+      sensitivity demonstration that matters is the SILENT one: plant a valid
+      ELF, prove the counterfactual (it parses and carries `.text`, so the old
+      shape WOULD have passed), then fail the compile and require the harness
+      to refuse and leave nothing behind.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-59-FRESHNESS

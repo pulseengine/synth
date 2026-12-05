@@ -5,24 +5,7 @@ artifacts:
     status: proposed
     title: "spar#445 still unresolved — the THIRTEENTH consecutive N/A for the architecture-model step, filed so the deferral stays visible to the gate"
     description: >
-      REFUTING COMMAND — read STATE before BODY:
-
-        gh api repos/pulseengine/spar/issues/445 --jq '.state + " " + .updated_at'
-
-      Feature-loop steps 1-2 (spar AADL -> WIT) have now been N/A for thirteen
-      consecutive releases. The recurring-N/A rule says three running is a backlog
-      item, and this is thirteen.
-
-      IT IS FILED, NOT WAIVED, and the distinction is the whole point: an N/A that
-      stops being recorded becomes an exemption by habit, and the conformance gate
-      then cannot see that a step of the loop has not run for THIRTEEN CONSECUTIVE
-      RELEASES. (An earlier draft said "over a year"; v0.63.0 was tagged
-      2026-09-06, so the true span is under three weeks — this programme's cadence
-      makes thirteen releases a short time, and the release COUNT is the honest
-      unit here, not the calendar.)
-      v0.69 already lost this artifact once — it dropped the `feature-loop` tag, so
-      the filing that exists to keep a deferral VISIBLE was invisible to the gate
-      that consumes it. Carry the tag.
+      Each synth release cut shall record the re-verified state of spar#445 with its check date while that issue stays open.
     tags:
       # ROUND 2 FOUND THIS ARTIFACT INVISIBLE TO THE GATE IT WAS FILED FOR, and
       # it is the THIRD time this has happened (v0.65, v0.69, v0.75). The

@@ -5,31 +5,7 @@ artifacts:
     status: implemented
     title: "A value pending below an RV32 i64 div/rem survives the long-division core"
     description: >
-        SILENT MISCOMPILE, filed as #1717 from a cross-backend differential
-        test against wasmtime. `(module (func (export "f") (result i64)
-        i64.const 5 i64.const 7 i64.const 2 i64.div_u i64.add))` compiled
-        `-b riscv --target riscv32imac --relocatable` returned 6 where
-        wasmtime returns 8. ARM is correct on this shape.
-
-        THE DEFECT, two layers of one seam. (1) RV32 lowers all four i64
-        div/rem ops to an inline long-division loop
-        (`emit_i64_udiv_inline`, crates/synth-backend-riscv/src/selector.rs)
-        that runs on a fixed register file, t0..t6 plus s1..s3, without
-        asking the allocator. Every other lowering allocates through
-        `alloc_temp`, which skips registers pinned by live value-stack
-        entries (#226). A value pending BELOW the divide's operands, i32 or
-        i64, that sat in one of those registers was overwritten. #317 had
-        protected the signed path's own sign masks and nothing else. (2)
-        With layer 1 fixed, `copy_div_result` still copied `lo` before `hi`,
-        and the allocator can return the core's `src_hi` register as `lo`,
-        so the remainder's high word was overwritten before it was read.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
-        the module above with `synth compile x.wat -b riscv --target
-        riscv32imac --relocatable --all-exports -o x.o` and call `f` under
-        unicorn (UC_ARCH_RISCV). If a0:a1 equals 8, the defect is refuted.
-
-        MEASURED 2026-11-13 on main 34781a8c: LIVE (returns 6).
+      On RV32, every i64 `div_s`, `div_u`, `rem_s` and `rem_u` shall leave every value pending below its operands intact, as executed against wasmtime by `scripts/repro/rv32_pending_operand_1717_differential.py`.
     tags:
       - feature-loop
       - bug

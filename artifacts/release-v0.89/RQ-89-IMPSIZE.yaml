@@ -5,25 +5,7 @@ artifacts:
     status: implemented
     title: "An imported memory 0 is sized from its own declaration, or refused loudly"
     description: >
-        A module whose only memory is IMPORTED compiled rc=0 on RV32 and AArch64
-        and sized memory 0 as zero pages: memory.size returned 0 where wasmtime
-        returns the import's pages, and AArch64 trapped in-bounds loads. Memory 0's
-        size was read from the first DEFINED memory, and an imported memory is not
-        in that list. The same blind spot let an imported `(pagesize 1)` memory skip
-        the custom-page-size refusal (the residual RQ-89-PAGESIZEAPI recorded on
-        #1339). An imported memory 0 must be sized from its declaration where that
-        is sound, and refused with a diagnostic where it is not.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: compile
-        `(module (import "env" "m0" (memory 1 1)) (func (export "size0") (result
-        i32) (memory.size 0)) (func (export "ld") (param i32) (result i32)
-        (i32.load (local.get 0))))` with -b riscv and -b aarch64, execute size0 and
-        an in-bounds ld against wasmtime with the import supplied as
-        Memory(Limits(1,1)); if both agree, the defect is gone.
-        CITATION: #1584 is where the matter was analysed; the page-size residual
-        was analysed on #1339. The numbers name where it was analysed, not an open
-        scope.
+      synth shall size an imported memory 0 from its own declaration wherever the import fixes the size, and otherwise refuse it with a diagnostic, with executed results matching wasmtime.
     tags:
       - feature-loop
       - bug

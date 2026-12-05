@@ -5,49 +5,7 @@ artifacts:
     status: implemented
     title: "An imported global no longer shifts every defined global's slot on ARM, and a read of an imported global refuses"
     description: >
-        SILENT MISCOMPILE, found by the IMAGEBUILDER lane (RQ-91-IMAGEBUILDER)
-        while inventorying where each image builder places global
-        initialisers; filed as #1676. Imported globals take the LEADING wasm
-        global indices, so `global.get i` names import `i` when `i` is below
-        the import count. The ARM selector addresses the globals table in
-        that FULL index space (`global_slot_offset`, the sum of the widths of
-        globals `0..i`), but the producers laid it out by DEFINED index: the
-        `--relocatable --native-pointer-abi` `__synth_globals` slots
-        (`defined_index * 4`), the stack-pointer identification
-        (`identify_stack_pointer_global`, so the native-pointer rebase landed
-        on the IMPORT and the real stack pointer was read raw), the
-        self-contained Cortex-M R9 table (`globals_table_words`), and the
-        per-global width table every ARM path hands the selector (so a wide
-        global after an import was addressed at the wrong offset and width
-        on plain `--relocatable`, against the documented embedder contract).
-        An imported global's own value is supplied at instantiation and no
-        ARM output binds it, so its slot held whatever sat there. gale
-        checked its image (0 imported globals across 75 modules) and is not
-        affected; gale asked that a referenced imported global be a loud
-        refusal or fixed.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
-        refutation is a legitimate outcome, reported with numbers: compile
-        `(module (import "env" "g" (global i32)) (memory 1) (data (i32.const
-        16) "\01") (global $d i32 (i32.const 42)) (global $e i32 (i32.const
-        99)) (func (export "getd") (result i32) global.get 1) (func (export
-        "gete") (result i32) global.get 2) (func (export "geti") (result i32)
-        global.get 0))` with `synth compile x.wat --target cortex-m3
-        --all-exports --relocatable --native-pointer-abi -o x.o`, link it
-        with the npa_const_addr_differential.py linker and call each export
-        against wasmtime with `g = 7`. Every value equal, or a refusal of
-        `geti`, refutes it.
-
-        MEASURED 2026-11-08 on main eab66646, synth 0.90.0 debug build:
-        LIVE. rc 0, no warning; getd = 0x63 (wasmtime 0x2a), gete = 0x0
-        (0x63), geti = 0x2a (0x7). With a stack-pointer global after one
-        import, `getsp` read `__synth_globals + 4` unrebased and `geti`
-        carried the `+ __synth_wasm_data` rebase. The self-contained
-        Cortex-M image read 99 for `$d` (42) and 0 for a defined global after
-        two imports.
-
-        CITATION: #1676 is where the matter was filed; the analysis is in
-        this record and its PR.
+      On every ARM path that lays out a globals table, `synth compile` shall address a defined global declared after an imported global at its own slot, executing equal to wasmtime, as checked by `scripts/repro/imported_global_slots_rq91_differential.py`.
     tags:
       - feature-loop
       - bug

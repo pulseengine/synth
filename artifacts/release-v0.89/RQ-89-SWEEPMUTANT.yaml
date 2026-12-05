@@ -5,25 +5,7 @@ artifacts:
     status: implemented
     title: "mutation_survey.py applies mutants only to a shadow copy, stops when its parent dies, and a residue check keeps a mutant from being committed"
     description: >
-        In v0.89, four lanes found a mutation_survey.py mutant in their working tree
-        after a local CI sweep's per-command timeout killed the survey's wrapper shell.
-        One example was encode_thumb2_movw(10, ...) changed to 9 in
-        crates/synth-cli/src/main.rs, which is the CONTROL/startup-r10-seeded-into-r9
-        mutant; arm_backend.rs was hit too. The survey wrote each mutant into the live
-        checkout and relied on a SIGTERM handler to restore it. Two kills bypass that
-        handler. First, a sweep timeout SIGKILLs only the bash wrapper, so python is
-        orphaned and keeps mutating the live tree. Second, a SIGKILL that lands
-        mid-Edit runs no handler at all. A committed mutant that the suite does not
-        kill passes CI silently.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A refutation is a
-        legitimate outcome and is reported with numbers. Start
-        `bash -c "python3 scripts/mutation_survey.py reach --only <site> | tee ..."`.
-        As soon as the first mutant is on disk, SIGKILL the bash wrapper, which is what
-        subprocess.run(timeout=) does. If no orphan survives and the tree is clean,
-        the lane is moot.
-        CITATION: #1611 is where the matter was analysed. The number names where it
-        was analysed, not an open scope.
+      `scripts/mutation_survey.py` shall apply each mutant only to a shadow copy of the tree and leave the live checkout unmodified, as its unit tests in `scripts/test_mutation_survey.py` check.
     tags:
       - feature-loop
       - process

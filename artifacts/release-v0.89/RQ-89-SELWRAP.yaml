@@ -5,15 +5,7 @@ artifacts:
     status: proposed
     title: "The optimized path's i64 select feeding i32.wrap_i64 returns the right value"
     description: >
-        On the optimized path, an i64 select whose result feeds i32.wrap_i64
-        returns the wrong value (spec select.wast, as-convert-operand).
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: Execute the
-        as-convert-operand case from select.wast through the optimized path and
-        wasmtime; if they agree, report it and close.
-        CITATION: #1213 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      synth shall compile an i64 select feeding `i32.wrap_i64` to code returning the wasmtime value, as the `as-convert-operand` case of select.wast executes.
     tags:
       - feature-loop
       - bug

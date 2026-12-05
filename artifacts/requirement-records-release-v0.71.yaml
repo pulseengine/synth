@@ -1,0 +1,878 @@
+# Narrative records split from the requirements in artifacts/release-v0.71.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-71-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: The AADL/spar step is N/A for the NINTH consecutive release — spar#445 re-verified at the cut, and the chain WALKED rather than recalled"
+    status: proposed
+    description: >
+      The recurring N/A, filed again rather than waved off. Two things the v0.71
+      plan demanded at the cut, both done by measurement:
+
+      SPAR#445 RE-VERIFIED 2026-09-23, with the date recorded rather than the
+      memory of a date. `gh issue view 445 --repo pulseengine/spar`: state OPEN,
+      created 2026-09-03, **last updated 2026-09-03** — untouched for twenty days.
+      Title: "spar accepts property associations from UNDECLARED property sets
+      silently (rc=0) — a typo'd or invented property is indistinguishable from a
+      satisfied one". A model whose property associations are accepted silently
+      cannot carry an architecture claim, which is why this step stays N/A rather
+      than being performed badly.
+
+      THE COUNT IS THE `carried-from` CHAIN — AND THE FIRST VERSION OF THIS
+      ARTIFACT DID NOT WALK IT. Corrected by the v0.71 cold review. What stood
+      here claimed "THE COUNT IS THE CHAIN, WALKED" while citing
+      `grep -rln ARCHMODEL artifacts/` — a FILENAME grep, not a chain walk — and
+      this artifact carried no `carried-from` field at all, so the chain ran
+      v0.63..v0.70 and stopped. That breaks RQ-70-ARCHMODEL's own done-when
+      verbatim: "the carried-from chain is extended rather than an ordinal
+      asserted". Asserting the ordinal is precisely what the predecessor
+      forbade, and this artifact's title asserted it.
+
+      FIXED IN THE FIELD, NOT THE PROSE: `carried-from: RQ-70-ARCHMODEL` is now
+      set, so the chain reaches this artifact and the count is derivable by
+      walking `fields.carried-from` back to the v0.63 head. Walked:
+      v0.71 -> v0.70 -> v0.69 -> v0.68 -> v0.67 -> v0.66 -> v0.65 -> v0.64 ->
+      v0.63 (chain head, no carried-from) = NINE. The number was right; the
+      method claimed for it was not, which is the harder defect to see.
+
+      The filename grep's exceptions, now COMPLETE (the earlier list named two of
+      four): v0.62's RQ-62-LOOPCONFORM, v0.68's RQ-68-STATUSGATE and v0.70's
+      RQ-70-DONEWHEN all MENTION ARCHMODEL without being one, and the
+      `_release.yaml` hits from v0.64 on are plan prose.
+
+      AND THE SENTENCE THAT KEEPS COMING BACK IS NOT WRITTEN HERE. "Release
+      artifacts only exist from v0.63" is FALSE and is not restated: measured on
+      this tree, `artifacts/release-v0.56.yaml` through `release-v0.60.yaml` exist
+      as single files, and `release-v0.61/` onward as directories. The chain begins
+      at v0.63 because that is when ARCHMODEL was FIRST FILED, not because
+      artifacts began then. That sentence was retracted in RQ-69-ARCHMODEL and CAME
+      BACK in RQ-70-ARCHMODEL — because that artifact was written from its
+      predecessor's SHAPE rather than its predecessor's CORRECTION — and v0.70's
+      cold review caught it the second time. A retraction that lives only in last
+      release's prose is one copy-paste from being un-retracted, so the refutation
+      is restated here with the command that produces it.
+
+      THE TAGS ARE LOAD-BEARING AND ARE CHECKED, NOT ASSUMED.
+      `loop_conformance_check`'s steps-1-2 slot matches an artifact tagged
+      `feature-loop` AND (`aadl` | `spar`) carrying a `fields.issue`. v0.69's
+      equivalent LOST its `feature-loop` tag, so the filing whose entire purpose is
+      keeping a deferral VISIBLE became invisible to the gate, and the release read
+      DOES-NOT-CONFORM until the cold review found it. This artifact carries
+      `[process, carried, spar, aadl, feature-loop]` — the same set that passed
+      NA-FILED in v0.70 — deliberately and not by inheritance.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-71-ARCHMODEL
+
+  - id: RQ-71-ISLANDS-REC
+    type: system-arch-component
+    title: "Record: synth emits exactly ONE literal pool per function, appended at the end — so any LdrSym more than 4 KB from the end is unreachable by construction and a large function cannot compile"
+    status: proposed
+    description: >
+      cpetig, 2026-09-19, on #1331. They CONFIRMED v0.70's f32 static-data fix on
+      their own module ("the f32 static-data declines are gone ... the GI-FPU-002
+      phase 1b messages from the original report are gone") and named the next wall
+      themselves: `LdrSym literal pool out of range (#345)` in a single
+      50722-byte function.
+
+      THE LANE AS FIRST FILED WAS MISNAMED, AND THE REFUTING COMMAND IS WHAT FOUND
+      THAT. The candidate said "reproduce #345 and see whether the real cause is a
+      missing pool FLUSH rather than a range limit". It is the flush.
+      `arm_backend.rs` refuses on `imm12 > 0xFFF` (line 1745 on this tree; 1727
+      when this lane was planned, 1735 when the artifact landed — A LINE NUMBER
+      IS NOT A STABLE ANCHOR, which is this release's own RQ-71-MUTANTDRIFT
+      finding applied to prose), and that refusal is
+      failing cleanly beats miscompiling. There is no bug at the check.
+
+      What broke is the assumption in the comment beside it — "these function
+      bodies are far smaller" — combined with `arm_backend.rs:1619`'s placement:
+      "the literal pool is appended at the end". One pool per function, at the end,
+      means every `LdrSym` further than 4 KB from that end is out of range by
+      construction. At 50722 bytes, most of the function is.
+
+      So the deliverable is CONSTANT ISLANDS: intermediate literal pools emitted at
+      under-4 KB intervals and branched over, the mechanism LLVM's
+      `ARMConstantIslandPass` and GCC's pool handling have both settled on. Choosing
+      a well-trodden mechanism matters here specifically because this is on the
+      emitted-bytes path.
+
+      NOT CLAIMED, and this is the honest limit of what #1331 can promise: cpetig's
+      module is an issue attachment and is NOT in this repository, so their 50722-byte
+      function cannot gate anything here. A synthetic fixture that crosses 4 KB
+      between an `LdrSym` and the function end is what makes this lane re-derivable
+      in-repo at all — RQ-70-FALCONCORPUS's lesson applied BEFORE the fact instead
+      of after it. Build the fixture first and confirm it refuses with this exact
+      message; if some other mechanism already splits large functions, the lane dies
+      before it is written.
+
+      ALSO RECORDED SO THE RANKING IS NOT RE-DERIVED: `--native-pointer-abi` is a
+      PREFERENCE blocker for this reporter, not a hard one. Their working route
+      today is `--embedder-data-init --embedder-global-init`, which gives rc=0 with
+      0 of 21 skipped and a 68374-byte object. v0.70 asked whether the ABI was
+      load-bearing and shipped without an answer; the answer arrived by
+      demonstration. That is why this is the SECOND must and not the first.
+
+      THE GATING OBLIGATION IS THE EXPENSIVE PART, and it is not negotiable. An
+      island is INSERTED CODE on the shipped path. A pool branched over incorrectly
+      is a branch into data — the loudest possible miscompile, and precisely the
+      class VCR exists to prevent. This needs BOTH a byte-identity differential over
+      the corpus for functions that need no island (they must be bit-identical, not
+      merely still-correct) AND an execution differential for functions that do.
+      Anyone scoping this as a one-line placement change has not read this
+      paragraph.
+
+      THE MACHINE'S HALF OF THIS IS `file:scripts/repro/litpool_islands_345.wat`. The full obligation is:
+      a committed .wat fixture whose LdrSym sits more than 4 KB from its function end compiles rc=0 where it previously refused with `LdrSym literal pool out of range (#345)`, PROVEN red-first on the pre-fix binary; the corpus is byte-identical for every function that needs no island; and an execution differential covers at least one function that does, so a branch into an island is caught by execution and not by inspection
+      The predicate cannot express all of that — it checks that the artefact
+      EXISTS, not that it is right. It is still worth having: v0.70 measured
+      that four releases running declared 100% `manual:` done-when, which R3
+      can never fire on, and printed that as though it were evaluation.
+
+
+      DEFERRED, WITH THE BLOCKER MEASURED RATHER THAN GUESSED. v0.71 did NOT
+      ship constant islands. What it shipped is the class, made reproducible
+      in-repo, plus the measurement of why the fix is larger than the plan
+      assumed.
+
+      REPRODUCED IN-REPO. `scripts/repro/litpool_islands_345.wat` (609 CODE
+      lines of 633 total — the earlier text called 609 the line count; only the
+      edit-stable code-line figure is quoted now, per the v0.70 lesson about
+      counting the file you are writing in. Generated dense i64 filler.) It
+      triggers cpetig's exact error on the exact
+
+        LdrSym literal pool out of range (#345): imm12=5716 > 4095
+          for symbol __synth_wasm_data
+        (--target cortex-m7 --relocatable --all-exports --native-pointer-abi)
+
+      Their 50722-byte function is an issue attachment and is not in this
+      repository, so without this fixture the class would be unreproducible
+      here — the RQ-70-FALCONCORPUS criticism of v0.69, applied BEFORE the fact
+      instead of after it. The margin is ~40% over the 4095 threshold so
+      ordinary codegen drift cannot quietly turn it green.
+
+      WHY THE FIX IS NOT A PLACEMENT CHANGE, measured on this tree:
+
+        - Branch displacements are PRE-COMPUTED UPSTREAM of the encoder, in
+          final machine terms. `arm_encoder.rs` says so itself: "offset is
+          already the halfword displacement: (target - branch - 4) / 2". Two
+          `ArmOp` variants carry them (`BOffset`, `BCondOffset`).
+        - There is no post-encode fixup of an ALREADY-ENCODED displacement.
+
+      CORRECTED BY THE v0.71 COLD REVIEW, and the correction changes this lane's
+      conclusion, not just its wording. Two sentences stood here:
+
+        "There is NO post-encode branch relaxation or fixup pass.
+         `grep -nE 'fn [a-z_]*(relax|fixup|patch)'` over `arm_backend.rs` and
+         `arm_encoder.rs` finds only literal-pool patching."
+
+      The second is FALSE AS EVIDENCE: that command produces NO OUTPUT AT ALL
+      (rc=1), both on this tree and at 23c6b2d2 where this artifact landed, so it
+      cannot "find only literal-pool patching". An empty result over a guessed
+      function-name pattern is not evidence of absence — and it missed the
+      function that refutes the first sentence.
+
+      `resolve_label_branches` (arm_backend.rs:2333, called at 1468 and 1590) IS
+      a branch-relaxation pass WITH A SIZE FIXED POINT, and it runs on the DIRECT
+      selector — exactly the `--relocatable` path this lane is about (#197). Its
+      own comment: "Sizes only grow (16->32-bit), so this converges quickly; cap
+      for safety." It encodes each instruction to learn its real byte length,
+      maps every `Label` to a byte position, and rewrites each label branch to
+      `(target - branch - 4) / 2`, re-running until sizes settle. Inserting an
+      island mid-function therefore does NOT silently corrupt branches on this
+      path; label branches are re-resolved against the new positions.
+
+      WHAT REMAINS TRUE, and what the deferral now rests on: the OPTIMIZED path
+      emits `BOffset`/`BCondOffset` inline (optimizer_bridge.rs:4848) carrying no
+      label, and `resolve_label_branches` leaves those untouched by design. So
+      islands are safe where labels survive to that pass and unsafe where
+      displacements were already materialised — bounded by SELECTOR PATH rather
+      than blocked outright, which is both narrower and more useful than "no pass
+      exists".
+
+      THE DEFERRAL STANDS, on the honest reason. A constant-island pass is real
+      work — pool splitting, placement, proving each entry reachable from its
+      users, and its interaction with that fixed point — and v0.71 had no
+      capacity for it after the two musts. It is deferred for SIZE, not for an
+      absent mechanism.
+
+      ONE ALTERNATIVE WAS CHECKED AND IS ALSO INSUFFICIENT. A pool at the
+      function START, branched over once, needs NO fixup pass: inserting N bytes
+      at offset 0 shifts every body instruction uniformly, so each intra-body
+      relative displacement is preserved exactly. But it requires the U=0
+      (backward) LDR-literal form, of which synth emits ZERO today, and
+      start-pool plus end-pool still only serve accesses within 4 KB of either
+      END. A 50722-byte function with accesses throughout genuinely needs N
+      islands, which needs the pass.
+
+      WHAT THIS RELEASE DOES INSTEAD, and it is not nothing: the refusal is now
+      PINNED by `scripts/repro/litpool_islands_345.py` (CI-wired, with a potency
+      control proving the same shape COMPILES with a short body, so the pin is
+      the 4 KB range and not an unbuildable fixture). `imm12 > 0xFFF` is the one
+      `if` standing between an out-of-range pool word and a load from a wrong
+      address; if it is ever loosened, that script goes red. And WHEN ISLANDS
+      LAND THE SCRIPT FAILS BY DESIGN, forcing whoever lands them to update this
+      artifact rather than leave a stale pin describing a defect that is gone.
+
+      NOT A BLOCKER FOR THE REPORTER, which is why deferring is defensible:
+      cpetig ships today via `--embedder-data-init --embedder-global-init`
+      (rc=0, 21 functions, 0 skipped, 68374 B). `--native-pointer-abi` is a
+      PREFERENCE route for them, established by demonstration in v0.70.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-71-ISLANDS
+
+  - id: RQ-71-ISSUESCOPE-REC
+    type: system-arch-component
+    title: "Record: Nothing connected `this artifact is implemented` to `this issue must NOT be closed` — now a field says it and a gate compares the tag's actual closures against it"
+    status: implemented
+    description: >
+      R11 (`status_evidence_check.py`) makes a `disposition:` beside a CLAIMING
+      status a hard contradiction — "status `implemented` claims the outcome holds
+      but `disposition: partial` says it does not — pick one". That is CORRECT for
+      the artifact, and this lane did not change it.
+
+      But an artifact's ISSUE is not its scope. Two of v0.70's artifacts are
+      `implemented` with their scope genuinely delivered while their issues must
+      stay OPEN, because the issue is the broader question:
+
+        RQ-70-NPA (#1331)          the f32 relocation shipped and the reporter
+                                   confirmed it; the issue stays open because
+                                   --native-pointer-abi still hits #345
+        RQ-70-FALCONCORPUS (#1318) the corpus question is answered and two reduced
+                                   fixtures landed; the issue names TWO modules and
+                                   opt.wasm still skips 7 of 17 for unrelated causes
+
+      THREE REFUTING COMMANDS WERE RUN, and the third CORRECTS THIS ARTIFACT'S OWN
+      PLANNED PROSE.
+
+        1. Is there an EXISTING field that already separates the close-set from the
+           keep-open set? Comparing the field key sets of all five "close"
+           artifacts against both "keep-open" ones: no field is present in all of
+           one and none of the other, in either direction.
+        2. The plan then said the decision "lives in `issue_dispositions.md` and in
+           a status comment on the issue". THE FILE HAS NEVER EXISTED —
+           `git log --all --diff-filter=A -- '*issue_disposition*'` matches
+           nothing. It was a plan-time assumption about where a record was kept,
+           and no such record was kept.
+        3. `scripts/` contained NO tag-time issue closer at all, so closure was an
+           unchecked manual step.
+
+      The correction makes the premise STRONGER, not weaker: it is not that the
+      decision lived somewhere a gate could not reach, it is that the decision was
+      never written down mechanically anywhere, and nothing produced a closed-set
+      to compare against. One bad PR body from repeating v0.69, which auto-closed
+      an external reporter's live blocker from the substring `close #N` inside a
+      DENIAL.
+
+      WHAT SHIPPED, in two halves because the closed set is only knowable at the
+      tag while the authorisation must be reviewable on every PR:
+
+        `issue-scope: outlives`  a SEPARATE key from `disposition:` by design —
+                                 R11 reads `fields.get("disposition")` and nothing
+                                 else, so declaring that an issue outlives its
+                                 artifact's delivery cannot trip it. The artifact
+                                 keeps claiming its own outcome, which is true, and
+                                 says only that the ISSUE is wider. Validated
+                                 wherever it appears (R12), including the two v0.70
+                                 artifacts that now carry it retroactively — the
+                                 prose decision, finally mechanised.
+
+        `issue_closure_check.py` compares the issues a release ACTUALLY closed
+                                 against the set its artifacts AUTHORISE, in both
+                                 directions: CLOSED BUT NOT AUTHORISED (the v0.69
+                                 shape), HELD OPEN BUT CLOSED (this lane's named
+                                 defect), and AUTHORISED BUT NOT CLOSED.
+
+      The authorised set is NOT derived twice. `authorised_close_set()` is imported
+      by both, and `status_evidence_check` prints it as an `issue-scope:` census
+      line on every CI run, scoped to the release being cut — so the exit-condition
+      step consumes a DERIVED set instead of a remembered one. Two derivations of
+      one set is exactly how a closed set and an authorised set drift apart.
+
+      EVIDENCE. 17 assertions, red-first: six mutations of the rules — dropping
+      each of the three comparisons, dropping the vacuity guard, making `outlives`
+      authorise closure anyway, and authorising a NON-claiming artifact — were
+      applied to a COPY and all six were KILLED by the suite, with both live files
+      verified unchanged by sha256 afterwards. The suite also REPLAYS v0.70, a
+      shipped and frozen release: its real five-issue close-set passes, #1331 and
+      #1318 are held open, and closing #1331 anyway is caught with the specific
+      diagnosis rather than the generic one.
+
+      TWO ANTI-VACUITY GUARDS, because this family of checker has gone vacuous
+      four times: zero artifacts loaded is a failure, and a release where no
+      artifact names an issue is a failure — otherwise the comparison would pass
+      no matter what was closed. `parse_version` raises rather than scoping to
+      nothing.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-71-ISSUESCOPE
+
+  - id: RQ-71-MUSL-REC
+    type: system-arch-component
+    title: "Record: Linux release assets were glibc-2.39-only, so one payload set the portability floor for the whole varve pinned layer — a static musl asset now ships alongside"
+    status: implemented
+    description: >
+      #1349, 2026-09-22. Both refuting commands were run again on this tree
+      before anything was scoped, and BOTH CONFIRMED the premise rather than
+      narrowing it.
+
+      FIRST: the v0.70.0 asset, the moment it published — if the floor had
+      already dropped, the runner image moved and the premise needed
+      re-measuring. It had not. Downloaded from this repo and measured with the
+      issue's own two commands: `ELF 64-bit LSB pie executable, dynamically
+      linked, interpreter /lib64/ld-linux-x86-64.so.2`, and the maximum of 17
+      distinct `GLIBC_` version symbols is **GLIBC_2.39**.
+
+      SECOND: `grep -n 'musl' .github/workflows/*.yml` — one hit, in
+      `fuzz-smoke.yml`, and it is there to FORCE THE GNU TARGET because
+      cargo-fuzz defaults to musl. So no musl release target existed, and this
+      is the larger of the two lanes the plan distinguished: adding a target,
+      not publishing one already built.
+
+      A 2.39 floor excludes Ubuntu 22.04 (2.35), Debian 12 (2.36), RHEL 9 and
+      Amazon Linux 2023 (2.34), Ubuntu 20.04 (2.31), and Alpine /
+      distroless-static entirely. These binaries are ingested into the varve
+      `pulseengine` realm's rolling layer, and a layer's portability is the
+      MAXIMUM floor across its payloads, so one 2.39 payload sets the floor for
+      everything pinned beside it.
+
+      WHAT SHIPPED. `x86_64-unknown-linux-musl`, statically linked — no loader
+      and no glibc floor at all, rather than a lower one. ADDITIVE on purpose:
+      the gnu assets keep their names, their consumers and their attestation
+      path unchanged, so nothing that works today changes. The workspace has no
+      `build.rs` and no `[build-dependencies]` anywhere, which is why this needs
+      no cross container.
+
+      THE PART THAT IS NOT RELEASE PLUMBING, and the reason this lane is not as
+      cheap as it looks: `release.yml` runs ONLY on a tag push, so a target added
+      there is UNVERIFIED until the tag — and changing the release workflow
+      between an RC and its tag is precisely the unreviewed late change this
+      process exists to prevent (v0.70 shipped the 2.39 floor rather than make
+      one). So a per-PR CI job builds the SAME target with the SAME feature set
+      and runs the issue's own two acceptance commands on the result. The
+      release.yml entry is verified by construction, not on the day it matters.
+
+      WITH A POTENCY CONTROL, because "is statically linked" and "has no GLIBC_
+      symbols" are assertions that could pass on anything: the same job builds
+      the GNU target on the same runner and asserts those checks FAIL there. If
+      they ever pass on both, the musl check proves nothing and the job says so.
+
+      A FALSE DOC STATEMENT FOUND ON THE WAY, and corrected in place rather than
+      left. `docs/release-process.md` said the `verify` feature is "**not**
+      enabled" in release builds and that enabling it "remains a deliberate
+      follow-up decision". That decision was TAKEN in v0.58 — RQ-58-SHIPVERIFY
+      (#1000, PR #1002) put `--features verify` on both the native and `cross`
+      build lines — so the sentence had been false for thirteen releases.
+      Measured on the shipped v0.70.0 asset: 19 `ordeal` byte-occurrences
+      (case-sensitive; 21 case-insensitively — the earlier text said "20",
+      which is neither, and the v0.71 cold review caught it) and ZERO
+      occurrences of the degraded-path message, so `synth verify` works in a
+      released binary. Nobody would have found this from the workflow alone;
+      it surfaced because this lane had to read what the release actually
+      builds.
+
+      THE COLD REVIEW FOUND THIS LANE'S GATE COULD NOT PASS, and it is recorded
+      rather than quietly fixed. The acceptance step asserted
+      `file "$BIN" | grep -q 'statically linked'`. rustc's musl target NEVER
+      produces that string: its spec sets `crt-static-default` AND
+      `static-position-independent-executables`, so the link is `-static-pie`
+      and `file` reports "static-pie linked". The gate would have REFUSED A
+      CORRECT ARTIFACT — and `create-release` has `needs: [build-binaries]`, so
+      that is not one missing archive, it is NO RELEASE AT ALL. A gate that
+      cannot pass, in the workflow that publishes the release, in the lane whose
+      whole point is that the asset is checkable.
+
+      The fix is not a better string. `file`'s wording is a presentation detail
+      of a tool this repo does not control; the property is "asks no loader to
+      run it", which is exactly "no PT_INTERP program header".
+      `scripts/elf_static_check.py` reads it from the ELF with nothing beyond
+      the stdlib, and is validated BOTH ways before shipping: it REFUSES the
+      real published v0.70.0 gnu asset (PT_INTERP=1, 17 GLIBC_ occurrences,
+      rc=1) and ACCEPTS a synthesised static-pie shape (rc=0).
+
+      The potency control was widened at the same time: the gnu leg now runs the
+      SAME check and must fail it, so both assertions have a negative control.
+      Previously the gnu block never asserted a loader was present, leaving the
+      musl `interpreter` assertion uncontrolled.
+
+      AND THE JOB WAS PUT ON THE POOL THAT HAS CAPACITY. 56 of ci.yml's 67 jobs
+      target `ubuntu-latest`, which RQ-61-CICAP measured as THE bottleneck —
+      runs queue for hours beside idle self-hosted machines, because the
+      constraint is the GitHub-hosted quota, not the fleet. This job now runs on
+      `[self-hosted, linux, x64, rust-cpu]`, and its apt step is conditional and
+      non-fatal: whether rust's bundled musl crt makes `musl-tools` unnecessary
+      is UNVERIFIED here (it cannot be checked on this macOS host) and is
+      therefore not asserted — the build step is left to answer it loudly.
+
+      RESIDUAL, NAMED. arm64 Linux is still glibc-floored — only the x86_64 musl
+      asset is published. An `aarch64-unknown-linux-musl` asset needs the `cross`
+      path and its own measurement, and is NOT claimed here.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-71-MUSL
+
+  - id: RQ-71-MUTANTDRIFT-REC
+    type: system-arch-component
+    title: "Record: A mutant pinned by file:line:col is silently invalidated by any edit ABOVE it, and the resulting red reads as a coverage regression"
+    status: proposed
+    description: >
+      MEASURED at the v0.70 cut by hitting it. The `mutation survey` job went RED on
+      the release PR while main (da110b89) and c18c185e / 1da8c4c0 / bd65e450 were
+      all GREEN on the same job — so the red belonged to the PR, not to the runners.
+      That question was asked first, and it is the only reason the next step was
+      diagnosis rather than a retry.
+
+      IT WAS NOT A COVERAGE REGRESSION. The failing step is named "Replay the
+      pinned mutant subset (controls must die, survivors must reproduce)", which is
+      exactly what a coverage regression looks like.
+
+      `docs/status/mutation_survey.json` pins every mutant by `file:line:col`. The
+      subset entry `R4-shared/REG/liveness.rs:7346:36` targeted
+      `let aapcs_dead_at_return = [Reg::R2, Reg::R3, Reg::R12, Reg::LR];`. v0.70's
+      `policed` fix and its red-first test added +27/-5 lines to `liveness.rs`.
+
+      CORRECTED BY THE v0.71 COLD REVIEW, twice, and both corrections are this
+      artifact's own subject turned on itself.
+
+      (1) This said the +27/-5 was "ALL ABOVE that line". It was not. The commit
+      has exactly two hunks — `@@ -5733,11 +5733,15 @@` (+9/-5, net +4, ABOVE)
+      and `@@ -18313,6 +18317,24 @@` (+18, inside `mod tests`, FAR BELOW). Only
+      +4 shifted the pin, which is exactly why it moved 7346 -> 7350 and not
+      7346 -> 7368. The total was right and the attribution was right; the
+      DISTRIBUTION was asserted rather than read, and had it been true the
+      arithmetic would not have matched the observed drift.
+
+      (2) This said "line 7346 NOW holds `let ends_in_return = matches!(`". True
+      at the v0.70 cut, false on the tree being cut: 7346 now holds
+      `relaxed_exit: bool,` and 7350 holds `eprintln!(`. The subset entry itself
+      is now `R4-shared/REG/liveness.rs:7404:36`, moved by v0.71's OWN re-anchor
+      after RQ-71-VFPALIAS inserted 162 lines into this file — the remedy this
+      artifact documents, applied to this artifact's own example, one release
+      later. A present-tense line citation is a drifting anchor in prose, which
+      is the whole finding.
+
+      THE LEDGER IS CONTENT-RECOVERABLE AND THE REMEDY ALREADY EXISTS. Every mutant
+      stores its `before` text, and `reanchor` re-locates by it — its own docstring
+      says "the id embeds the line number, so a shifted site must be re-resolved
+      rather than trusted". It fixed this cleanly: 5 sites moved, 0 not found, and
+      nothing re-baselined (mutants 34 -> 34, controls 3 -> 3, ci_subset 10 -> 10,
+      UNTESTED 4 -> 4, claim_check 75/75).
+
+      THE DEFECT IS THAT NOTHING CONNECTS THE TWO. Refuting command, run:
+      `grep -c reanchor .github/workflows/ci.yml` = **0**. CI never reanchors, and
+      the failure message names neither line drift nor the remedy. So any PR that
+      inserts a line above a pinned site gets a red that reads as lost coverage —
+      and the obvious "fix", `pin-subset`, would silently RE-BASELINE coverage
+      instead of re-locating a site. A gate whose failure mode invites the wrong
+      repair is worse than one that simply fails.
+
+      This is the same shape as v0.70's own `.wat` header, which counted the lines
+      the hunk writing it had just added: an anchor that quietly means something
+      else after an unrelated edit.
+
+      THE MACHINE'S HALF OF THIS IS `contains:.github/workflows/ci.yml:reanchor`. The full obligation is:
+      the CI replay re-locates each pinned mutant by its stored `before` text before replaying, and reports drift AS DRIFT (`site moved 7346 -> 7350, re-anchored`) rather than as a survivor failing to reproduce; PROVEN by inserting a line above a pinned site and showing the job stays green while naming the move, and by showing a genuine coverage regression still reds
+      The predicate cannot express all of that — it checks that the artefact
+      EXISTS, not that it is right. It is still worth having: v0.70 measured
+      that four releases running declared 100% `manual:` done-when, which R3
+      can never fire on, and printed that as though it were evaluation.
+
+
+      REFUTED. The premise was wrong, and it was wrong because it was built on a
+      STEP NAME instead of a log line.
+
+      THE CLAIM: "a drifted anchor reds saying 'controls must die, survivors must
+      reproduce', which READS AS A COVERAGE REGRESSION ... the failure names
+      neither line drift nor the remedy."
+
+      MEASURED ON THIS TREE — it names BOTH:
+
+        - `enumerate_sites()` keys live sites by an id embedding the line number,
+          so a stale anchor simply does not resolve. Verified: the ci_subset's 10
+          entries all resolve today, and the same id with its line shifted by +8
+          resolves to `None`. That takes the branch which reports
+          "<id>: site no longer exists on this tree (re-anchor the ledger)" —
+          the remedy, in the message.
+        - `Edit.__enter__` independently raises "site drifted: <id>" and prints
+          --have-- against --want--, so the wrong text is shown, not inferred.
+
+      WHAT I ACTUALLY SAW IN v0.70 was the step's NAME, because the run was still
+      in progress when I asked for its log and `gh run view --log-failed`
+      returned "logs will be available when it is complete". I inferred the
+      message from the title and wrote the inference down as a measurement. That
+      is the same error class this release keeps finding, committed by the
+      artifact that was supposed to fix a reporting problem.
+
+      SO THE PROPOSED FIX WOULD HAVE MADE THINGS WORSE. Having CI re-anchor
+      automatically means either mutating a committed ledger from CI, or turning
+      a real drift into a green run. A loud red that names the remedy is the
+      better behaviour, and it already shipped.
+
+      WHAT SURVIVES, and it is small and real: the step NAME was the one
+      genuinely misleading surface — a drifted anchor is not a survivor failing
+      to reproduce — and the remedy COMMAND was not written anywhere a reader
+      landing on that step would see it. Both are fixed:
+
+        - the step is renamed to include "anchors must still resolve — a drifted
+          anchor reds here and is re-anchored, not re-baselined";
+        - the exact command (`python3 scripts/mutation_survey.py reanchor`) and
+          the `pin-subset` trap are recorded at the step, together with the
+          check that distinguishes a re-location from a re-baseline: the
+          mutants/controls/ci_subset/UNTESTED counts must be UNCHANGED;
+        - `Edit`'s drift message now names the remedy and the trap too, for
+          anyone who reaches drift by another path.
+
+      `grep -c reanchor .github/workflows/ci.yml` was 0 and is now 1 — but as
+      DOCUMENTATION at the point of failure, not as an automatic re-anchor,
+      which is the thing this artifact set out to build and should not.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-71-MUTANTDRIFT
+
+  - id: RQ-71-PAGELIB-REC
+    type: system-arch-component
+    title: "Record: The custom-page-size refusal is CLI-only — and the downstream consumer has now ANSWERED: do not move it into synth-core"
+    status: proposed
+    description: >
+      Carried from v0.70 (RQ-70-PAGELIB, #1339), which deferred it WITH the
+      measurement rather than dropping it. The v0.71 plan required two things at
+      the cut: re-verify the measurement, and CONSULT #1145 before scoping. Both
+      were done, and the consultation is what settles the lane.
+
+      RE-VERIFIED AT THE v0.71 CUT (2026-09-23), not recalled. Both definitions
+      and all SIX calls — at THREE call sites, the two functions always invoked
+      as a pair — of `refuse_custom_page_size` / `refuse_shared_memory`
+      are in `crates/synth-cli/src/main.rs` (3701, 3749; called at 2088-2089,
+      3975-3976, 4209-4210). `crates/synth-core/src/wasm_decoder.rs` still only
+      DECODES — `pub page_size_log2: Option<u32>` at line 67, assigned at 1141 —
+      and its comment still reads "Consumed by `refuse_custom_page_size` in
+      `synth-cli`". The refusal is still CLI-only. The measurement holds.
+
+      THE CONSULTATION WAS ANSWERED, AND IT REFUTES THE PLANNED DIRECTION. gale
+      replied on #1145 (2026-09-22), and the answer is not "not yet" — it is "do
+      not do this", with reasons:
+
+        "Does gale call `synth-core` as a library? NO — CLI only. Measured on
+        main: `git grep -n 'synth-core\\|synth_core'` across every Cargo.toml and
+        .rs returns nothing. Every invocation is the binary (46 call sites). So
+        the published-library gap is real but gale is not standing in it, and it
+        should not outrank your other v0.71 candidates on gale's account."
+
+        "Refused or honoured? HONOURED — and please do not spend the effort on
+        relocating the refusal. Refusing in the library closes a door gale wants
+        open. The CLI refusal you shipped is exactly right as an interim, because
+        it converts a silent wrong answer into a loud one, and gale only uses the
+        CLI."
+
+      SO THE LANE DEFERS AGAIN, AND THE DEFERRAL IS NOW A DIFFERENT KIND OF FACT.
+      v0.70 deferred because the right shape was unknown. v0.71 defers because the
+      only known downstream consumer asked for the opposite of the planned change
+      and explained why: moving the refusal into `synth-core` would close a door
+      it wants open. Shipping the planned fix would have been the exact error
+      v0.68 already made once — scoping a refusal against a downstream need
+      nobody had asked about (see the standing lesson: consult the downstream
+      before scoping a flag change).
+
+      WHAT WOULD RE-OPEN IT, stated so the next release does not re-derive this: a
+      library consumer of the published `synth-core` crate that is NOT gale. The
+      layering gap is real and unchanged — a library caller still gets a declared
+      custom page size silently ignored — but the gap currently has no occupant,
+      and closing it now would have to be undone when gale's `pagesize` work lands.
+
+      gale's architectural correction, recorded because it changes what a future
+      page-size lane should aim at: ARMv7-M PMSA needs power-of-two regions >= 32
+      bytes, ARMv6-M >= 256 (measured on a G031K8, MPU_TYPE 0x00000800). "The win
+      is not byte-exactness. It is getting the declared extent below 64 KiB at
+      all." So page granularity finer than 32 B is wasted effort, and honouring
+      power-of-two pages >= 32 B is the cheap version that loses gale nothing.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-71-PAGELIB
+
+  - id: RQ-71-STACKDEPTH-REC
+    type: system-arch-component
+    title: "Record: A --relocatable object says how much LINEAR MEMORY to reserve and nothing about native stack — guess low and the failure is silent memory corruption with a bit-exact correct result"
+    status: implemented
+    description: >
+      cpetig, #1341, 2026-09-19, on PX4/NuttX 12.12.0 (px4_fmu-v6xrt, i.MX RT1170,
+      cortex-m7). The export returned the CORRECT ANSWER EVERY TIME — bit-identical
+      to the same component under wasmtime — and then the system crashed somewhere
+      unrelated, differently on each run, with a float-looking bit pattern written
+      over an RTOS pointer. This is the silent-wrongness class synth exists to
+      refuse, arriving through the one channel synth does not police.
+
+      [REPORTER-ONLY] Bracketed on their module, only `STACK_MAIN` varying:
+      1984 B faults, 4032 B clean, 16320 B clean. Guard bands of 32768 B below and
+      4096 B above linear memory were UNTOUCHED and the register contract was intact
+      at fault time, so the export did not write outside the memory it was given —
+      it overran its own task stack.
+
+      WHY THE EMBEDDER CANNOT DERIVE IT TODAY. Summing every frame allocation in the
+      object gives 1456 bytes across 18 frames, largest single frame 232 — which
+      suggests 1984 is ample, and it is not. Without the call graph the sum is both
+      the wrong quantity AND an underestimate.
+
+      THE REPORTER'S PROPOSED MECHANISM IS UNSOUND AS STATED, AND THAT IS THE
+      FINDING THAT SHAPES THIS LANE. They wrote: "If `--emit-wcet` already walks the
+      call graph, the same traversal would yield the depth." The TRAVERSAL is right
+      — `wcet_compose.rs` is a memoized DFS over the direct call graph with exactly
+      the honest declines this needs (recursion, any cycle, `call_indirect`,
+      external calls, a declined callee propagating UP). The ARITHMETIC IS NOT.
+      It composes `total = own + Σ_site multiplier × callee_total`, where
+      `multiplier` is the call site's PROVEN EXECUTION COUNT, so a callee invoked
+      inside a proven 1000-trip loop is counted 1000×. That is correct for cycles
+      and catastrophically wrong for stack: a callee invoked 1000 times
+      SEQUENTIALLY costs 1000× the cycles and ONE× the stack. Stack depth is a MAX
+      over the call tree, not a trip-weighted sum.
+
+      Over-reporting is NOT the safe direction it looks like. An embedder told to
+      reserve 2 MB for a 2.3 KB requirement stops believing the number, and a
+      number nobody believes is worse than no number, because it displaces the
+      investigation that would have found the real one.
+
+      MEASURED, not assumed: `grep -rn 'frame_size' crates/synth-backend/src/wcet_*.rs`
+      returns NOTHING. The composer carries `own_cycles`, not frame sizes, so the
+      intermediate needs `frame_size` threaded onto it. This is a SIBLING pass
+      sharing the DFS and the decline residuals, not a field added to an existing
+      one.
+
+      ALSO MEASURED, and it narrows the ask: synth already has the vocabulary.
+      `crates/synth-cli/src/shadow_budget.rs` defines
+      `StackDepthBound::{Bytes, Unbounded, Unknown}` and
+      `BudgetSource::ProvenStackDepth`, and `main.rs` adapts scry's `StackBound`
+      into it. But that bound is scry's analysis of the WASM module funding the
+      SHADOW-STACK budget on the self-contained path — a different stack on a
+      different path. The TYPE and its trichotomy are the right shape and should be
+      reused rather than reinvented; the number is new.
+
+      AND THE DOCUMENTATION ASK IS ALREADY HALF-MET. #1341's item 3 asks for a line
+      in `docs/embedder-abi-relocatable-arm.md` under "Region requirements". That
+      section exists and already says, under **Stack**: "plain AAPCS — the embedder
+      owns placement and size; `--stack-layout` is refused with `--relocatable`
+      precisely because the linker/harness owns the layout". The gap is not that
+      the words are missing; it is that no NUMBER is offered and the words are not
+      reachable from the compile output. Deliver items 1/2, not 3.
+
+      WHAT WOULD MAKE THIS WRONG TO BUILD: if a reachable `call_indirect` makes the
+      module unboundable, the answer is a LOUD DECLINE naming why — never a number
+      that is silently a lower bound, which would reproduce the exact defect being
+      reported. cpetig's module reports `call_indirect` count 0, so it is boundable;
+      the deliverable must still decline honestly for the ones that are not.
+
+      THE MACHINE'S HALF OF THIS IS `file:scripts/repro/stack_depth_1341.py`. The full obligation is:
+      synth reports a per-export maximum native stack depth for a --relocatable object, derived as a MAX over the call tree (never trip-weighted), reusing StackDepthBound's Bytes|Unbounded|Unknown trichotomy; PROVEN against an executed oracle that measures actual peak SP on a bounded fixture and shows the reported bound is >= it and within a stated factor; and a module with a reachable call_indirect LOUD-DECLINES with the reason named rather than emitting a lower bound
+      The predicate cannot express all of that — it checks that the artefact
+      EXISTS, not that it is right. It is still worth having: v0.70 measured
+      that four releases running declared 100% `manual:` done-when, which R3
+      can never fire on, and printed that as though it were evaluation.
+
+
+      DELIVERED. `--emit-stack-depth` writes a `synth-stack-v1` sidecar
+      (`<output>.stack.json`) with a per-export maximum native stack depth, or a
+      NAMED decline. The composition is `own + MAX over the call tree`; each
+      function's own cost is read off the EMITTED STREAM by a walker that tracks
+      the running SP delta and takes the maximum over every instruction
+      boundary, so a transient push inside an encoder expansion counts without
+      enumerating which ops those are.
+
+      THE THREE WAYS TO COUNT, MEASURED IN-REPO on the committed
+      `stack_depth_branch_1341.wat` (four functions; `top` calls `a` and `b`,
+      both call `leaf`):
+
+        leaf   push { r4, lr }        =  8   sub sp ABSENT   frame   8
+        a      push.w { r4-r8, lr }   = 24   sub sp #0x20    frame  56
+        b      push.w { r4-r8, lr }   = 24   sub sp #0x20    frame  56
+        top    push.w { r4-r8, lr }   = 24   sub sp #0x20    frame  56
+
+        (a) the reporter's sum of `sub sp` only :  96 B  UNDER by 24 (20%)
+        (b) a naive sum of every frame          : 176 B  OVER  by 56 (46%)
+        (c) TRUTH: max over root-to-leaf paths  : 120 B
+
+      (a) is the DANGEROUS direction and misses THREE things, each measured
+      rather than argued. The prologue moves SP in up to three separate steps —
+      `push.w {r4-r8,lr}` (24 B, always), `vpush {d8-d15}` (64 B, conditional),
+      and `sub sp` — and `sub sp` IS EMITTED ONLY WHEN `frame_size > 0`, so
+      `leaf` consumes 8 bytes while being invisible to that grep. And the
+      immediate is printed in HEX: `#0x20` is 32, which a `#[0-9]+` regex reads
+      as `0`. That last one is not hypothetical — the first measuring command
+      written FOR THIS ARTIFACT had exactly that bug and reported "sum: 0".
+
+      THE FIGURE DEPENDS ON THE LINK MODE, AND THAT IS LEGITIMATE. The oracle's
+      first version asserted `--relocatable` and self-contained builds report the
+      same number. They do not: 8/64/64/120 against 16/72/72/128 on the same
+      fixture. `--relocatable` forces the DIRECT selector (#197); the optimized
+      path's LEAF prologue costs 8 more bytes. So the number is a property
+      of THE BUILD YOU SHIP and an embedder must read it from their own object —
+      the oracle now asserts the two paths agree on WHICH functions are
+      boundable, and lets the figures differ.
+
+      CORRECTED BY THE v0.71 COLD REVIEW. This said "8 more bytes PER FRAME",
+      which is false and causally wrong. Re-measured from the two sidecars on one
+      tree: 8/64/120 against 16/72/128. The delta is a CONSTANT +8 arising in the
+      zero-frame LEAF (`func_0`: 8 -> 16) and propagating once up the chain. Were
+      it per-frame, `top` — whose chain carries three frames — would differ by
+      more than 8; it differs by exactly 8. The non-leaf own-frames are 56 in
+      BOTH modes (`push.w {r4-r8,lr}` + `sub.w sp,sp,#0x20`, identical). The
+      CONCLUSION the sentence supported is unaffected and still holds: the number
+      is a property of the build you ship.
+
+      THE DECLINE SET IS NOT THE WCET ONE, and reusing it would have been a
+      silent mistake. `WcetDecline` carries `Loop`, `LoopedExpansion`,
+      `UnmodeledOp` and `UnresolvedBranch`; none affects stack depth, because a
+      loop body reuses one frame every trip. A data-dependent loop is
+      WCET-unbounded and perfectly stack-bounded — riding on the WCET decline
+      would have refused a bound for most real modules, the reporter's control
+      loop included. So this is a sibling pass sharing only the DFS shape.
+
+      EVIDENCE — the oracle, which found two of its own author's errors:
+        - `scripts/repro/stack_depth_1341.py`, CI-wired, 6 emulations. RED-FIRST
+          against the pre-feature binary (`rc=1`, "unexpected argument
+          `--emit-stack-depth`").
+        - Both bounded fixtures report 128 B against a measured peak of 128 B —
+          slack ZERO. The bound is not merely sound here, it is exact.
+        - `call_indirect` DECLINES with that reason named. It reaches the stream
+          as `ldr rN,[pc,#..]` + `blx rN`, not as a `CallIndirect` pseudo-op, so
+          the catch-all was declining it as `unknown-sp-move` — safe, and wrong:
+          it tells an embedder the walker got confused rather than that their
+          call graph is unresolvable. The oracle demanded the accurate reason.
+        - The oracle also wrongly required that NOTHING in an unboundable module
+          be bounded. The leaves of the `call_indirect` fixture are perfectly
+          boundable; only the EXPORT matters. Both corrections are recorded in
+          the script rather than quietly applied.
+        - 7 `synth-backend` unit tests, including
+          `composition_takes_the_max_over_branches_not_the_sum`, which is the one
+          that would catch a regression to the WCET composer's arithmetic.
+
+      NOT CLAIMED, and #1341 ASKED FOR TWO THINGS — this ships ONE of them.
+      The reporter's list was: (1) report the depth at compile time, (2) record
+      it IN THE OBJECT so a build step can assert the embedder's region against
+      it rather than a human copying a number, (3) document it.
+
+        (1) DONE — the `synth-stack-v1` sidecar and a compile-time line.
+        (2) NOT DONE. There is no ELF note section carrying the figure, so a
+            build step must read the sidecar beside the object rather than the
+            object itself. That is weaker than asked: a sidecar can be lost,
+            stale, or not copied alongside the `.o`. Recorded as the follow-up
+            it is, not folded into the delivery.
+        (3) ALREADY HALF-MET BEFORE THIS WORK and unchanged:
+            `docs/embedder-abi-relocatable-arm.md` "Region requirements" already
+            said under **Stack** that the embedder owns placement and size. What
+            was missing was a NUMBER, which (1) now supplies.
+
+      The reporter's own module is an issue attachment and is not in this
+      repository, so their 1984/4032 B bracketing stays [REPORTER-ONLY]; this
+      release does not restate it as re-derived. What IS re-derivable is the
+      committed fixture set and the executed oracle.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-71-STACKDEPTH
+
+  - id: RQ-71-VFPALIAS-REC
+    type: system-arch-component
+    title: "Record: The #881 VFP twin refused a LEGAL wasm program: a frame-homed float local, redefined — the same class as v0.70's headline, and the red WAS buildable"
+    status: implemented
+    description: >
+      v0.70 fixed `VCR-RA-003` policing a wasm LOCAL'S frame home with a rule that
+      only holds for allocator SPILL SLOTS (#1321, cpetig's `falcon-cascade#step`:
+      slot 184 = local 31, 78 writes / 76 reads, refused with no object emitted).
+      `check_vfp_slot_aliasing` (#881) carries the same premise over the VFP word
+      file, and under the #1069 rung VFP locals also get PERMANENT frame homes.
+      v0.70 left it untouched and said so.
+
+      THE PLAN SAID: START BY TRYING TO BUILD THE RED, and publish a REFUTATION if
+      it could not be built. IT COULD BE BUILT. The plan's own reading was right
+      about the narrow point — the VFP twin tracks a value identity per half
+      (`src_word` plus a `src_version` bumped on every def) and so already excuses
+      a redundant REFRESH that the integer check could not — and right that this
+      says nothing about the #1321 case. It is that second case that is real.
+
+      WHAT WAS MEASURED. Under the #1069 rung `local.set` IS a frame-homed local's
+      def and stores straight to its permanent `[sp,#slot]`
+      (`instruction_selector.rs`, the `f32_frame`/`f64_frame` arms — "the def IS
+      the store"). A legal wasm REDEFINITION therefore writes that home a second
+      time with a DIFFERENT value; `src_version` cannot excuse it, and the compile
+      was REFUSED:
+
+          VCR-RA-003: register-allocation validation FAILED —
+          VfpSpillSlotAliased { slot: 224, first_store: 80,
+                                overwriting_store: 83, stale_reload: 122 }
+          ... this is a compiler bug, not a program error.
+
+      Three legs per width, one variable — whether the second store carries a new
+      value. `redef_none` compiled, `redef_diff` was REFUSED, `redef_same` compiled
+      (the `src_version` path, working as designed, which is what proves the red is
+      about REDEFINITION and not about re-storing). Refused from 14 homed f32
+      locals and from 8 homed f64 — the exact pressure the #1069 rung exists to
+      serve, jess's measured `attitude#tick` / `ekf#estimate` wall.
+
+      NOT a miscompile: the failure is a LOUD refusal, no object emitted. It is a
+      REACH defect — ordinary wasm that synth declines to compile — and it sat
+      behind the rung that was added to accept exactly this pressure.
+
+      THE FIX IS THE SAME IDEA AS v0.70'S AND NOT THE SAME MECHANISM, because the
+      mechanism does not transfer. v0.70 scoped the integer check to allocator
+      spill AREAS. A range cannot carry the VFP twin: `alloc_vfp_local_frame_slot`
+      draws a home from the SAME pool as the operand-stack spills
+      (`SpillState::alloc`), so homes and spill slots interleave and are
+      range-indistinguishable. The selector therefore ENUMERATES the home halves it
+      granted (`vfp_frame_home_halves`, one entry per f32 home and two per f64),
+      and the check skips exactly those. Excluding them loses no #331 coverage: a
+      home is allocated once and NEVER freed, so the allocator can never hand that
+      offset out as a spill slot later — there is no spill there to alias.
+
+      WHY A NARROWING NEEDS MORE EVIDENCE THAN A FIX. It converts a LOUD refusal
+      into silence, so "it compiles now" is a fact about the validator, not about
+      the emitted code, which had never executed. Four things were required and
+      produced: (1) EXECUTION — 84 emulations bit-identical to wasmtime under
+      unicorn on `-t cortex-m7dp --relocatable`; (2) a POTENCY GATE inside that
+      oracle — `redef_none` is `redef_diff` minus the redefinition, so a STALE home
+      read would make the two agree, and the gate asserts they do not (it rejected
+      the first input list, where a 24-term product underflowed to 0.0 and made the
+      comparison vacuous); (3) POTENCY UNIT PINS on the narrowing itself — one
+      aliasing stream under four scopings, proving it is exactly as wide as the set
+      it is handed, that `Some(&[])` does NOT silence, and that declaring only an
+      f64 home's base half leaves its hi half policed; (4) BYTE IDENTITY — the
+      negative control emits the same 692 bytes before and after, because the
+      narrowing only inspects.
+
+      THE DIGEST THAT STOOD HERE WAS WITHDRAWN BY THE v0.71 COLD REVIEW. It read
+      "692 bytes, sha256 `d961faa6…`". The SIZE reproduces exactly; the digest
+      matches nothing in the tree, because it was taken from a SINGLE-EXPORT
+      probe module used while building the red, not from the committed
+      six-export `vfp_home_redef_881.wat`. Re-derived from the committed fixture,
+      `redef_none` is 692 bytes with sha256 `844dfce7…` — a different module, so
+      different bytes. The published number described an artifact that is not in
+      the repository: the v0.70 class (a number measured against something other
+      than the thing it names) recurring in the release that named it.
+
+      The byte-identity CLAIM is unaffected — it was and remains a before/after
+      comparison of the same negative control on the same tree — but only the
+      SIZE is quotable evidence, since reproducing the before half needs a
+      pre-fix binary this tree no longer builds.
+
+      FILED AS #1354, because #881 / #1069 / #1321 are all closed and a reach
+      defect that refuses legal wasm needs a record an outsider can check — the
+      same role #1321 played for the integer twin. `issue:` NAMES #1354 AND NOT
+      THE LANE'S PLAN NUMBER #881, deliberately: RQ-71-ISSUESCOPE's closure gate
+      derives the release's authorised close-set from `fields.issue`, and #881
+      is already closed, so leaving it there would authorise a no-op while
+      leaving the issue this release actually fixes unauthorised — the gate
+      would then red on the tag for closing #1354. Found by running that gate's
+      own census against a simulation of the merged tree before cutting.
+
+      COST, RECORDED: the selector ratchet rose 19538 -> 19604 (+66 = 47 comment +
+      17 code + 2 blank, re-derived per file), waived in the same PR. No lowering
+      decision was added; the lines record a fact the selector already knew so the
+      validator can stop being wrong about it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-71-VFPALIAS

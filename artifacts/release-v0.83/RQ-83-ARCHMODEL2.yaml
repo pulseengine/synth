@@ -5,17 +5,7 @@ artifacts:
     status: proposed
     title: "The twenty-first recurring N/A filing, ordinal DERIVED by artifact identity and stated WITH its commit"
     description: >
-      spar#445 blocks the step 1-2 matcher. The filing must keep BOTH the `feature-loop` tag AND a
-      spar/aadl tag or the matcher goes blind — v0.69's filing lost the tag and the artifact that exists
-      to be seen was not seen. The ordinal is DERIVED by artifact identity, never incremented by hand,
-      and stated with the commit it was derived at, because a count is invalidated by the edit that
-      writes it.
-
-      REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-      legitimate outcome, reported with numbers:
-      Re-check spar#445's STATE before its BODY (`gh issue view 445 --repo pulseengine/spar --json
-      state`) — if CLOSED the block is gone and this is a delivery lane, not a filing; and run the step
-      1-2 matcher to prove the filing is SEEN rather than reading its tags.
+      The recurring architecture-step non-applicability filing shall carry both the `feature-loop` tag and a spar or aadl tag, so that the `loop_conformance_check.py` step 1-2 line names it as the filed decision.
     tags:
       - feature-loop
       - spar

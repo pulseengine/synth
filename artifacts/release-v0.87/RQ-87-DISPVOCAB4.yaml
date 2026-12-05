@@ -5,12 +5,7 @@ artifacts:
     status: implemented
     title: "The two gates accept the same disposition vocabulary they advertise"
     description: >
-        The two gates carry DIFFERENT disposition vocabularies — five advertised against
-        three accepted — so two advertised words are unusable.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Plant each of the two extras; if the
-        stricter gate now accepts them, the mismatch is closed.
+      The two disposition gates shall each accept exactly the five disposition words they advertise.
     tags:
       - feature-loop
       - process

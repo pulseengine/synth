@@ -1,0 +1,415 @@
+# Narrative records split from the requirements in artifacts/release-v0.78.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-78-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: Recurring N/A: feature-loop steps 1-2 (spar AADL -> WIT) deferred again on spar#445 — filed, not waived"
+    status: proposed
+    description: >
+      Feature-loop steps 1-2 generate WIT from an AADL model in spar. They have been N/A
+      every release since the dependency was recorded, blocked upstream on spar#445. This
+      artifact exists so the deferral stays VISIBLE to the conformance gate rather than
+      becoming an exemption by habit.
+
+      DELIVERABLE: re-verify spar#445 at the v0.78 cut and record the DATE, the state and
+      the last-updated stamp. If it is still open and unchanged, the N/A is filed again
+      with its consecutive count; if it has moved, steps 1-2 come back into scope and
+      this artifact says so.
+
+      REFUTING COMMAND: read the upstream issue's STATE before its BODY, and compare
+      `updatedAt` against `createdAt` rather than trusting the previous release's claim
+      that it is untouched.
+
+      DERIVE THE CONSECUTIVE COUNT BY ARTIFACT IDENTITY, NOT BY TAG SET. v0.77 learned
+      this the hard way: a tag-keyed census returned FOURTEEN filings where the answer
+      was FIFTEEN, because v0.65's filing predates the five-tag vocabulary and six of the
+      run lack two of those tags. Applying today's tags retroactively measures a
+      different population. Walk the release directories and match on artifact ID.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-ARCHMODEL
+
+  - id: RQ-78-BLOCKERCLASS-REC
+    type: system-arch-component
+    title: "Record: Census the ARM NEVER set by PRIMARY blocker and name the top class — scope the reach fix, do not start it blind"
+    status: proposed
+    description: >
+      The last measured ladder says 141 of 243 modules NEVER compile on ARM. That is the
+      reach headroom, and it is currently an undifferentiated number. This lane ranks it
+      by PRIMARY BLOCKER and names the largest class plus the oracle that class would
+      need — it does NOT start the fix.
+
+      RQ-63-RVGLOBAL's lesson applies directly and is why this is a separate lane from
+      the fix: a census's "N blocked" is a PRIMARY-blocker count, not a feature count,
+      and v0.63 misread its own census that way once already.
+
+      TWO CANDIDATES ARE ALREADY NAMED as well-trodden elsewhere and closable WITHOUT
+      spending the trust story (CLAUDE.md North Star EXTENSION), so the census should
+      confirm or refute their rank rather than discover them: AArch64 import dispatch is
+      the Wasker/wasm2c undefined-symbol pattern, which is synth's OWN ARM
+      `--relocatable` design ported; and multi-memory became a Wasm 3.0 standard on
+      2025-09-17, so "we only do standardized wasm" no longer declines it.
+
+      MULTI-MEMORY CARRIES A HARD CONSTRAINT that must be restated in any scoping:
+      memory k>0 CANNOT be bounds-checked on ANY profile (#1145, RQ-62-MEMISOLATE) —
+      the software guard compares against R10 and mask mode derives size-1 from R10,
+      both MEMORY 0's size by the register contract. So reach here ships with the
+      per-memory region table and an embedder obligation, never a silent guard.
+
+      THE GATING RULE IS NON-NEGOTIABLE: every reach increment ships with the oracle
+      that makes newly-accepted input safe, and THE ORACLE LANDS FIRST. Accepting more
+      and checking less is not reach.
+
+      DELIVERABLE: a ranked per-primary-blocker census of the NEVER set, the top class
+      named, and the oracle it would need stated. A refutation is a legitimate outcome
+      if the top class turns out to be something the project has already decided not to
+      do.
+
+      RESCOPED AT THE v0.78 CUT, because the predicate as first written could not be
+      EVALUATED. It required re-deriving the NEVER set "from RQ-78-LADDER's fresh
+      ladder", and that ladder is blocked: the 243-module corpus lives at
+      `$WORK/corpora/wasm-243` on an unmounted volume, and the host that
+      carries it refuses key, password and keyboard-interactive auth. A `must` artifact
+      whose done-when silently cannot be checked is worse than one that reports a
+      blocker, so the freshness half is separated from the naming half below and the
+      measurement's PROVENANCE is labelled rather than implied.
+
+      REFUTING COMMAND: read the ranking's measurement commit and date before citing any
+      row. The live ranking is the RQ-64-HISTOGRAM re-attribution (#1159, v0.64), NOT a
+      v0.78 measurement — and v0.63's own lesson is recorded beside it: RQ-63-ARMI64OFF
+      cleared a 46-module PRIMARY blocker and gained ZERO reach, because every one of the
+      46 landed on the next rung. Any inference of the form "clear the top class, gain N
+      modules" is that error and must be refuted, not repeated.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-BLOCKERCLASS
+
+  - id: RQ-78-COSTMODEL-REC
+    type: system-arch-component
+    title: "Record: Reproduce the cost-metric mispricing as an executable differential — a 2-byte copy and a 4-byte reload are priced identically"
+    status: proposed
+    description: >
+      RQ-59-MEASURE traced the allocator's regression tail not to the search but to the
+      COST METRIC, which CLAUDE.md records as pricing "a 2-byte register copy and a
+      4-byte frame reload identically". Two operations with a 2x byte-size difference
+      are priced the same, so the allocator cannot prefer the cheaper one. Nothing has
+      worked on the metric since it was measured.
+
+      SCOPE IS NOT A BETTER SEARCH, and this must be refused in review BY NAME. LLVM
+      moved to greedy in 2011; WebKit replaced Air's IRC graph colouring with a greedy
+      allocator at similar quality and much higher speed; both converged on cost model,
+      coalescing/hints and splitting. RQ-59-MEASURE found the same independently.
+      RULED OUT with reasons already recorded — do NOT re-litigate: regalloc2's
+      backtracking engine (its wins are pressure-at-scale wins), ILP/SMT in the compile
+      path (trusted-base cost), SSA-chordal (optimizes the non-binding constraint; synth
+      is not SSA), ML-guided eviction (non-deterministic quality, antithetical to a
+      proof-carrying compiler).
+
+      DELIVERABLE: an EXECUTABLE differential that reproduces the mispricing — two
+      shapes whose emitted byte costs differ and whose priced costs do not — with a
+      red-first demonstration. That repro is the deliverable EVEN IF NO FIX LANDS; a
+      measured mispricing with a failing test is worth more than an unmeasured
+      improvement. Plus the emitted-code cost pinned in claims.yaml as a
+      `direction: down` CEILING, paired with RQ-78-LADDER's reach FLOOR so neither can
+      be bought with the other.
+
+      THE CONSTRAINT A FIX MUST NOT BREAK: any cost change alters emitted code and must
+      not regress the WCET bounds, and synth is the only system in its comparison space
+      emitting a sound per-function cycle bound.
+
+      CORRECTED AT THE CUT — this paragraph asserted that those bounds "are priced from
+      the REAL ENCODER's own byte lengths (`straightline_expansion_real`), not from the
+      estimator". That generalises a narrow exception into the rule, and round 1 of the
+      cold review refuted it: the GENERAL straight-line path is
+      `straightline_expansion` at `crates/synth-backend/src/wcet.rs:119`, which calls
+      `synth_synthesis::estimate_arm_byte_size` — THE ESTIMATOR. Its own doc says so.
+      `straightline_expansion_real` at `:142` is consulted from exactly ONE match arm
+      (`:342`), the #936 i64 family the estimator does not cover. The soundness argument
+      still holds and is simply a different one: the estimator is pinned to the real
+      encoder by the `estimator_encoder_agreement` oracle, which is why using it is
+      provably >= the real cost rather than a hand literal — and that is also why the
+      same file can call it a "hand-maintained mirror" two paragraphs later without
+      contradiction. The obligation on a fix is unchanged: do not make the estimator and
+      the real encoder disagree.
+      A change that made estimator and encoder disagree would break the soundness
+      argument, not merely a quality number. Every subtraction stays gated on
+      byte-identity or an execution differential.
+
+      REFUTING COMMAND: `grep -A 1 'prices a 2-byte register copy' CLAUDE.md`. If that
+      text is gone the mispricing was addressed and this premise is dead — v0.77 scoped
+      TWO `must` artifacts on premises that had already shipped, so check first.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-COSTMODEL
+
+  - id: RQ-78-FEATURESET-REC
+    type: system-arch-component
+    title: "Record: The delivered binary is not the full feature set — derive which capabilities ship off, on BOTH axes"
+    status: implemented
+    description: >
+      The maintainer asked whether the binary we deliver is our full feature set, or
+      whether capability is "hiding behind features and other things". Answering it
+      required reading 128 source files, and three hand censuses in one sitting gave
+      three different answers: 15, then 9, then 5.
+
+      A question about the shipped artifact must be answerable mechanically, so this
+      lane commits the census rather than the count.
+
+      WHY IT BELONGS TO THIS THEME. "What does it compile, and what does that code
+      cost" is a question about the binary we ship. A capability reachable only when an
+      environment variable is set is not in that binary's behaviour, so every reach and
+      cost figure this release publishes is implicitly scoped to the flag-off
+      configuration — and until now nothing said which capabilities that excludes.
+
+      TWO AXES, because the ask said "features" and in this repo that word names two
+      different mechanisms. Censusing one would read as the whole answer.
+
+      REFUTING COMMAND: run `python3 scripts/shipped_feature_census.py`. If its axis-1
+      count disagrees with any figure in this record, the script is wrong or the figure
+      was — establish which BEFORE citing either. A capability shipping off is a
+      DISCLOSURE; an UNDETERMINED flag is the failure, because it means the census
+      cannot describe the binary, and the script exits non-zero on one.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-FEATURESET
+
+  - id: RQ-78-FLOORREGEX2-REC
+    type: system-arch-component
+    title: "Record: A SECOND live instance of the digit-class floor — it rejected 200-999 and failed a REQUIRED context because the population grew"
+    status: implemented
+    description: >
+      `ci.yml`'s artifact-citation non-vacuity floor asserted `in 1[0-9]{2,} artifact
+      files`, and its own comment said that "pins the artifact-FILE count above 100".
+      `1[0-9]{2,}` means THE FIRST DIGIT IS 1: it accepts 100-199 and 1000-1999 and
+      REJECTS 200-999.
+
+      IT FIRED FOR REAL, which is how it was found rather than by a sweep. The v0.78
+      planning PR added six artifacts plus a `_release.yaml`, taking artifact files from
+      199 to 206, and `Claim Check` — one of the NINE REQUIRED contexts — went red while
+      the gate it guards reported a healthy result: 33 cited, 32 resolving, ZERO false
+      claims. THE GATE REDDENED BECAUSE THE THING IT GUARDS GOT BIGGER.
+
+      WHY THE CLASS SURVIVED A CLOSED ISSUE. v0.66.0 fixed the MUTATION-SURVEY floors
+      and #1243 was closed on that evidence; `ci_mutants_gate.py`'s docstring already
+      states the principle — "a floor is arithmetic; a character class over digits is not
+      a floor" — and also that `grep -q` fails silently. The class was never swept, so
+      this instance sat in a different step of the same workflow with the same defect.
+      v0.77 re-scoped #1243, checked the instance it knew about, found it delivered and
+      recorded a refutation. That was correct about that instance and is exactly how a
+      class-wide defect hides behind a correctly-closed issue.
+
+      DELIVERED: `scripts/ci_citation_floor.py` parses the summary's fields as INTEGERS
+      and compares them with `>=`, PRINTS the offending field with its value and floor,
+      treats `0 false claim(s)` as an EXACTNESS assertion rather than a floor, and
+      REFUSES when the summary line is ABSENT — because a floor matching nothing and a
+      floor being satisfied are otherwise the same exit code, which is what #1333 already
+      caused here once when the summary's wording moved.
+
+      REFUTING COMMAND: `for n in 99 199 206 999 1000; do echo "in $n artifact files" |
+      grep -qE 'in 1[0-9]{2,} artifact files' && echo "$n ACCEPT" || echo "$n REJECT";
+      done`. If 206 ACCEPTs, the old floor was not the defect and this artifact is wrong.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-FLOORREGEX2
+
+  - id: RQ-78-LADDER-REC
+    type: system-arch-component
+    title: "Record: Re-measure the acceptance ladder — reach has had no live number for fourteen releases"
+    status: proposed
+    description: >
+      `docs/status/ACCEPTANCE_LADDER.md` as shipped at v0.77.0 is headed "Acceptance
+      ladder — v0.63", measured 2026-09-06 at `e3a09ac2`. FOURTEEN releases have shipped
+      since (v0.64.0 through v0.77.0, derived by listing tags after v0.63.0), including
+      RV32 globals, AArch64 bounds-checked linear memory, and v0.76's f32 carried-value
+      fix that moved six of seven declining functions in a real customer module.
+
+      CLAUDE.md's own rule: "If the ladder predates the build being compared, re-measure
+      before publishing." So every statement about synth's reach made today is a
+      statement about a tree from 2026-09-06.
+
+      THIS GOES FIRST because the ladder is the DENOMINATOR. The compliance envelope
+      requires publishing the acceptance rate beside any performance comparison, per
+      rung, with its date and commit; a stale denominator makes everything derived from
+      it stale. It is also the scoping input for reach work — the last measured picture
+      says 141 of 243 modules NEVER compile on ARM, and whether that still holds is
+      unknown.
+
+      DELIVERABLE: a ladder re-measured on the shipping tree by the COMMITTED tool
+      (`scripts/repro/partial_census_1017.py --ladder`), carrying its own date and
+      commit — not a hand-edited table. Plus the reach FLOOR pinned in claims.yaml as a
+      `direction: up` ratchet, so a release that reduces reach is red.
+
+      AND ONE HONESTY REQUIREMENT the current file already meets and must keep meeting:
+      a rung that CANNOT move is labelled structurally inert, never reported as a
+      measured `+0`. The `+no-optimize` rung is in that state — every ladder invocation
+      passes `--relocatable`, which forces the direct selector, so it can only ever
+      report +0. A rung that cannot move reported as zero is the gate-that-cannot-fail
+      class inside a measurement harness.
+
+      REFUTING COMMAND: `head -6 docs/status/ACCEPTANCE_LADDER.md` and
+      `git tag --list 'v0.*' --sort=creatordate | awk 'f;/v0.63.0/{f=1}' | wc -l`.
+      If the header names a recent release and the count is small, this premise is dead
+      — check BEFORE building on it, the way v0.77 found two of its own `must` premises
+      already delivered.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-LADDER
+
+  - id: RQ-78-PINDEBT6-REC
+    type: system-arch-component
+    title: "Record: Pin debt, sixth consecutive measurement — and this time the count itself is known to include five non-debt entries"
+    status: proposed
+    description: >
+      The known-open pin count is a `direction: down` ratchet that has not moved since
+      v0.74.0. v0.77 measured it again (delta ZERO) and added the question no previous
+      lane had asked: would a pin going STALE — its defect fixed — be DETECTED? The
+      answer was a positive one: all six non-empty tables are exact in BOTH directions
+      and go red when a pinned defect is fixed, so the count is live debt rather than a
+      mixture of debt and fossils.
+
+      The live value is NOT restated here. Read it from claims.yaml on the tree being
+      planned with `claim_check.py claims.yaml --metric`; a second copy of a pinned
+      number in prose is how the "first reduction" falsehood survived v0.74 in four
+      places at once, including inside a 75/75-passing ledger.
+
+      WHAT v0.78 INHERITS THAT PREVIOUS LANES DID NOT, filed as #1428: FIVE of the
+      entries pin CORRECT behaviour — regression guards at 0, and one pinned `decline` —
+      so "close the pin" is undefined for them and they can never fall by being fixed.
+      About 6% of a must-FALL debt figure is not debt. And the selector-parity VANISHED
+      check is gated on `key[0] in ran_files` from a corpus glob, so a pin whose fixture
+      is renamed or removed is neither confirmed nor refuted; the arm corpus sweep has an
+      explicit "PHASE A STALE" rule for that class and parity does not.
+
+      A SEPARATE UNIT PROBLEM, also inherited: `known_open_pinned_cases` sums cases where
+      `cases_at:` is declared and 1-per-entry otherwise, so `false_reject_1229`
+      contributes 12 to a total named "cases" while ci.yml independently pins the SAME
+      population at 130. One repo, one population, two numbers, both green — and the
+      repo's own standing rule forbids summing tallies with different denominators.
+
+      DELIVERABLE, and it may legitimately be a refutation: either close a pin with a
+      compiler fix, or publish the measured reason none in the current population is
+      closable within a release, naming the cheapest candidate and what its predicate
+      would have to be. Every remaining entry is an oracle observing a live wrong answer
+      on the shipped compiler, so each is closed by a COMPILER FIX and nothing else;
+      re-attribution does not move it, and a case-preserving pin merge is a REVIEW-TIME
+      obligation the ratchet cannot catch.
+
+      REFUTING COMMAND: `python3 scripts/claim_check.py claims.yaml --metric` and derive
+      the per-table decomposition with the tool's own `_pin_table` — never a hand-rolled
+      AST walk, which returned 0 for all ten tables in v0.76 and located one of ten in
+      v0.77.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-PINDEBT6
+
+  - id: RQ-78-RITUAL-REC
+    type: system-arch-component
+    title: "Record: The script every merge goes through had no test and an unbounded wait loop that failed by hanging"
+    status: implemented
+    description: >
+      `scripts/merge_ritual.sh` runs four checks and performs the merge inside its own
+      `&&` chain. It had no test, no CI reference and no shellcheck anywhere in the
+      tree, and its CHECK3b wait loop was `while :; do … sleep 60; done` with no bound
+      at all — so its failure mode was a HANG rather than a signal.
+
+      WHY IT BELONGS TO THIS THEME, which is about what ships rather than about the
+      machinery: this is the one piece of machinery every shipped commit passes
+      through, and three separate releases have had to repair it (RQ-72-RITUAL created
+      it, RQ-73-STEP8 added the squash-fidelity call, RQ-77-SUBJECT fixed a wait loop
+      that counted checks with an EMPTY conclusion and an exit code read through a
+      `| tee`). Every property it relies on was held in place by nothing but the file
+      not being edited.
+
+      REFUTING COMMAND: `python3 scripts/test_merge_ritual.py`. To check the timeout is
+      real rather than grepped, revert the loop to `while :; do … sleep 60; done` and
+      watch the EXECUTION assertions fail rather than the structural one.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-RITUAL
+
+  - id: RQ-78-VARVE-REC
+    type: system-arch-component
+    title: "Record: The varve high-water refusal is a RECORDED NON-ACTION — the check is not authoritative anywhere, and the open question is upstream"
+    status: proposed
+    description: >
+      CI infra measured the `2026.09` high-water mark across all twelve self-hosted
+      runners and found FOUR different answers on one fleet: 4 runners with NO file (the
+      check is already vacuous there, because `HighWaterMarks::load` treats a missing
+      file as first contact and accepts anything), 4 at hwm 3 (pass), 3 at hwm 4 (fail),
+      1 at hwm 13. Across 29 runs, hwm=4 fails 100% and hwm=3 passes 100%. NOTHING
+      FLICKERS — the earlier "2 of 5" was a sampling artifact of which runners those
+      five landed on.
+
+      THE INVERSION, which is why this is a non-action: if the line's true high-water is
+      4, runners 6/10/11 are the CORRECT ones and the fifteen passes are VACUOUS, because
+      a runner that has never observed counter 4 has no basis on which to detect the
+      rollback. If it is 3, those reds are false positives. Nobody can tell from the
+      runner side, and EITHER WAY THE CHECK IS NOT AUTHORITATIVE ANYWHERE, because it
+      answers from local disk.
+
+      DECIDED BY THE MAINTAINER 2026-09-30, after an earlier "do both" decision was
+      WITHDRAWN on this evidence. Do NOT set `VARVE_ROOT`: a per-job store makes every
+      run first contact, which is functionally the cache-clearing infra flagged as
+      "silencing the alarm by blinding the detector". Do NOT bump the pin: counter 17
+      would clear every observed mark but OUTRUNS them rather than making any
+      authoritative, and breaks again when a history passes 17. Do NOT clear any runner
+      cache. Do NOT ask infra to route around the failing runners — that picks which
+      local history to trust with no basis for choosing, and if hwm=4 is correct it
+      routes deliberately onto the runners whose passes are vacuous.
+
+      THE OPEN QUESTION IS NOT SYNTH'S: what is the `2026.09` line's authoritative
+      counter? Until that exists somewhere other than twelve local files, no verdict on
+      this fleet is a statement about the line. pulseengine/varve#204 is its diagnostic
+      half — the refusal names a high-water mark and never says where it came from,
+      which is why this took five runs and three wrong mechanisms to pin down. Runner 8
+      at hwm 13 is worth a separate look: either real history this fleet should know
+      about, or a mark that arrived without a corresponding install.
+
+      DELIVERABLE: a recorded non-action with the upstream question attached, which is a
+      legitimate deliverable when it is true. If varve or infra answers the counter
+      question, this lane becomes a real decision instead.
+
+      REFUTING COMMAND: `cat varve.toml | grep -A3 '\[toolchain\]'` and
+      `grep -rn VARVE_ROOT .github/workflows/`. If the pin has moved or VARVE_ROOT is
+      set, someone acted and this artifact is describing a tree that no longer exists.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-VARVE
+
+  - id: RQ-78-WIDEFILE-REC
+    type: system-arch-component
+    title: "Record: The reach fix that would have shipped a silent miscompile — the ladder's last rung has no pool-grow retry and no execution oracle"
+    status: implemented
+    description: >
+      The theme asks what synth compiles. The recovery ladder is where that question
+      is decided for VFP-pressured functions, and its LAST rung turns out to be the
+      only one with no pool-grow retry — while failing on exactly the wall a grown
+      pool relieves. Adding the retry does extend reach. It also emits WRONG CODE,
+      which only an execution oracle could show, and that rung had none.
+
+      WHY IT BELONGS TO THIS THEME, on both halves: it is a measured reach increment
+      (the wall for a synthetic family moves 60 -> 66, six locals) and a measured cost result
+      (the wide register file makes the frame SMALLER — 1956 bytes at 60 locals
+      against 2040 at 59). And it is the release's own gating rule doing its job:
+      every reach increment ships with the oracle that makes newly-accepted input
+      safe, and THE ORACLE LANDS FIRST. Here the oracle landed first and REFUSED the
+      increment.
+
+      REFUTING COMMAND: `cargo test -p synth-backend --test vfp_local_pressure_1069
+      wide60`. It passes today. If it fails with "stage 3 must have NO grow retry
+      today", the rung landed and every number in this record must be re-measured
+      before anyone trusts the reach gain.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-78-WIDEFILE

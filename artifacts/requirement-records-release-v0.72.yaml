@@ -1,0 +1,1018 @@
+# Narrative records split from the requirements in artifacts/release-v0.72.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-72-ARCHMODEL-REC
+    type: system-arch-component
+    title: "Record: spar#445 unchanged since 2026-09-03 — the TENTH consecutive N/A for the architecture-model step, filed so the deferral stays visible to the gate rather than silent"
+    status: proposed
+    description: >
+      RE-VERIFIED AT THE v0.72 PLANNING, not recalled: `gh issue view 445 --repo
+      pulseengine/spar` returns state=OPEN, last updated 2026-09-03 —
+      "spar accepts property associations from UNDECLARED property sets". So the
+      feature loop's step 1 (model the architecture in spar) and step 2 (generate
+      WIT from spar) are N/A for a TENTH consecutive release, for the same
+      unchanged upstream reason.
+
+      WHY THIS IS FILED AT ALL. The loop's own rule is that a recurring N/A is a
+      BACKLOG ITEM, not an exemption: marking either step N/A for the same
+      reason three features running is supposed to become an issue. #1136 is
+      that issue, and this artifact is what keeps the deferral VISIBLE to
+      `loop_conformance_check`'s steps-1-2 slot each release.
+
+      THE TAGS ARE LOAD-BEARING, and this is not a style note. That slot matches
+      `feature-loop` AND (`aadl` | `spar`). In v0.69 the artifact lost its
+      `feature-loop` tag, and the filing whose entire purpose is to keep a
+      deferral visible became INVISIBLE to the gate that reads it — a deferral
+      that silently stops being declared is indistinguishable from a step that
+      was never needed. Keep `[process, carried, spar, aadl, feature-loop]`
+      exactly.
+
+      THE CHAIN, WALKED RATHER THAN ASSERTED. Following `carried-from` from
+      RQ-71-ARCHMODEL yields RQ-71 -> RQ-70 -> RQ-69 -> RQ-68 -> RQ-67 -> RQ-66
+      -> RQ-65 -> RQ-64 -> RQ-63, length 9; this artifact makes it 10. v0.71's
+      cold review found RQ-71-ARCHMODEL claiming to walk that chain while
+      carrying NO `carried-from` field at all — the claim was true of the lane
+      and false of the artifact. The field below is what makes the sentence
+      checkable.
+
+      DO NOT REINTRODUCE THE SENTENCE "release artifacts only exist from v0.63".
+      It is FALSE — `artifacts/release-v0.56.yaml` onward exist, verified again
+      at this planning — it was explicitly retracted in RQ-69-ARCHMODEL, and it
+      CAME BACK in RQ-70-ARCHMODEL because that artifact was written from its
+      predecessor's SHAPE instead of its CORRECTIONS. The chain stops at
+      RQ-63-ARCHMODEL because that is where the ARCHMODEL LANE began, which is a
+      fact about this lane and not about the artifact corpus. Read the
+      predecessor's corrections, not its layout.
+      RE-VERIFIED AT THE v0.72 CUT (2026-09-23), not recalled:
+
+        gh issue view 445 --repo pulseengine/spar
+          state=OPEN  created=2026-09-03  updated=2026-09-03
+          "spar accepts property associations from UNDECLARED property sets
+           silently (rc=0) — a typo'd or invented property is indistinguishable
+           from a satisfied one"
+
+      Created and last updated on the SAME day, and that day is the one the
+      v0.71 cut recorded — so nothing has moved upstream in three weeks. This is
+      the TENTH consecutive release in which feature-loop steps 1 (model the
+      architecture in spar) and 2 (generate WIT from spar) are N/A for this
+      reason.
+
+      THE CHAIN WAS WALKED, NOT ASSERTED. Following `carried-from` from this
+      artifact: RQ-72 -> RQ-71 -> RQ-70 -> RQ-69 -> RQ-68 -> RQ-67 -> RQ-66 ->
+      RQ-65 -> RQ-64 -> RQ-63. LENGTH 10. v0.71's cold review found
+      RQ-71-ARCHMODEL claiming to walk that chain while carrying no
+      `carried-from` field at all — a claim true of the lane and false of the
+      artifact. Walking it is cheap; asserting an ordinal is how it goes wrong.
+
+      THE RETRACTED SENTENCE WAS CHECKED FOR, AND WHAT WAS FOUND IS ITS
+      RETRACTION. `grep -r "only exist from" artifacts/release-v0.72/` matches
+      twice — both times inside "DO NOT REINTRODUCE" text, here and in
+      `_release.yaml`. That is the correct state and must NOT be "corrected":
+      quoting what you retract is what stops the un-retraction class, and a
+      grep cannot tell an active claim from a quoted retraction. The underlying
+      fact re-verified at this cut: `artifacts/release-v0.56.yaml` is the
+      earliest release artifact, so "release artifacts only exist from v0.63"
+      is false.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-72-ARCHMODEL
+
+  - id: RQ-72-ARM64MUSL-REC
+    type: system-arch-component
+    title: "Record: #1349 names two musl triples and v0.71 shipped one — the arm64 payload still sets the varve layer's portability floor the x86_64 one no longer does"
+    status: implemented
+    description: >
+      HELD OPEN ON THE v0.71 TAG via `issue-scope: outlives` on RQ-71-MUSL, so
+      `issue_closure_check` refuses to close #1349 while this is outstanding.
+
+      WHAT #1349 ASKED FOR, quoted rather than summarised: "Add the two musl
+      targets to this repo's release matrix, alongside the existing gnu ones:
+      x86_64-unknown-linux-musl / aarch64-unknown-linux-musl."
+
+      WHAT v0.71 SHIPPED, measured at the cut by reading the matrix rather than
+      the artifact's prose:
+
+        python3 - <<'PY'   # every `target:` in .github/workflows/release.yml
+        x86_64-unknown-linux-gnu
+        aarch64-unknown-linux-gnu
+        x86_64-unknown-linux-musl     <- the one that landed
+        x86_64-apple-darwin
+        aarch64-apple-darwin
+        linux-x86
+        PY
+
+      There is no `aarch64-unknown-linux-musl`. So an arm64 Alpine or
+      `distroless-static` consumer — the case #1349 was filed from, by the varve
+      side where the floor is visible — is still unserved.
+
+      WHY IT IS NOT "HALF THE WIN". A varve layer's portability is the MAXIMUM
+      floor across its payloads, not the average. The arm64 payload is still
+      `aarch64-unknown-linux-gnu` with a glibc floor, so the layer's floor is
+      unchanged by v0.71 for any consumer that needs both arches. The x86_64
+      musl asset removes the floor for x86_64-only consumers and for nobody
+      else. Stating that plainly is the difference between an honest partial and
+      a claimed win.
+
+      WHAT THIS NEEDS THAT v0.71's LANE DID NOT. The x86_64 musl job builds
+      natively on `[self-hosted, linux, x64, rust-cpu]`. aarch64 musl needs a
+      cross path, and the release workflow's existing aarch64 story is
+      `gcc-aarch64-linux-gnu` + `qemu-user` under `SYNTH_RUNNER` — a GNU
+      sysroot, which is the wrong libc for this target. So this is a new
+      toolchain question, not a matrix row: either a musl cross toolchain, or
+      `cross`, or an arm64 runner. MEASURE WHICH BEFORE SCOPING.
+
+      REUSE, DO NOT REINVENT: `scripts/elf_static_check.py` already reads
+      PT_INTERP from the ELF directly rather than grepping `file`'s wording —
+      which is the correction v0.71's cold review forced, because rustc's musl
+      target sets `crt-static-default` + `static-position-independent-executables`
+      and so emits a `-static-pie` that `file` never calls "statically linked".
+      That checker is arch-agnostic and is the verification for this target too.
+
+      WHAT WOULD MAKE THIS WRONG TO BUILD (written before the work; the
+      outcome is recorded below). If the aarch64 musl binary cannot be EXECUTED
+      in CI (the existing arm64 assets are exercised under `qemu-aarch64`), then
+      the asset ships unverified beyond its ELF shape, and an unexecuted release
+      asset is how a broken artifact reaches a consumer. Check that
+      `qemu-aarch64` can run a static-pie musl binary WITHOUT the
+      `-L /usr/aarch64-linux-gnu` sysroot before promising execution evidence;
+      if it cannot, say so and ship the ELF-property check alone, named as the
+      weaker claim it is.
+
+      OUTCOME: the contingency did NOT fire, and the reason it appeared to is
+      the lane's main finding — see "THE THIRD ASSERTION WENT RED" below. The
+      asset ships with execution evidence STRONGER than the qemu leg would have
+      produced: it runs natively on arm64 with no emulator at all. No weaker
+      claim is needed, and none is made.
+      PARTIAL, AND THE SEQUENCING IS THE REASON. `create-release` depends on
+      `build-binaries`, so a release-matrix entry that cannot build means NO
+      RELEASE AT ALL — v0.71 shipped exactly that shape (a musl gate that could
+      never pass) and only the cold review caught it before the tag. So the
+      per-PR CI job goes in FIRST and proves the build; the matrix entry, which
+      is what this artifact's `done-when` names, follows once that job is green.
+      Until then the predicate is FALSE and the status is honestly non-claiming.
+
+      THE LOCAL ATTEMPT WAS MADE, AND IS RECORDED FOR WHAT IT DOES NOT SHOW.
+      `aarch64-unknown-linux-musl` IS installed on the dev host, so the cross
+      build was tried rather than assumed. It compiled the entire dependency
+      graph and failed at LINK:
+
+        ld: unknown options: --as-needed -Bstatic -Bdynamic --eh-frame-hdr -z
+            --gc-sections -z -z --strip-all
+        clang: error: linker command failed with exit code 1
+
+      Two routes around it also failed: `-C link-self-contained=+linker` is
+      unstable, and `-C linker=<rust-lld> -C link-arg=-flavor` is rejected by
+      rust-lld.
+
+      That failure is the HOST's linker — rustc drove the link through `cc`,
+      which on macOS is clang driving Apple's `ld`, and Apple's `ld` does not
+      accept GNU linker options. It is therefore NOT evidence about the Linux
+      runner, where `cc` is gcc and consumes those options natively. Reading it
+      as a prediction would repeat v0.71's own error of treating
+      `file | grep 'statically linked'` as a property of musl binaries rather
+      than of `file`'s wording.
+
+      IT ALSO LEAVES v0.71's RECORDED UNVERIFIED NOTE UNCHANGED: whether rust's
+      bundled musl crt + rust-lld make `musl-gcc` unnecessary for a pure-Rust
+      workspace is still unanswered, because this host could not run the
+      experiment that would answer it. Saying so is the point; v0.71 wrote that
+      note precisely so a later release would not quietly assume either way.
+
+      AND CI ANSWERED THE FIRST TWO. Run on rust-cpu-runner-10:
+
+        Build synth for aarch64-unknown-linux-musl (rust-lld)  SUCCESS  199 s
+        The issue's acceptance property (elf_static_check)     SUCCESS
+
+      So the cross build DOES work on Linux, and the artifact IS static. The
+      first attempt failed and the difference is the whole finding: leaving the
+      linker to `cc` has no driver, because Debian/Ubuntu ship no
+      `aarch64-linux-musl-gcc`. Naming `-C linker=rust-lld
+      -C link-self-contained=yes` made it link.
+
+      THAT RESOLVES v0.71's RECORDED UNVERIFIED NOTE, which asked exactly this:
+      whether rust's bundled musl crt + rust-lld make `musl-gcc` unnecessary
+      for a pure-Rust workspace. The answer is YES, measured — and the note in
+      ci.yml is updated in place rather than left standing, because an
+      UNVERIFIED that has been verified is a false statement the moment the
+      measurement exists.
+
+      THE POTENCY LEG THEN FAILED, AND IT WAS THE CONTROL, NOT THE ARTIFACT.
+      The control built `aarch64-unknown-linux-gnu` and could not link: rust-lld
+      can self-contain a MUSL link because rustc ships the musl crt, but it
+      cannot conjure a glibc sysroot. That failure said nothing about the musl
+      binary, which had already passed the check two steps earlier — it only
+      made a green result unobtainable, which is the "gate that cannot pass"
+      shape v0.71 shipped and the cold review caught. The control is now a
+      NATIVE x86_64 gnu build: `elf_static_check.py` reads PT_INTERP and GLIBC_
+      references, both architecture-independent — which is precisely why it was
+      written that way instead of grepping `file`'s wording — so a native
+      dynamically linked binary exercises both assertions and needs no cross
+      toolchain.
+
+      WHAT THE CI JOB ASSERTS, so nothing is implied that was not run:
+        1. the cross build succeeds on Linux;
+        2. the artifact is genuinely static — `scripts/elf_static_check.py`,
+           arch-agnostic, reading PT_INTERP and GLIBC_ rather than `file`'s
+           wording, WITH the aarch64 gnu build as a potency control that must
+           be REFUSED by the same check;
+        3. the asset RUNS — NATIVELY, on an arm64 Linux runner, with no
+           emulator and no sysroot anywhere. See below: this is not the check
+           the artifact originally planned, and the reason it changed is the
+           lane's main finding.
+
+      THE THIRD ASSERTION WENT RED AND THE RED WAS NOT ITS LABEL. The step was
+      named "Execution — qemu-aarch64 with NO gnu sysroot", and read at its
+      label it says the artifact's own contingency fired: qemu cannot run a
+      static-pie musl binary without the sysroot, so ship the ELF shape alone
+      as the weaker claim. THAT READING IS FALSE. The step failed with
+
+        qemu-aarch64: command not found      (exit 127)
+
+      so qemu was never invoked and the step produced ZERO evidence about
+      qemu's capability in either direction. Promoting a shell error into a
+      fact about an emulator that never ran would have shipped an unfalsifiable
+      sentence — and this is the FOURTH time in v0.72 that a red was not the
+      defect its label named (Clippy: wrong invocation; the islands job: PEP
+      668; the mutation survey: region loss). The rule that catches all four is
+      the same one: read the failure, never the failure's name.
+
+      WHAT ACTUALLY FAILED WAS THE STEP THAT REPORTED SUCCESS.
+
+        sudo: The "no new privileges" flag is set, which prevents sudo from
+              running as root.
+        install failed; letting the build be the judge
+
+      `no_new_privs` is set on the self-hosted pool's containers, so NO
+      self-hosted job can `apt-get install` anything — and the step's
+      `|| echo "install failed; letting the build be the judge"` turned that
+      into a green tick. The fallback is CORRECT for the linker (the build is
+      genuinely the judge there, and it succeeded with no cross-gcc at all) and
+      WRONG for an interpreter nothing else checks: a precondition step that
+      cannot fail its own precondition is this project's recurring "can this
+      gate fail?" class, which v0.71 shipped as a musl gate that could never
+      PASS. Both halves of that question have now bitten within two releases.
+
+      That measurement also SHARPENS RQ-72-CIPOOL rather than refuting it.
+      CIPOOL declined to move `Test`, `Z3 Verification`, `Kani` and `Bazel`
+      because each carries "an external-toolchain marker" — a heuristic.
+      `no_new_privs` upgrades it to a structural impossibility: a job needing
+      `apt-get` can NEVER run on that pool, however the migration plan evolves.
+      CIPOOL's named follow-up (the other 40 jobs, which need python/pip) is
+      unaffected, because pip works there without sudo under the PEP 668 guard
+      the islands job proved.
+
+      WHAT SHIPS INSTEAD, AND WHY IT IS STRONGER. `ubuntu-24.04-arm` is a
+      GitHub-hosted arm64-Linux pool ALREADY used in this file by
+      `arm64-linux-native` (RQ-64-ARM64LINUX), green on main at this cut. On a
+      real arm64 host the binary is EXECUTED DIRECTLY: no qemu, no sysroot, and
+      the question the artifact told the lane to answer first is retired rather
+      than answered. The host is ASSERTED (`uname -m | grep -qx aarch64`), never
+      skipped, for the reason RQ-64-ARM64LINUX gives: an execution gate that
+      silently skips on the wrong host is vacuous.
+
+      AND IT CORRECTED A DISCREPANCY THE GREEN LEG WAS HIDING. The cross job
+      builds with `RUSTFLAGS="-C linker=rust-lld -C link-self-contained=yes"`.
+      `release.yml` sets NO RUSTFLAGS ANYWHERE — checked by grepping the file,
+      not assumed — so its musl entries link through `musl-gcc` from
+      `musl-tools`. CI was therefore proving a link the release would not
+      perform. A job that proves the wrong path is worth less than no job,
+      because it reports green about something nobody ships. The native job
+      uses the release's host class, packages, flags and command, so the matrix
+      entry is proven as shipped; the rust-lld cross result KEEPS its own job
+      and remains the measured answer to v0.71's UNVERIFIED note, stated as
+      what it is — a cross-build fact, not the shipping path.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-72-ARM64MUSL
+
+  - id: RQ-72-CIPOOL-REC
+    type: system-arch-component
+    title: "Record: Four required contexts stall every release on a pool that idles beside twelve free machines — five others finish in four minutes"
+    status: implemented
+    description: >
+      RAISED BY THE MAINTAINER during the v0.71 cut ("Any reasons why you choose
+      the gh runners and not ours this is queuing up") and then MEASURED on
+      v0.71's own rounds rather than assumed.
+
+      THE MEASUREMENT, run 35823595867, 66 NON-ADVISORY jobs (the run carries
+      67; the advisory one is excluded here, a convention the first draft used
+      without stating). EIGHT self-hosted jobs had completed AT THE SAMPLE
+      INSTANT — the run has NINE, and the ninth (line coverage) took 10m32s
+      and finished later. The first draft's "the 8 self-hosted jobs" reads as
+      the run's whole self-hosted population, which it is not. Those eight ALL
+      completed between 05:44:43 and 05:48:47 — about four minutes. Then nothing
+      started for 25 minutes with 55 queued. Two samples 45s apart both read
+      queued=55 running=0 done=11, so a sustained stall and not a point reading.
+      It recurred: on run 35837258069, three samples 50s apart all read
+      queued=57 running=0 done=9, with ONE job completing in eleven minutes.
+
+      THE SHARPEST DATUM, taken on run 35837258069 while v0.71's last lane sat
+      blocked: of ELEVEN completed jobs, EIGHT were self-hosted and THREE were
+      macOS/arm. ZERO were `ubuntu-latest`. All FIFTY-FIVE queued jobs were
+      `ubuntu-latest`. The hosted x64 Linux pool contributed nothing to that
+      round at all, while holding 4 of the 9 required contexts.
+
+      AND IT IS NOT A DEAD POOL, which is the part that makes this a capacity
+      problem rather than an outage: the SAME branch's Spec Suite run had an
+      `ubuntu-latest` job complete at 09:51:41, six minutes before that reading.
+      The pool schedules; this run simply gets no slots. Checked and excluded:
+      the Spec Suite run was already finished (queued=0 running=0) and is NOT a
+      required context, so it was not the competitor either.
+
+      THE SPLIT IS THE FINDING. Of the nine required contexts:
+
+        self-hosted, ALL GREEN IN FOUR MINUTES
+          Format, Clippy, Claim Check, Version Pin Sweep, Rivet Validation
+        hosted, ALL STALLED
+          Test, Z3 Verification, Bazel Build & Proofs, Kani Verification
+
+      Those four are EXACTLY the residual RQ-61-CICAP (#1062) named and
+      deliberately did not move: "per-toolchain questions (apt llvm, bazel+nix,
+      z3, kani), each needing its own proof on that pool". That scoping was right
+      when it was written. What changed is that it is now the critical path.
+
+      WHY IT IS A MUST AND NOT A CONVENIENCE. CHECK3b requires ZERO non-advisory
+      pending, so a release waits on ALL 66 jobs, not merely the required nine.
+      v0.71 needed FOUR full rounds after rebases and not one completed inside a
+      working session. The bottleneck is the GitHub-hosted quota, not the fleet:
+      55 of ci.yml's 68 job DEFINITIONS target a pool that stalls while a
+      dozen machines
+      (CORRECTED IN PLACE by the v0.72 cold review: this read "56 of 67",
+      the SUBSTRING count this artifact itself retracts further down — and
+      the retraction never un-said this sentence, so the inflated figure
+      stayed on the page that leads. Re-derived at 7c1c3726^: 68
+      definitions, 55 exact-label, 56 by substring.)
+      sit idle.
+
+      MEASURED ON THIS RELEASE, not inferred: RQ-71-MUSL's new job was written
+      for `ubuntu-latest` out of habit, moved to
+      `[self-hosted, linux, x64, rust-cpu]` after the maintainer's question, and
+      passed first time on `rust-cpu-runner-12` in 3m38s.
+
+      WHY IT IS NOT A BATCH, and the reason this lane is careful rather than
+      quick: retargeting a REQUIRED context is the one move that can DEADLOCK
+      merges — a required name that never runs blocks every PR forever. So it is
+      ONE TOOLCHAIN PER PR, each proven green on the pool for several
+      consecutive main runs before the next, exactly as RQ-61-CICAP moved
+      Clippy. Order by stall cost, cheapest toolchain first.
+
+      AND THE NON-REQUIRED ORACLE JOBS ARE NOT THE EASY HALF. They
+      `pip install wasmtime unicorn pyelftools capstone` and need
+      `arm-none-eabi-ld` — system-package installs, which is precisely the
+      predicate RQ-61-CICAP used to exclude them. Moving them needs the same
+      per-toolchain proof; a non-required job that silently never runs blocks
+      CHECK3b just as hard.
+
+      A TRIPWIRE IS PART OF THE DELIVERABLE, not an afterthought: a NEW job
+      defaulting to `ubuntu-latest` makes this worse for every other lane, and
+      v0.71 added one by copying the surrounding convention without thinking
+      about capacity. Nothing catches that today.
+
+      RE-MEASURED AT THE v0.72 CUT, AND THE MEASUREMENT RESHAPED THE LANE. Three
+      samples 50 s apart on run 35888386080 all read `queued={}`. The v0.71 readings
+      (55 queued/0 running; 57 queued/0 running) are NOT refuted — they were real.
+      What is refuted is reading either as a STEADY STATE. The pool is not saturated,
+      it is BURST-SENSITIVE, and that decides what a gate may assert: a queue-depth
+      check would be red during a burst and green ten minutes later on an UNCHANGED
+      repo — the "rate read off one INSTANT" defect v0.61 already recorded. So the
+      tripwire pins a STRUCTURAL fact about ci.yml instead.
+
+      A MISCOUNT I MADE AND CORRECTED, recorded because a gate inherits it
+      permanently otherwise: a first pass matched the SUBSTRING `ubuntu` and reported
+      56/68. That also caught `ubuntu-24.04-arm`, a DIFFERENT hosted pool with its own
+      queue, and inflated the number this lane exists to reduce — in the flattering
+      direction. The tripwire matches the runner label EXACTLY.
+
+      THE BRIEF'S PRECONDITION WAS ALREADY MET, measured rather than assumed. It says
+      the four required contexts move "only after the tripwire proves the pool serves
+      them". On run 35888386080, FIVE of the nine required contexts ALREADY ran on
+      self-hosted and passed — Format, Clippy, Claim Check, Version Pin Sweep and
+      Rivet Validation, on rust-cpu-runner-8/9/10. The pool demonstrably serves
+      required checks today.
+
+      WHY THE REMAINING FOUR STILL DO NOT MOVE, checked individually rather than
+      deferred as a group: Test and Z3 Verification both `sudo apt-get`, Kani installs
+      a verifier toolchain, Bazel installs Nix + Bazel. Every one carries an
+      external-toolchain marker, which is exactly the hold-back #1062 increment 2
+      already wrote down. A hypothesis that `Test` was plain cargo like `Clippy` was
+      checked and REFUTED — it installs llvm-dwarfdump via apt.
+
+      WHAT THIS INCREMENT ACTUALLY MOVES. Of 55 ubuntu-latest definitions, 43 are
+      non-required with no external toolchain; of those, exactly THREE are PURE cargo
+      (checkout + rust-toolchain + cache, the shape Clippy runs on this pool with).
+      Those three moved: 55 -> 52 definitions, 81% -> 76%, self-hosted 10 -> 13. The
+      other 40 need python/pip, which v0.72 proved works on this pool ONLY with the
+      PEP 668 guard the islands job needed; they are a NAMED follow-up, not a silent
+      omission.
+
+      THE TRIPWIRE IS PROVEN ABLE TO FAIL in all three directions, on copies, with the
+      worktree restored to a 0-line diff afterwards: adding an ubuntu-latest job trips
+      the CEILING; moving one off trips the RATCHET, which demands the ceiling be
+      lowered in the SAME PR so a win cannot be silently given back; renaming a
+      required job trips the DEADLOCK guard — the one genuinely unsafe move here,
+      because a required NAME that never runs blocks every merge with no red to
+      revert.
+
+      AND THE GUARD ITSELF FIRST FAILED THE WAY THE LANE IS ABOUT. Its first
+      version read the required-context list through `gh` and "skipped" when that
+      was unavailable. No other job ON THE SELF-HOSTED POOL calls `gh` — the
+      one job that does (`gh release download`, ci.yml, the MC/DC structural
+      coverage job) runs on `ubuntu-latest`, where `gh` is preinstalled. The
+      first draft said "no other job in ci.yml calls gh", which is false; the
+      conclusion it supported is unaffected. On the self-hosted
+      runner the step did not skip gracefully — it FAILED `Claim Check`, a
+      REQUIRED context, on its first CI round. A guard that cannot execute where
+      it is installed is exactly the "gate nobody asks" shape RQ-72-ISSUEGATE
+      records, reproduced by the lane meant to fix the pool. The contract is now
+      PINNED in the script and the guard runs offline; the API is a cross-check
+      that reports DRIFT between the pin and branch protection when reachable and
+      says plainly when it could not look. Re-proven offline: renaming a required
+      job still trips the guard with no network at all.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-72-CIPOOL
+
+  - id: RQ-72-ISLANDS-REC
+    type: system-arch-component
+    title: "Record: cpetig's 50722-byte function has a literal pool it cannot reach by construction — one pool per function, appended at the end, and Thumb-2 LDR(literal) reaches 4 KB"
+    status: implemented
+    description: >
+      CARRIED FROM v0.71, where it was deferred for SIZE and not for absence —
+      and that distinction is itself a v0.71 cold-review correction worth
+      restating, because the artifact first claimed the fix was blocked on
+      machinery that does not exist. It cited
+
+        grep -nE 'fn [a-z_]*(relax|fixup|patch)' crates/synth-backend/src/arm_backend.rs
+
+      which prints NOTHING and exits 1. A grep that matches nothing is not
+      evidence of absence; it is evidence the grep was wrong. `resolve_label_branches`
+      IS a branch-relaxation pass with a size fixed point, and it DOES run on
+      the `--relocatable` path. THE MACHINERY EXISTS. Do not re-file this as
+      "needs a relaxation pass built from scratch".
+
+      ALL LINE NUMBERS RE-MEASURED ON MAIN AT 87fb06d7 (2026-09-23), because
+      v0.71's own edits to this file moved them and stale anchors are this
+      programme's most-repeated defect:
+
+        arm_backend.rs:1745   `if imm12 > 0xFFF {`      (the refusal)
+        arm_backend.rs:2361   `fn resolve_label_branches(`   (was 2333 in v0.71)
+        arm_backend.rs:1477   call site                     (was 1468)
+        arm_backend.rs:1600   call site                     (was 1590)
+        arm_backend.rs:1624   "#345: literal-pool address loads"
+        arm_backend.rs:1638   "the literal pool is appended at [the end]"
+
+      THE REFUSAL IS CORRECT AND MUST STAY. Thumb-2 LDR(literal) genuinely
+      carries a 12-bit unsigned offset. Failing beats miscompiling, and v0.70's
+      whole f32 win was won by keeping refusals loud. What is WRONG is the
+      assumption in the comment beside it — "these function bodies are far
+      smaller" — combined with the placement decision at 1624/1638: ONE pool per
+      function, APPENDED AT THE END. So in a 50722-byte function every `LdrSym`
+      more than 4 KB from that end is unreachable BY CONSTRUCTION, not by bad
+      luck. The bigger the function, the larger the fraction of it that cannot
+      reach its own pool.
+
+      THE LANE IS CONSTANT ISLANDS (LLVM's ARMConstantIslandPass shape): split
+      the single trailing pool into multiple pools placed WITHIN reach of their
+      referents, at points where control flow does not fall through them.
+      `resolve_label_branches` already owns the hard part — iterating to a size
+      fixed point as placement changes instruction sizes — so this is an
+      extension of an existing pass, not a new one.
+
+      WHO IS BLOCKED: cpetig, a REAL EXTERNAL reporter, on their own module.
+      They CONFIRMED v0.70's f32 fix on it ("the f32 static-data declines are
+      gone", rc=0, 21 functions, 0 skipped, 68374 B code, verify-embedder OK)
+      and then named this wall themselves as the next one. v0.71 shipped them a
+      stack-depth number for the same module; this is the thing that stops the
+      module compiling at all on the `--native-pointer-abi` route.
+
+      WHAT WOULD MAKE THIS WRONG TO BUILD, and it is the real risk: moving pool
+      placement MOVES EMITTED BYTES for every module that already compiles. This
+      repo's own rule is that a deletion or motion that moves bytes without an
+      oracle proving the new bytes correct is REFUSED, not explained. So the
+      execution differential comes FIRST and must cover modules whose pools
+      already fit — byte-identity on those is the negative control that proves
+      the change is confined to the shapes it is meant to fix.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-72-ISLANDS
+
+  - id: RQ-72-ISSUEGATE-REC
+    type: system-arch-component
+    title: "Record: v0.71 built a closure gate, proved every rule fires, and never wired it to anything — the gate nobody asks"
+    status: implemented
+    description: >
+      RQ-71-ISSUESCOPE shipped `scripts/issue_closure_check.py`. Its rules were
+      proven to fire by mutation — nine planted defects, eight killed — and it
+      replays v0.70's real five-issue closure correctly. It has NO INVOCATION
+      SITE.
+
+      MEASURED 2026-09-23, repo-wide excluding `.git`: the only references are
+      its own docstring, its unit test, one prose line inside
+      `status_evidence_check.py`, and the ci.yml step that runs
+      `test_issue_closure_check.py` — which runs the TEST, not the CHECK.
+
+      THAT REFERENCE USED TO CARRY A LINE NUMBER, and the v0.72 cold review
+      REMOVED it rather than correcting it. It read `ci.yml:514`, which was true
+      at 87fb06d7 and was ALREADY 533 when this artifact landed — RQ-72-CIPOOL
+      added 19 lines above it in the SAME release — and is 574 now. A line
+      number in an artifact that the same release keeps editing is a number
+      measured before the last edit to the thing it counts, this programme's
+      most repeated defect, so the step is named instead of located. Its `done-when` reads
+      `contains:.github/workflows/ci.yml:test_issue_closure_check.py`, so it pins
+      THE TEST'S PRESENCE IN A YAML FILE. The comparison it exists to perform is
+      run by a human, by hand, at the tag.
+
+      That is v0.70's "counted declarations and printed them as evaluation" one
+      layer out. Not a gate that cannot fail — a gate nothing ever asks.
+
+      AND ITS SIBLING RULE HAS NO COVERAGE. R12, added to
+      `status_evidence_check.py` by the same release, is the ONLY rule in that
+      file without a unit test: R0 has 11, R1 7, R2 7, R3 4, R4 32, R5 6, R6 2,
+      R7 20, R8 17, R9 10, R10 10, R11 7, R12 ZERO. Measured from the repo root
+      with sha-verified restore, disabling R12's vocabulary branch leaves BOTH
+      suites rc=0.
+
+      RECORDED BECAUSE THE WRONG MEASUREMENT WAS THE COMFORTABLE ONE: the first
+      attempt at that check ran the suites from the scratchpad rather than the
+      repo root, both went red for an unrelated reason, and it LOOKED like the
+      finding was refuted. Re-run correctly it confirmed it. A measurement that
+      happens to exonerate you is the one to repeat.
+
+      FOUR DELIVERABLES, all from the v0.71 cold review, all measured:
+        (a) INVOKE the closure check at the tag, from the documented release
+            process, and re-point its done-when at the invocation rather than at
+            the test's presence;
+        (b) give R12 unit coverage;
+        (c) pin the `issue-scope:` census line in ci.yml — it is the ONLY line in
+            that step without a grep pin, while `status-evidence:`,
+            `programme-status:`, `programme-staleness:`, `floor-prose:`,
+            `status-evidence-anchor:` and `status-evidence-window:` all have one.
+            It could print "0 issue(s) authorised" and nothing would notice;
+        (d) the v0.70 "frozen replay" is not frozen. It reads live, editable
+            artifacts, and v0.71 is what made it pass, by retroactively adding
+            `issue-scope: outlives` to two shipped v0.70 artifacts. It IS
+            load-bearing — deleting those two lines reds four assertions — but
+            the docstring's claim that it "cannot go vacuous as the programme
+            moves on" is false of the mechanism. Freeze it or restate it.
+
+        (e) AND THE GATE MAKES A FALSE STATEMENT, found by RUNNING IT at the
+            v0.71 tag rather than by reading it. `closed` comes from
+            `closed_since(tag)` — "issues closed AT OR AFTER the tag's
+            creation". An authorised issue closed BEFORE the tag is therefore
+            absent from that set, and the gate reports
+
+              FAIL AUTHORISED BUT NOT CLOSED: #1250 — RQ-71-ISSUESCOPE is
+              delivered and entitles the release to close it
+
+            while `gh issue view 1250 --json state` says CLOSED (2026-09-17).
+            The sentence is false about the issue; it is true only about the
+            window. The docstring anticipated the opposite skew — "a closure can
+            legitimately lag a tag by minutes" — and `--allow-unclosed`
+            downgrades it to a warning, which HIDES the false statement rather
+            than correcting it. Fix: an authorised issue that is CLOSED, whenever
+            it closed, satisfies the obligation; compare STATE, and keep the
+            window only for the closed-but-not-authorised direction, where "who
+            closed it during this release" is the question actually being asked.
+
+      ALSO NOTED, not a deliverable: `issue: "#1250"` on RQ-71-ISSUESCOPE points
+      at an issue CLOSED 2026-09-17 for a different defect (RQ-68-STATUSGATE's).
+      The lane has no live tracker. Decide whether it needs one before the field
+      is used to authorise anything else.
+
+      DELIVERED, all five, each proven rather than asserted:
+
+      (a) `docs/release-process.md` now has a "Closing issues on the tag" section
+      that RUNS the gate, with both directions and the state-vs-window caveat
+      written down. It had NO issue-closing section at all, which is why the
+      gate had no invocation site.
+
+      (b) R12 has unit coverage: 0 mentions in the test file before, 9 after,
+      113 tests passing (was 108). PROVEN POTENT by disabling R12's three
+      branches — 3 tests then fail, where v0.71's cold review measured that
+      disabling it left BOTH suites rc=0. `status_evidence_check.py` restored
+      byte-identical (sha compared).
+
+      (c) The `issue-scope:` census line is pinned in ci.yml, the last census
+      line in that step without one.
+
+      CORRECTED BY THIS RELEASE'S OWN GATE-POTENCY COLD REVIEW, and the
+      correction is more interesting than the deliverable. The pin shipped as
+      `[0-9]+` on the AUTHORISED COUNT, and this artifact said: "Verified the
+      pattern MATCHES the live output rather than merely existing — a pin that
+      never matches is worse than none." Every word of that is true, and it
+      names only ONE of the two questions. `[0-9]+` matches `0`, so the pin
+      passed on precisely the vacuous census it was added to catch:
+
+        echo 'issue-scope: v0.72 — 0 issue(s) authorised ...' \
+          | grep -qE '^issue-scope: v[0-9]+\.[0-9]+ — [0-9]+ issue\(s\) authorised'
+        -> MATCHES
+
+      A lane whose whole subject is "the gate nobody asks" shipped a pin nobody
+      asked the second question of. "Can it pass?" and "can it fail?" are not
+      one check, and v0.71 shipped the mirror failure — a musl gate that could
+      never PASS — one release earlier.
+
+      THE NAIVE REPAIR IS ALSO WRONG, and measuring is what says so.
+      `[1-9][0-9]*` is the shape the sibling pins in that step use (14 of them carry a digit
+      class; the first count said 17 because it included the two prose
+      mentions the comment itself had just added — a count taken from the
+      artefact it lives in, which is this programme's most repeated defect
+      and was committed inside the sentence naming it), but zero
+      authorised is the LEGITIMATE plan-time state: across v0.72's own history
+      the claiming count went 0 at the planning commit 1e9236d7, then
+      1 -> 2 -> 3 -> 4 -> 5. That pin would red every future planning PR.
+
+      What must never be zero is the POPULATION the close-set was derived OVER.
+      An empty population and a genuinely empty answer print the same count and
+      mean opposite things. So `status_evidence_check.py` now prints
+      `over N artifact(s)` on that line, CI pins N with `[1-9][0-9]*` and keeps
+      `[0-9]+` on the authorised count, and the HELD-OPEN count — previously
+      unpinned entirely, with RQ-72-ISLANDS' `outlives` on #1331 riding on it —
+      is pinned too. This is the repo's own RQ-65-FLOORSHAPE idiom: pin that
+      the derivation RAN over a non-empty set, not that its answer was non-zero.
+
+      Both directions are now demonstrated, not asserted: the pin matches the
+      live line — re-derived at THIS cut rather than quoted from the commit that
+      wrote it, because the first version said "1 held open" and that was
+      true only at e06f0c0d, before #1367 gave CIPOOL `outlives` and #1369
+      gave VEX one:
+
+        issue-scope: v0.72 over 8 artifact(s) — 4 issue(s) authorised for
+        closure by a delivered artifact, 3 held open by `issue-scope:
+        outlives` (authorised: #1250 #1269 #1341 #1349)
+
+      and it refuses
+      a zero population, the old unpinned shape, and a line whose held-open
+      count has been dropped.
+
+      (d) The replay's "frozen, so it cannot go vacuous" sentence was FALSE and
+      is corrected in place rather than deleted. It reads LIVE artifacts, and
+      v0.71 is what made it pass by retroactively adding `issue-scope: outlives`
+      to two shipped v0.70 artifacts. Kept live deliberately — the property
+      worth asserting is that the SHIPPED artifacts still express v0.70's
+      decision — and the real property PROVEN: removing one `outlives` line reds
+      FOUR assertions (measured, then restored byte-identical).
+
+      (e) The gate no longer states a falsehood. `closed_since` answers "who
+      closed this DURING the release", which is right for the
+      closed-but-not-authorised direction and WRONG for the other two. At the
+      v0.71 tag it printed `AUTHORISED BUT NOT CLOSED: #1250` while the issue
+      was CLOSED — closed before the tag, so outside the window — and
+      `--allow-unclosed` hid that rather than correcting it. Those directions
+      now compare STATE. Re-run on v0.71.0: 0 failures. The same fix closed a
+      blind spot in the mirror direction: an `outlives` issue closed BEFORE the
+      window was previously invisible, and now reds as HELD OPEN BUT ALREADY
+      CLOSED. When live state cannot be read the gate SAYS so and falls back to
+      the window instead of dressing a sentence about timing as one about state.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-72-ISSUEGATE
+
+  - id: RQ-72-RITUAL-REC
+    type: system-arch-component
+    title: "Record: The ritual that gates every merge AND the tag lives only in a session scratchpad — so #1269's two named defects cannot be fixed anywhere, and the rebuild-from-memory already injected a third"
+    status: implemented
+    description: >
+      TWO FINDINGS THAT BELONG TOGETHER, and only the second was obvious.
+
+      FINDING 1 — IT HAS NO HOME. Refuting commands, run on main at 87fb06d7
+      (2026-09-23), premise held in all three directions:
+
+        ls scripts/ | grep -iE 'merge|tag|release|ritual'
+          -> release_notes_from_rivet.py, release_verify_smoke.sh,
+             test_release_notes_from_rivet.py.  No merge ritual. No tag script.
+        git grep -lIE 'CHECK3b|four-check|baseRefOid'
+          -> artifact PROSE and COLD REVIEWS only, plus
+             .github/workflows/dependabot-auto-merge.yml, a different path.
+        git grep -lIE 'merge --squash' -- scripts .github
+          -> NOTHING. The CHECK4 squash simulation exists nowhere in the repo.
+
+      FINDING 2 — AND THAT IS WHY #1269 IS STILL OPEN. #1269 names two DEFECTS
+      IN THE RITUAL ITSELF, filed 2026 against the v0.66 era, and they cannot be
+      fixed because there is no artifact to fix:
+
+        (a) CHECK2 asserts `baseRefOid == origin/main`. That is the PR's
+            recorded BASE BRANCH TIP, not the commit the branch forked from, so
+            a branch cut from an old commit can carry a perfectly current
+            baseRefOid. The check answers "is this PR pointed at today's main?"
+            while every reader takes it to mean "is this branch rebased onto
+            today's main?". Fix: assert the MERGE-BASE —
+            `git merge-base --is-ancestor origin/main <PR head>`.
+        (b) The step-8 `git diff <PR head> <merged>` conflates "did the squash
+            alter my content?" with "how far did main move?". It read 0 for 45
+            consecutive merges and then 189 on #1268, where the 189 was proven
+            byte-identical to main's own four-dependabot-commit advance. The 45
+            clean rows are not evidence the check discriminates; they are
+            evidence every prior branch happened to be current.
+
+      THE v0.71 RELEASE MERGE WAS CHECKED AGAINST BOTH, because an unfixed
+      defect is not an excuse for an unchecked merge: `git merge-base
+      --is-ancestor 3221ca46 09798252` passed and `git rev-list --count
+      09798252..3221ca46` was 0, so the branch was genuinely current and the
+      recorded 0-line step-8 diff is discriminating rather than vacuous. That
+      check was run BY HAND. Nothing in the repo made it happen.
+
+      AND THE SCRATCHPAD REBUILD INJECTED A THIRD DEFECT. The originals died
+      with the $WORK volume and were rebuilt from memory during v0.71.
+      The rebuilt CHECK4 PREDICTED GitHub's default squash subject instead of
+      PINNING it — `gh pr merge --squash` takes the PR title only when the
+      branch has MORE THAN ONE commit; with exactly one it takes that commit's
+      subject. So CHECK4 ran `status_evidence_check` at rc=0 on a simulation of
+      a tree that was never created, #1356 landed a different subject, and main
+      went red on R10 with CI green on the same head. A gate that passes on a
+      tree that never existed is worse than one that cannot fail, because the
+      green reading is produced by the gate doing its job on the wrong input.
+
+      WHAT WOULD MAKE THIS WRONG TO BUILD, and it is a real risk rather than a
+      formality: a committed script CI does not run is one more hand-maintained
+      artifact to drift — the exact accumulation this project's North Star
+      correction is about. It is only worth it if the committed script is the
+      SINGLE source the human path also uses. Committing a second copy beside
+      the scratchpad one makes the problem WORSE. Check whether
+      `release_verify_smoke.sh` is the right home before adding a file.
+      DELIVERED. The refuting question this artifact set itself — is
+      `release_verify_smoke.sh` the right home? — was ANSWERED FIRST, and the
+      answer is no: that script is #1000/RQ-58-SHIPVERIFY, a non-vacuity gate
+      for `synth verify` on the RELEASED ARTIFACT. Unrelated concern. A new
+      file is justified rather than assumed.
+
+      THE DRIFT RISK THIS ARTIFACT NAMED IS ANSWERED BY CONSTRUCTION, not by
+      promising to maintain it. The decidable half lives in
+      `scripts/merge_gate.py` with a `--self-test` that CI RUNS, so "a committed
+      script CI never runs" does not describe this one. The self-test asserts
+      the two distinctions #1269 named and the old ritual could not draw:
+
+        currency: a branch at the base is CURRENT
+        currency: a branch one commit behind is STALE
+        fidelity: stale branch yields INDETERMINATE, not FAITHFUL
+        fidelity: current branch with a 0-line diff is FAITHFUL
+
+      plus the advisory classification the whole gate depends on. NINE checks
+      (counted from the runner's own output, `--self-test | grep -c '^  ok'`,
+      not from the list above — the ninth asserts the fixture really advanced,
+      and the first draft said eight),
+      offline, no network — which is what makes them testable at all.
+
+      (a) CHECK2 no longer asserts `baseRefOid == origin/main`. That is the PR's
+      recorded BASE TIP, and it passed on #1268's branch cut from the v0.66.0
+      tag, four dependabot commits behind. It is now
+      `git merge-base --is-ancestor` plus `rev-list --count` = 0. The
+      `baseRefOid` agreement is still REPORTED beside it, deliberately not as
+      the check — it is the thing that was mistaken for it.
+
+      (b) The step-8 diff no longer conflates two questions. `squash_fidelity`
+      returns INDETERMINATE on a stale branch instead of a number that reads
+      like fidelity: the 45 clean rows before #1268 were not evidence the check
+      discriminated, only that every prior branch happened to be current.
+
+      (c) THE THIRD DEFECT, which the scratchpad rebuild injected and #1269 does
+      not mention because it postdates it: the subject is PINNED with
+      `--subject "$TITLE (#$PR)"`, the exact string CHECK4 simulates, so the
+      simulated tree and the real one agree BY CONSTRUCTION rather than by a
+      prediction of GitHub's default.
+
+      `scripts/tag_release.sh` is committed for the same reason and carries the
+      v0.70 TAGGATE correction: gate the push on PRETAG conformance, because
+      once the tag exists locally the checker flips to RETRO and demands a
+      Signing E2E run and live crates — both triggered BY THE PUSH the gate
+      precedes. It also counts signature BLOCKS in the tag object rather than
+      grepping `git tag -v` for the word "signature", and asserts the tagged
+      commit carries SOME signature rather than `G`, since GitHub re-signs
+      squash merges with a key this keyring does not hold.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-72-RITUAL
+
+  - id: RQ-72-STACKDOC-REC
+    type: system-arch-component
+    title: "Record: v0.71 shipped the stack-depth number and left the page the embedder reads silent — #1341 item 3, the half cpetig said would have saved the investigation"
+    status: implemented
+    description: >
+      HELD OPEN ON THE v0.71 TAG, deliberately and mechanically:
+      RQ-71-STACKDEPTH carries `issue-scope: outlives`, so `issue_closure_check`
+      refuses to close #1341 while this is outstanding. That is the first time
+      that field has had a live user, and this artifact is the reason it does.
+
+      WHAT v0.71 DELIVERED. #1341 asks for three things. Items 1 and 2 shipped:
+      `synth compile --emit-stack-depth` emits a per-export maximum native stack
+      depth, and the number is written to a `synth-stack-v1` JSON sidecar BESIDE
+      the object, at `<output>.stack.json` — NOT into the ELF, which is
+      untouched (corrected by the v0.72 cold review; the first draft said
+      "recorded in the object", and an embedder who reads that goes looking
+      in the ELF. The delivered doc says "beside the object", so the
+      artifact contradicted its own deliverable). Item 3
+      — a line in `docs/embedder-abi-relocatable-arm.md` under "Region
+      requirements" — was scoped OUT, on the reasoning that the section already
+      says under **Stack** "plain AAPCS — the embedder owns placement and size",
+      so "the words are not missing; the gap is that no NUMBER is offered".
+
+      THAT REASONING WAS RIGHT WHEN WRITTEN AND IS NOW STALE, which is the whole
+      point of re-running a refuting command at the cut rather than trusting the
+      plan. The deferral's premise was "there is no number to point at". Items
+      1/2 shipping DISSOLVED that premise: there is now a number, a flag that
+      emits it and a sidecar that carries it, and the page an embedder actually
+      reads mentions none of them.
+
+      REFUTING COMMANDS, run at the v0.71 cut (2026-09-23), all three agreeing:
+
+        git diff --stat v0.70.0..HEAD -- docs/embedder-abi-relocatable-arm.md
+          -> EMPTY. The file is untouched by the entire release.
+        grep -c 'stack depth\|synth-stack-v1\|emit-stack-depth' \
+            docs/embedder-abi-relocatable-arm.md
+          -> 0
+        sed -n '107,143p' docs/embedder-abi-relocatable-arm.md
+          -> the **Stack** bullet offers no number and no pointer to the flag.
+
+      WHY THIS IS A MUST AND NOT A DOC CHORE. cpetig's own words on #1341:
+      "Even 'the embedder must size this itself, synth does not bound it' would
+      have saved the investigation." The investigation it would have saved cost
+      them four flash/crash cycles chasing the logging path, the print format
+      and out-of-bounds writes, while `dump_stackinfo: size: 00001984` sat in
+      the first fault dump. Under v0.71's theme — "the number the consumer
+      needs" — a number the consumer cannot discover is the theme half-done.
+
+      SCOPE, three parts, and the third is why this needs measuring rather than
+      writing. The **Stack** bullet gains (a) the existence of
+      `--emit-stack-depth` and the `synth-stack-v1` sidecar; (b) what the number
+      covers and what it does NOT — it is a MAX over the DIRECT call graph, and
+      `call_indirect`, recursion and external calls LOUD-DECLINE rather than
+      under-report, so the absence of a number is itself information; and (c)
+      what the embedder must still add ON TOP, namely the interrupt and
+      exception frames the RTOS pushes on that same stack, which synth does not
+      model and cannot see. (c) is the part that makes this more than a
+      cross-reference: an embedder who reads synth's number as the whole
+      requirement and sizes the region to it exactly will fault under interrupt
+      load, which is the SAME failure #1341 reported, re-introduced by the fix
+      for it.
+
+      WHAT WOULD MAKE THIS WRONG TO BUILD. If `--emit-stack-depth` DECLINES on
+      cpetig's actual module shape, the doc must say the number is unavailable
+      for that shape rather than describe a number they cannot get. Run the flag
+      against the committed fixture BEFORE writing the prose, and quote what it
+      actually prints — the recurring class this programme keeps re-learning is
+      a number measured against something other than the thing it names.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-72-STACKDOC
+
+  - id: RQ-72-VEX-REC
+    type: system-arch-component
+    title: "Record: An SBOM says what is in the product; it cannot say whether an advisory reaches it — and only this repo can assert `not_affected because the vulnerable path is unreachable`"
+    status: implemented
+    description: >
+      ARRIVED DURING THE v0.71 CUT (#1359, 2026-09-23 05:09), so it was triaged
+      rather than absorbed — v0.70 took #1341 and #1349 mid-cut and #1341 became
+      a v0.71 must, so a late arrival is not automatically a deferral.
+
+      BOTH OF THE ISSUE'S CHECKABLE CLAIMS WERE REFUTED AGAINST SOURCE BEFORE
+      THIS WAS WRITTEN, and both HELD:
+
+        ls deny.toml ; git ls-files | grep -c deny.toml
+          -> No such file; 0 tracked.
+        grep -rl 'cargo-deny\|cargo deny' .github/workflows/
+          -> NOTHING. So the advisory check genuinely comes WITH this change;
+             it is not an existing signal being re-published.
+        gh release view v0.70.0 --json assets
+          -> synth-0.70.0.cdx.json IS published, beside SHA256SUMS.txt and its
+             .sig/.pem/.cosign.bundle. So the "slots in beside it with the same
+             machinery" claim is true, and the release.yml phase-6 block
+             (line 235) already generates the SBOM BEFORE SHA256SUMS precisely
+             so the sums cover it.
+
+      THE ASYMMETRY IS THE WHOLE ARGUMENT, and it is why this is asked of synth
+      rather than of varve. varve can match components against an advisory DB
+      from the outside. It can NEVER assert `not_affected` with the
+      justification `vulnerable_code_not_in_execute_path` — that is a fact about
+      THIS source tree, knowable only here. An SBOM answers "what is in it"; a
+      consumer pinned to a varve layer is asking "does RUSTSEC-XXXX-YYYY reach
+      what I am running", and nothing in the ecosystem answers that for a pinned
+      toolchain.
+
+      THE HALF THAT IS EASY TO GET WRONG, and the reason this is a `should` and
+      not a `must`: re-issuing when a NEW advisory matches an ALREADY-SHIPPED
+      release. A VEX generated once at tag time and never revisited is
+      strictly worse than none, because it carries a date that implies currency
+      it does not have. Either the re-issue path exists, or the document says in
+      its own metadata that it is a point-in-time statement — decide which, and
+      do not ship the first while implying the second.
+
+      AND THE TRAP THIS PROGRAMME HAS HIT BEFORE: an auto-generated
+      `not_affected` is a MACHINE GUESS wearing a human assertion's clothes. The
+      justification field is exactly where a plausible false claim would sit and
+      propagate, which is v0.62's measured class. Any `not_affected` this emits
+      must either be human-asserted or be derived from something that can FAIL
+      — a reachability check, not an absence of evidence. `affected` and a
+      blank justification is an honest answer; a fabricated
+      `vulnerable_code_not_in_execute_path` is the kind of statement that gets
+      believed and is worse than silence.
+      DELIVERED, and the advisory it found is the argument for the whole lane.
+
+      BOTH OF #1359's CHECKABLE CLAIMS WERE RE-VERIFIED AGAINST THE PRE-CHANGE
+      TREE (they describe the state this lane CHANGES, so they are false of the
+      shipped tree by construction — the round-2 cold review flagged the
+      original present-tense wording under an "AT THIS CUT" heading): zero
+      `deny.toml`
+      tracked, zero cargo-deny in any workflow, and `synth-<version>.cdx.json`
+      really does ship with the SBOM generated BEFORE SHA256SUMS. So the
+      advisory check genuinely comes WITH this change.
+
+      AND THE WORKSPACE HAS A LIVE ADVISORY, found by running the new check
+      rather than assumed: RUSTSEC-2026-0204, crossbeam-epoch 0.9.18 — an
+      invalid pointer dereference in the `fmt::Display` impl for `Atomic` and
+      `Shared`.
+
+      THE `not_affected` IS DERIVED FROM A COMMAND THAT COULD HAVE REFUTED IT:
+
+        cargo tree -p synth-cli --edges normal -i crossbeam-epoch
+          -> error: package ID specification `crossbeam-epoch` did not match
+             any packages
+
+      It enters the repository ONLY as criterion (a DEV-dependency benchmark
+      harness) -> rayon -> rayon-core -> crossbeam-deque -> crossbeam-epoch, so
+      it is absent from the shipped binary's graph entirely. Corroborated: 0
+      synth sources mention crossbeam, 0 Cargo.toml declares it, 0 files use
+      `{:p}`. Had it been in the shipped graph the query would have printed the
+      path — which is exactly what makes this an assertion and not a guess.
+
+      THIS IS THE ASYMMETRY #1359 ARGUES FROM, made concrete: varve can match
+      components against an advisory DB from outside and would report synth as
+      carrying a vulnerable crossbeam-epoch. It could never determine that the
+      crate is dev-only here. That determination is a fact about this source
+      tree, and this is the repository that can state it.
+
+      THE MACHINE-GUESS TRAP IS CLOSED BY CONSTRUCTION, not by care.
+      `scripts/emit_vex.py` has exactly ONE source for `not_affected`: a
+      human-written `{ id = "...", reason = "..." }` in deny.toml, copied
+      VERBATIM into `analysis.detail`. It composes no justification, and it
+      REFUSES an ignore entry that states no reason — proven: stripping the
+      reason gives rc=1 with "an exemption with no stated basis becomes a
+      not_affected nobody can check". An advisory nobody has assessed comes out
+      `affected` with no justification field at all — also proven, by emptying
+      the ignore list.
+
+      THE GATE CAN PASS AND CAN FAIL, both measured: with the exemption
+      `cargo deny check advisories` is rc=0; without it, rc=1 on
+      RUSTSEC-2026-0204; restored, rc=0.
+
+      THE ISSUE'S FIVE ASKS, AUDITED ONE BY ONE RATHER THAN AS A GROUP —
+      because the v0.71 tag nearly closed two issues whose asks were only
+      partly delivered, and both looked complete from a summary:
+
+        1. generate at release, BEFORE the checksums, so the digest enters
+           SHA256SUMS and cosign signs it              SHIPPED (release.yml)
+        2. audit the SHIPPED lockfile, not main's      SHIPPED BY CONSTRUCTION
+           — the release workflow checks out the tag, so cargo-deny reads that
+           tag's committed Cargo.lock. Recorded here as reasoning rather than
+           as a separate mechanism, because there is none to point at.
+        3. NAME WHAT MADE IT TRUE                      SHIPPED
+        4. re-issue on new advisories                  DECLINED, disclosed
+        5. generate matches, hand-author judgements    SHIPPED, potency-gated
+           (CORRECTED by the round-2 cold review: the first draft ALSO
+           emitted a hardcoded CycloneDX `justification: code_not_reachable`
+           for every exemption, which is precisely what ask 5 forbids — "a
+           generated one is a false statement signed into a release" — while
+           this artifact, release.yml and the emitted document all said the
+           emitter composed no justification. The enum is now not emitted at
+           all; the human's reason is carried verbatim in `analysis.detail`,
+           and CI asserts the key is absent so it cannot return.)
+
+      ASK 3 WAS MISSING FROM THE FIRST DRAFT AND IS THE REASON THIS AUDIT
+      EXISTS. The issue asks for `advisory-db.commit` and `asserted-at` by
+      name, and quotes its own reason: "A VEX without those is a claim that
+      rots silently." The emitter recorded a timestamp and no database commit,
+      so the document could not say WHICH advisory database produced its
+      answers — the one fact that makes a `not_affected` checkable later.
+      `advisory_db_commit()` now reads the cargo-deny advisory-db checkout
+      under `$CARGO_HOME/advisory-dbs`, and BOTH of its paths are exercised:
+      on a runner with exactly one checkout it returns that commit (proven
+      against a constructed single-checkout CARGO_HOME, value equal to
+      `git rev-parse HEAD`), and where the checkout is absent or AMBIGUOUS it
+      returns an explicit `unavailable: <reason>` that is still emitted as the
+      property. The ambiguous branch is not hypothetical — it fired on the dev
+      host, which carries three checkouts, and it names the count rather than
+      silently picking one.
+
+      THE PROPERTY IS NEVER OMITTED, and that is the design, not a convenience.
+      An absent property and an unchecked one are indistinguishable to a
+      consumer, which is precisely the failure class this programme measured as
+      "an unread key looks exactly like an absent one". A VEX is the document
+      where that distinction carries the entire weight, so the emitter states
+      its own ignorance in the field rather than leaving the field out.
+
+      SCOPE HELD DELIBERATELY NARROW. cargo-deny also checks licences, bans and
+      sources. Turning those on here would make this lane about dependency
+      policy rather than about #1359's question, and that policy is a separate
+      decision with a separate owner. `deny.toml` says so rather than silently
+      adopting one.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-72-VEX

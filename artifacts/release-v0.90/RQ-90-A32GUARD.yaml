@@ -5,32 +5,7 @@ artifacts:
     status: implemented
     title: "A32 --safety-bounds software guards skip to the access, not to themselves"
     description: >
-        HANG on every A32 build with --safety-bounds software (--target
-        cortex-r5, and every ARM build with no --target). The selectors write
-        each guard's skip as a NUMERIC branch in Thumb units, (target - branch
-        - 4) / 2 halfwords; the A32 encoder reads the same field as (target -
-        branch) / 4 words. A guard's `offset: 0` therefore encodes as a branch
-        to itself, and every guarded load and store spins, exit 0 at compile
-        time.
-
-        ONE RECORD PER ISSUE. The defect shares its mechanism and its fix with
-        #1639 (RQ-90-A32BRANCH): one change in PR #1644 resolves both, and
-        that record carries the oracle, the census and the fix description.
-        This record exists so the closure of #1641 is authorised by an
-        artifact whose `issue:` names it, as RQ-89-BRVALUE and RQ-89-SELWRAP
-        did for the two issues PR #1583 answered.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: compile
-        scripts/repro/a32_safety_bounds_1641.wat with `-b arm --target
-        cortex-r5 --relocatable --safety-bounds software --all-exports` (and
-        again with no --target), link it, and execute its 15 vectors under
-        unicorn UC_MODE_ARM against wasmtime. If all 15 match on both, the
-        defect is gone. The a32 r5-sb and a32 notgt-sb legs of
-        scripts/repro/a32_control_flow_1639_differential.py are that command.
-
-        CITATION: #1641 is where the matter was analysed. The number names
-        where it was analysed, not an open scope.
+      synth shall emit every A32 `--safety-bounds software` guard branching to the access it guards or to its trap, as the r5-sb and notgt-sb legs of `scripts/repro/a32_control_flow_1639_differential.py` execute against wasmtime.
     tags:
       - feature-loop
       - bug

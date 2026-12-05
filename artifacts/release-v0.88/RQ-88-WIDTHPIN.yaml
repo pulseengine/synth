@@ -5,17 +5,7 @@ artifacts:
     status: implemented
     title: "The multi-memory width pin reds when the selector's dispatch pattern narrows"
     description: >
-        The width pin's derivation matches every variant in the selector arm, including
-        the inner mapping lines, so removing a width from the dispatch pattern alone
-        leaves the family unchanged and the self-test green. The pin does not red in the
-        one direction it exists to catch.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers:
-        Remove one reporter-used width from the dispatch pattern in a scratch copy of
-        the selector and run the pin's self-test; if it reds by name, the defect is
-        already gone and the lane is moot.
-        CITATION: #1551 is where the paired control was measured. The number names where the matter was analysed, not an open scope.
+      The multi-memory width pin shall go red when a width is removed from the selector's dispatch pattern.
     tags:
       - feature-loop
       - process

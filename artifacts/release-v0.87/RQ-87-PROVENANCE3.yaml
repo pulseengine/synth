@@ -5,14 +5,7 @@ artifacts:
     status: implemented
     title: "A shipped record's commit citations are ancestors, or the obligation is forward-only in writing"
     description: >
-        Ancestry failures are systemic in SHIPPED records and the gating form cannot be
-        wired without redding on history. Either the historical citations are reconciled
-        or the forward-only obligation is made explicit in the review template.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Run the check over every record; if
-        the historical non-ancestor count has fallen to zero, the reconciliation already
-        happened.
+      `docs/reviews/README.md` shall state that commit-ancestry citations in review records are a forward-only obligation.
     tags:
       - feature-loop
       - process

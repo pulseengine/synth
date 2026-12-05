@@ -1,0 +1,130 @@
+# Narrative records split from the requirements in artifacts/release-v0.89.1.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-89-ACTIONPIN-REC
+    type: system-arch-component
+    title: "Record: Most GitHub Actions references are pinned to commit SHAs, and dependabot groups version-locked families into one PR each"
+    status: proposed
+    description: >
+        Three CI-configuration PRs landed on main after the v0.89.0 tag and
+        therefore ship in v0.89.1, and a fourth configuration change ships
+        inside PR #1624. None touches the compiler (no file under crates/). They are recorded here because one of them carries a
+        delivery-typed subject (`fix(dependabot): ...`), which the release
+        window's attribution rule (R10) requires to name a release artifact,
+        and because the patch notes describe them.
+
+        PR #1626 rewrites tag-pinned `uses:` references in .github/workflows
+        (its description says every one; verified-by below measures two it
+        missed) to a
+        commit SHA with the version as a comment (`owner/action@<sha> # vN`),
+        the organisation rule. PR #1625 adds dependabot `groups:` so a
+        version-locked family (wasm-tools, wasmtime) and all github-actions
+        pins each arrive as one PR instead of one per directory. PR #1627
+        dropped `package-ecosystem` from the actions group, which dependabot's
+        validator rejects inside `groups:`, and scoped that group by name shape
+        (`^[^@]+/`); that config still did not parse, because dependabot
+        rejects a top-level `groups:` key. What ships is the third commit of
+        PR #1624 (89f4c37c, folded in from PR #1628): each group is defined
+        under the updates entry it belongs to, `github-actions-all` (pattern
+        `"*"`) under github-actions, and `wasm-tools-family` (now including
+        `wast`) and `wasmtime` under cargo.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: grep
+        .github/workflows for a `uses:` reference that is not pinned to a
+        40-hex SHA, excluding local `./` actions.
+        CITATION: no issue tracks these three pull requests. #965 is where this
+        repository's dependabot policy was last analysed (the 0.x-minor hold);
+        it is CLOSED, so citing it here authorises nothing that is still open.
+        The number names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-ACTIONPIN
+
+  - id: RQ-89-ARCHMODEL9-REC
+    type: system-arch-component
+    title: "Record: The architecture model step of the feature loop is filed for the v0.89.1 patch, not inherited from v0.89"
+    status: proposed
+    description: >
+        The feature loop's architecture steps (spar AADL model and the WIT
+        derived from it) have been marked not applicable release after release;
+        a recurring not-applicable is a backlog item, not an exemption. The
+        release tooling now reads a patch as its own release (RQ-89-PATCHVER),
+        so v0.89's filing (RQ-89-ARCHMODEL8) no longer discharges v0.89.1's
+        slot, and this record re-files it for the patch.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Run the
+        recurring-filing check and loop_conformance_check.py v0.89.1; if either
+        finds a current filing or the step performed, the lane is satisfied.
+        CITATION: #1136 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+
+        RE-MEASURED AT PATCH PREP, 2026-11-05: FILED, NOT PERFORMED. The patch's
+        one compiler change (RQ-89-MEMK64) widens a selector arm that already
+        existed; it adds no component, interface or connection an architecture
+        model would carry. No spar AADL model and no derived WIT was produced in
+        v0.89.1. The step's blocker, spar#445 (undeclared property sets are
+        accepted silently), is OPEN; `gh -R pulseengine/spar issue view 445`
+        reports it last updated 2026-09-03. #1136 is OPEN; `gh issue view 1136`
+        reports it last updated 2026-09-22. Awaited: spar#445 upstream, or a
+        maintainer decision to model without it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-ARCHMODEL9
+
+  - id: RQ-89-MEMK64-REC
+    type: system-arch-component
+    title: "Record: The i64 load/store family lowers on a non-default memory, so gale's two-domain image compiles under --native-pointer-abi"
+    status: implemented
+    description: >
+        #1622's reporter (gale) fuses a supervisor domain into memory 1 of a
+        two-memory module and compiles it --relocatable --native-pointer-abi.
+        That domain carries 12 i64 accesses on memory 1 (u64 driver fields).
+        The multi-memory selector arm lowered only the i32 load/store family
+        on memory k > 0, so the functions holding those accesses were
+        loud-skipped and #952/#1102 refused the whole object. A loud refusal,
+        not wrong code, but it blocked the reporter's image outright.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: build a
+        two-memory module with (pagesize 1) extents and gale's 12 accesses,
+        compile it on v0.89.0 with --target cortex-m3 --all-exports
+        --relocatable --native-pointer-abi, and report how many functions
+        compile.
+        CITATION: #1622 is where the matter was analysed. #1145 (multi-memory
+        isolation) and #406 (multi-memory phase 1) are where the surrounding
+        design was analysed; neither is closed by this record. The numbers
+        name where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-MEMK64
+
+  - id: RQ-89-PATCHVER-REC
+    type: system-arch-component
+    title: "Record: The release tooling reads a patch release (vX.Y.P, P >= 1) as its own release, not as its minor"
+    status: implemented
+    description: >
+        The v0.89.1 patch ships #1622 to gale with its own records in
+        artifacts/release-v0.89.1/. Four release gates could not read that
+        directory: each keyed a release by (major, minor) only, so a patch was
+        folded into its minor. A patch's records would have been audited, closed
+        and windowed as v0.89's.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: with a record
+        in artifacts/release-v0.89.1/, run status_evidence_check.py,
+        issue_closure_check.py --release v0.89.1 and loop_conformance_check.py
+        v0.89.1 on main dd2b791a and report which release each one reads.
+        CITATION: #1622 is the patch this tooling was fixed for. The number names
+        where it was analysed, not an open scope. The compiler change
+        delivered for #1622 is RQ-89-MEMK64; this record is the tooling that lets
+        the patch carry that record, so it declares no separate scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-PATCHVER

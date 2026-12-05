@@ -5,19 +5,7 @@ artifacts:
     status: proposed
     title: "The three runtime words, or a precise statement of what the reporter must run"
     description: >
-        STILL OPEN and externally relayed. v0.83 read the gravity triple out of the object and
-        recorded a FALSIFIABLE prediction about which slots discriminate; no runtime value was
-        measured, and the drafted reply was surfaced for approval rather than posted. Conduct
-        rule four binds: a release whose only work on an externally reported, still-open defect
-        was hardening the oracle around it does not count as progress on it. The deliverable is
-        the three runtime words, or a precise statement of what the reporter must run to produce
-        them.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: `git grep -n "sp,#" -- artifacts/` and re-
-        read the recorded operand analysis BEFORE writing code. The expression is already PROVEN
-        FAITHFUL and everything addressable from the object is eliminated, so a lane that re-
-        derives the object is repeating finished work rather than advancing it.
+      The #1436 divergence record shall hold the runtime values of the accumulator slots `[sp,#200]`, `[sp,#216]` and `[sp,#192]`, each sampled at its own load pc.
     tags:
       - feature-loop
       - process

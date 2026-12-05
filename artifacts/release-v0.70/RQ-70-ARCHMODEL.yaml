@@ -4,50 +4,8 @@ artifacts:
   title: >-
     Feature-loop steps 1-2 (spar AADL -> WIT) are N/A again, carried on spar#445 — re-verified at
     the v0.70 cut, and the gate that could not SEE this filing is fixed in the same release
-  description: |-
-    CARRIED, NOT FORGOTTEN. #1136 exists because a step marked N/A for the same
-    reason three releases running is a backlog item rather than an exemption.
-
-    RE-VERIFIED AT THE CUT, not remembered. Observed 2026-09-18T21:13:53Z by
-    querying the issue directly:
-
-        spar#445  state=OPEN  updatedAt=2026-09-03T10:57:37Z  comments=0
-
-    Unmoved since the v0.68 and v0.69 cuts, which recorded the same updatedAt. If it
-    had moved, this artifact would stop being carried.
-
-    THE COUNT IS THE `carried-from` CHAIN, NOT A REMEMBERED ORDINAL. An ordinal
-    like "the fifth N/A" must not be asserted from memory; walk the chain.
-
-    THIS PARAGRAPH REGRESSED A RETRACTION, AND THE v0.70 COLD REVIEW CAUGHT IT. It
-    read "Release artifacts only exist from v0.63", which is FALSE:
-    `artifacts/release-v0.56.yaml` onwards exist, SEVEN minors earlier. That is not
-    a new error — RQ-69-ARCHMODEL retracted this exact sentence in its own text
-    ("That is FALSE — `artifacts/release-v0.56.yaml` onwards exist") — it came back
-    because this artifact was written from its predecessor's SHAPE rather than from
-    the predecessor's CORRECTION. A retraction that lives only in last release's
-    prose is one copy-paste away from being un-retracted.
-
-    The chain, walked rather than recalled:
-
-        v0.63 RQ-63-ARCHMODEL  (chain head, no carried-from)
-        v0.64 <- RQ-63   v0.65 <- RQ-64   v0.66 <- RQ-65
-        v0.67 <- RQ-66   v0.68 <- RQ-67   v0.69 <- RQ-68   v0.70 <- RQ-69
-
-    WHY THIS FILING NEARLY DID NOT EXIST, AND WHAT CHANGED. v0.69's cold review
-    found RQ-69-ARCHMODEL had LOST its `feature-loop` tag, so the artifact filed to
-    keep a deferral VISIBLE was itself invisible to the conformance gate, and the
-    release read DOES-NOT-CONFORM until a human caught it. This release checked the
-    tags against the predecessor BEFORE the cut rather than after — the gate reported
-    `DERIVED-FAIL: the only filed steps-1-2 decision is RQ-63-ARCHMODEL, scoped to
-    release v0.63 - NOT v0.70` while there was still time to file rather than while
-    tagging.
-
-    The deeper half is also addressed, from a different direction: ci.yml runs that
-    gate's UNIT TESTS and never the gate itself, which is why a tag-time-only check
-    could rot unnoticed. RQ-70-DONEWHEN and RQ-70-WINDOWVAC in this same release both
-    attack that class — a gate whose output nobody reads is indistinguishable from a
-    gate that passes.
+  description: >
+    The release cut shall record the observed state of spar#445 and the UTC date it was checked in this artifact's `verified-by` field.
   status: proposed
   release: v0.70
   tags:

@@ -5,49 +5,7 @@ artifacts:
     status: implemented
     title: "`FIELD_KEYS_DERIVED` sees ONE syntactic shape of ONE binding in ONE module, and the census check cannot see population SHRINKAGE"
     description: >
-      TWO FINDINGS AGAINST v0.73's OWN CORRECTIONS, from round 2.
-
-      (1) The AST walk requires exactly `Call(func=Attribute(value=Name('fields'),
-      attr='get'), args=[Constant(str)])`. A subscript, a non-literal key, a
-      differently-named local, or a read in ANOTHER script all escape.
-      DEMONSTRATED: a real new consumer `def _owner_of(art): f = art.get("fields")
-      or {}; return f.get("owner", "")` plus `owner:` at an artifact's top level
-      leaves `status_evidence_check` at rc=0 with `'owner' in FIELD_KEYS` False.
-      LIVE INSTANCE, not synthetic: `loop_conformance_check.py` reads
-      `(a.get("fields") or {}).get("issue")` and `.get("done-when")` — a shape
-      this walk cannot see. Those two keys are covered today only by COINCIDENCE,
-      because `status_evidence_check.py` happens to read them in the matching
-      shape.
-
-      `FIELD_KEYS_UNREAD = {"carried-from"}` is honest and bounded and is NOT the
-      problem — it names exactly the by-construction gap and why. The
-      undisclosed part is the SHAPE narrowness.
-
-      (2) The census check GATETRUTH shipped correctly replaced a tautology, but
-      it cannot see the population SHRINKING. Moving 7 of 8 v0.73 artifacts aside
-      leaves `_cut` correct and the census silent; the red comes entirely from
-      R10, and only because those artifacts already have delivery commits. At
-      PLANNING time — no delivery commits yet — the same shrink fires nothing.
-      GATETRUTH's fix is right about the failure mode it covers and does not
-      replace what the old vacuous pin claimed to cover.
-
-      DELIVERABLES. (a) Either widen the derivation to the shapes that occur, or
-      DISCLOSE the shape constraint the way `FIELD_KEYS_UNREAD` discloses its
-      own — the second is honest and cheap, the first is better. (b) Cover the
-      cross-module reads, starting with the live instance above. (c) A census
-      floor that fires on shrinkage at planning time.
-
-      OUTCOME. (a) and (b) ARE delivered. (c) IS NOT, and is declared so rather
-      than left silent: v0.74's round-1 cold review found it neither shipped nor
-      declined while this artifact read `implemented`. It is deferred to v0.75 —
-      and the same review found the identical shrinkage hole in THIS lane's own
-      fix (deleting an entry from FIELD_KEY_CONSUMERS, or emptying
-      FIELD_KEYS_UNREAD, narrows R13 silently and nothing reds), so the two
-      belong in one lane rather than being patched one file at a time.
-
-      WHAT WOULD MAKE THIS WRONG. A general "any `.get` on anything named like
-      fields" walk will over-match and pin keys that are not artifact fields.
-      Measure the false-positive rate over the live tree BEFORE shipping (a).
+      `scripts/status_evidence_check.py` shall derive `FIELD_KEYS` from the artifact-field reads in every module listed in `FIELD_KEY_CONSUMERS`.
     tags:
       - process
       - feature-loop

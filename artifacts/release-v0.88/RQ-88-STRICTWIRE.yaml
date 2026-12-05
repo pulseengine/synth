@@ -5,17 +5,7 @@ artifacts:
     status: implemented
     title: "The workflow strictness check runs from a workflow that survives a broken ci.yml"
     description: >
-        The workflow strictness check refuses the duplicate-key splice that made four
-        pushes run no CI, and is wired into nothing. A check inside ci.yml cannot catch
-        a ci.yml that does not parse, but a separate workflow can, and one such workflow
-        did run on every broken sha.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers:
-        Plant a duplicate run key in ci.yml on a scratch branch, push it, and list which
-        workflows produce jobs; if any existing workflow already runs the strictness
-        check and reds, the lane is moot.
-        CITATION: #1552 is where the wiring gap was measured. The number names where the matter was analysed, not an open scope.
+      A workflow other than `ci.yml` shall run the workflow strictness check and go red when `ci.yml` contains a duplicate key.
     tags:
       - feature-loop
       - process

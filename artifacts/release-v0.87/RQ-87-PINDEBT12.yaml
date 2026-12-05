@@ -5,12 +5,7 @@ artifacts:
     status: implemented
     title: "A suppression table added under a non-matching name cannot escape the ledger silently"
     description: >
-        The RENAME is caught; the ADDITION of a table under a non-matching name escapes
-        with the pin counts unchanged. The criterion is stated but the escape is live.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Add a table under a non-matching
-        name; if the ledger now reds, the escape is closed and the lane is moot.
+      The claim-check suppression-table scan shall fail on a suppression-shaped dict or set binding outside the `KNOWN`/`PINNED` name pattern that has no written classification.
     tags:
       - feature-loop
       - process

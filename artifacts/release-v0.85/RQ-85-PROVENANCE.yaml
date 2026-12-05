@@ -5,20 +5,7 @@ artifacts:
     status: proposed
     title: "A figure in a shipped record is pinned to an ancestor of the default branch"
     description: >
-        NEW, from v0.84, where it cost a correction. Figures in the cold-review record were pinned to
-        a lane head that is NOT an ancestor of the default branch, because the lane was squash-merged
-        and the pre-squash head survives only as an unreferenced object. A reader cannot check such a
-        figure at all: the commit is not reachable from anything shipped.
-
-        SQUASH MERGING GUARANTEES THIS FOR EVERY LANE HEAD, which makes it a structural property of
-        this repository's merge strategy rather than one lane's mistake. The deliverable is a check
-        that any commit cited in a shipped record is PROVEN an ancestor of the default branch, and
-        that proof is run rather than assumed — the same discipline the theme demands of populations.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a legitimate outcome, reported with numbers: take every commit cited in the last two cold-review records and test ancestry mechanically.
-        If all of them are already ancestors the defect is not live and this lane is moot. Carry a
-        POSITIVE CONTROL — a known non-ancestor, such as the v0.84 lane head — because an ancestry
-        check that passes everything is indistinguishable from one that tests nothing.
+      The release review record check shall fail on any cited commit that resolves and is not an ancestor of the default branch.
     tags:
       - feature-loop
       - process

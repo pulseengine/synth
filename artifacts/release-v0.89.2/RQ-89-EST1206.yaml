@@ -5,31 +5,7 @@ artifacts:
     status: implemented
     title: "The optimized path's branch-size estimator agrees with the encoder on every operand class, and every estimator-resolved branch landing is validated at compile time"
     description: >
-        #1206: on the default optimized Thumb-2 path (self-contained
-        cortex-m3/m4/m4f/m7/m7dp/m55, every Thumb-2 Cortex-M profile --target
-        accepts), a do-while `br_if` back-edge landed 6 bytes
-        short whenever the loop condition's SetCond was allocated to R8. The
-        branch landed after the loop's increment, so any loop needing a second
-        iteration hung, and the compile exited 0 with no warning. ir_to_arm
-        resolves branch displacements by summing estimate_arm_byte_size, a
-        hand-written copy of the encoder's size rules; it sized `SetCond
-        { rd: R8 }` at 6 bytes against the encoder's 10 (`ite; mov.w; mov.w`)
-        and `cmp r8, #0` at 2 against 4 (`cmp.w`).
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: on the
-        v0.89.1 binary, run scripts/repro/optloop_backedge_1206_differential.py
-        (do-while loops on the self-contained default image, cortex-m3/m4/m4f/
-        m7/m7dp/m55, against wasmtime) and report how many runs hang or differ.
-        CITATION: #1206 is where the matter was analysed. The cortex-r5 (A32)
-        bytes this change moves are wrong before and after it. The cause is
-        the optimized path's numeric BOffset/BCondOffset (a Thumb halfword
-        displacement the A32 encoder reads as a word count), which is the
-        offset-unit mismatch #1641 names; open PR #1644 (Refs #1639 #1641)
-        retargets these numeric branches. PR #1646 judged it distinct from
-        #1639 and did not file it, but #1641 already tracked the mechanism.
-        This record delivers neither #1639 nor #1641. The numbers name where each matter was
-        analysed, not an open scope.
+      `scripts/repro/optloop_backedge_1206_differential.py` shall find every optimized-path do-while back-edge on every Thumb-2 Cortex-M profile matching wasmtime over 3840 of 3840 emulations.
     tags:
       - feature-loop
       - codegen

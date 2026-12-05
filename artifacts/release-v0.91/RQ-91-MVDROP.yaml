@@ -5,56 +5,7 @@ artifacts:
     status: implemented
     title: "An ARM function returns its wasm stack top, a multi-result call is refused, and a void call_indirect pushes no result"
     description: >
-        SILENT MISCOMPILE, found by the IMAGEBUILDER lane's execution sweep
-        (RQ-91-IMAGEBUILDER), which ran tests/fixtures/multivalue_call_select/
-        control_call_drop.wat for the first time: `(func $two (result i32 i32)
-        i32.const 10 i32.const 20) (func (export "f") (result i32) call $two
-        drop)` returned 20 where wasmtime returns 10, on every ARM path. The
-        fixture was written for #329/#330 as a "should compile" control, and
-        nothing executed it. Diagnosis found three defects, not one, and the
-        largest needs neither a call nor multi-value.
-
-        D2, the OPTIMIZED path (the default for every self-contained cortex-m /
-        cortex-r5 function without a local call). Its epilogue returns
-        `last_result_vreg`, the last value PRODUCED, not the wasm stack top.
-        `drop` emits no IR, and a store / `local.set` / `global.set` consumes
-        without producing. So `x; y; drop` returned y, and the `mem::take`
-        shape (store p, load it back, store 0, return the load) returned 0. An
-        i64 `drop` popped ONE slot of the lo/hi pair (D2b). RV32 and aarch64
-        return the correct value on every such shape.
-
-        D1, both ARM selectors. A call to a function (or a call_indirect of a
-        type) with MORE THAN ONE result pushed one value. The callee's
-        multi-value return convention is unspecified and leaves only its last
-        result in R0 (#1450). A consumer that never underflows the short model
-        compiled: `drop` (then the empty stack's epilogue returned the stale
-        R0), `local.tee; drop`, an `if` arm, a forwarding function, a
-        call_indirect. RV32 (#871) and aarch64 (#851) already refuse it.
-
-        D1c, the ARM direct selector. The #1210 void-callee rule covered `call`
-        only; a VOID call_indirect pushed a phantom result, so `i32.const 5;
-        i32.const 0; call_indirect (type $void)` returned the callee's R0.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
-        refutation is a legitimate outcome, reported with numbers:
-        `synth compile tests/fixtures/multivalue_call_select/control_call_drop.wat
-        --target cortex-m4 --all-exports -o x.elf`, boot x.elf through its own
-        Reset_Handler with self_contained_boot_sweep_1189_differential.py's
-        Image class and call `f`; then compile `(module (memory 1) (func
-        (export "take") (param i32) (result i32) i32.const 16 local.get 0
-        i32.store i32.const 16 i32.load i32.const 16 i32.const 0 i32.store))`
-        the same way and call `take(p)`. f = 10 and take(p) = p (wasmtime's
-        values), or a refusal of `f`, refutes it.
-
-        MEASURED 2026-11-10 on main d2094ca4, release build: LIVE. f returned
-        20 (0x14) on all 12 argument vectors; take returned 0 on the 10
-        vectors whose first argument is non-zero (2 match because p = 0).
-
-        CITATION: #1450 is where the multi-value RETURN convention was
-        analysed (an exported multi-result function returns by an unstated
-        convention and never writes a return area). This record refuses the
-        CALLER side of that convention. The export side #1450 names is not
-        touched, so the record OUTLIVES the issue rather than closing it.
+      On every ARM path, synth shall return the same wasm stack top as wasmtime for each of the 30 cases of `scripts/repro/stack_top_return_rq91_differential.py`, including results produced before a drop, store or local/global set.
     tags:
       - feature-loop
       - bug

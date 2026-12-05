@@ -5,34 +5,7 @@ artifacts:
     status: implemented
     title: "The published synth-backend MPU model encodes each PMSAv7 region at its own size, not twice it"
     description: >
-        SILENT DEFECT in a PUBLISHED library API (#1677), found by the
-        RQ-91-MPUENFORCE design lane. `MPURegion::rasr()` in
-        crates/synth-backend/src/mpu.rs wrote the `MPUSize` discriminant,
-        which is log2(bytes), straight into the PMSAv7 `MPU_RASR.SIZE`
-        field. ARMv7-M decodes that field as a region of 2^(SIZE+1)
-        bytes, so every region was programmed one power of two LARGER
-        than intended: a 64 KiB tenant region became 128 KiB and covered
-        the adjacent memory. The unit test `test_mpu_rasr_generation`
-        asserted the wrong value (16 for 64 KiB). The `synth` binary does
-        not link this module and synth emits no MPU programming on any
-        path (#1145, #1284), but `synth-backend` is published to
-        crates.io (scripts/publish.rs). `MPUAllocator::generate_init_code`
-        also enables the MPU with PRIVDEFENA set, which nothing documented.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
-        refutation is a legitimate outcome, reported with numbers: on
-        main, compute `(MPURegion::new(0, 0x2000_0000,
-        MPUSize::Size64KB).rasr() >> 1) & 0x1F` and compare it with CMSIS
-        `ARM_MPU_REGION_SIZE_64KB` (0x0F, ARM-software/CMSIS_5
-        CMSIS/Core/Include/mpu_armv7.h). QEMU's `get_phys_addr_pmsav7`
-        decodes the field the same way (`rsize++`).
-
-        MEASURED 2026-11-08 on main eab66646: LIVE. The field is 16
-        (0x10), which the hardware reads as 128 KiB; for 32 B it is 5
-        against CMSIS 0x04.
-
-        CITATION: #1677 is where the matter was analysed. The number
-        names where it was analysed, not an open scope.
+      `MPURegion::rasr()` in `crates/synth-backend/src/mpu.rs` shall encode each of the 28 `MPUSize` variants with a SIZE field equal to the CMSIS `ARM_MPU_REGION_SIZE_*` value, as checked by `rasr_size_field_matches_cmsis_for_every_variant_1677`.
     tags:
       - feature-loop
       - bug

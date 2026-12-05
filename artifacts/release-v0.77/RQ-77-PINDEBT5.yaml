@@ -5,25 +5,7 @@ artifacts:
     status: proposed
     title: "Pin debt, fifth consecutive measurement — no pin closed, and an audit of whether a CLOSED pin would even be noticed"
     description: >
-      The known-open pin count is a ratchet that must fall. It has not moved since
-      v0.74.0, and v0.76 reported that plainly rather than waving it off. This lane
-      measures it again and either closes a pin or reports the refusal with the
-      candidate it rejected and why.
-
-      The live value is NOT restated in this description. Read it from `claims.yaml`
-      on the tree being cut, with `claim_check.py claims.yaml --metric`; a second copy
-      of a pinned number in prose is how the "first reduction" falsehood survived
-      v0.74 in four places at once, including inside a 75/75-passing ledger.
-
-      WHY IT IS FILED RATHER THAN ASSUMED: a release that ends with more pins than it
-      began is red, and adding a pin is paid for by closing one or by a written
-      waiver. Filing the measurement keeps the debt VISIBLE to the conformance gate
-      instead of becoming an exemption by habit.
-
-      REFUTING COMMAND: derive the pin count from the oracle sources at the v0.77 cut
-      rather than reading the previous release's figure. A count quoted from the last
-      release is the "number invalidated by the edit that writes it" class, which
-      v0.76 hit when a LATER lane in the same release moved a shared file's count.
+      Each synth release cut shall record the `known_open_pins` entry count and case count derived by `claim_check._pin_table`, with the delta from the previous release.
     tags:
       - process
       - carried

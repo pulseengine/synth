@@ -5,37 +5,7 @@ artifacts:
     status: implemented
     title: "A value pending below an ARM div/rem expansion, and the op's own operands, survive it"
     description: >
-        SILENT MISCOMPILE, filed as #1721. On ARM Thumb-2 (`--relocatable`,
-        cortex-m4 and cortex-m7dp), with an i64 pending on the operand stack
-        below an i32 `div_s` or `rem_u`, the function returned a wrong i64:
-        div_s(1000003, 7) gave 0xffffffffedc62199 where wasmtime gives
-        0x117434.
-
-        THE MECHANISM, measured from the emitted code on main 34781a8c. The
-        issue read it as the pending i64 being overwritten. It is not: the
-        pending pair (r6:r7) is intact. The div_s INT_MIN guard temp lands on
-        the division's own dividend, the popped param alias r0 (`movw r0, #0;
-        movt r0, #0x8000; cmp r0, r0; ...; sdiv r8, r0, r1`), so the quotient
-        is INT_MIN / divisor; rem_u's UDIV quotient temp lands on the dividend
-        the same way. This is the #1712 class: a scratch written before the
-        op's popped operands are read again, allocated in `select_with_stack.rs`
-        with only `live_params` reserved. The pending i64 only moved the
-        round-robin cursor onto r0. Values still on the stack were always
-        reserved (`stack_live_regs` reserves both halves of an i64 pair).
-
-        THE FIX is the #1712 fix (branch v091-brdiv-1712, a65c116c): the
-        i32.div_s guard temp, the i32.rem_s/i32.rem_u quotient temps and the
-        i32.rotl RSB temp reserve the popped operands. This record adds no
-        code change on top of it. What it adds is the class oracle that
-        refutes the "pending value" reading over every temp-using ARM
-        expansion.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact:
-        `python3 scripts/repro/pending_below_temp_1721_differential.py` with
-        SYNTH set to the binary under test. Any wrong vector or declined export
-        refutes it.
-
-        MEASURED 2026-11-13 on main 34781a8c: LIVE.
+      `synth compile` for cortex-m4 and cortex-m7dp shall return the wasmtime value from every ARM expansion that uses internal temps while an i32 or i64 value is pending below it, as executed by `scripts/repro/pending_below_temp_1721_differential.py`.
     tags:
       - feature-loop
       - bug

@@ -5,17 +5,7 @@ artifacts:
     status: proposed
     title: "The remaining falcon skip is lowered, or re-measured honestly as not lowered"
     description: >
-        The reporter's optimized module still skips one function at the last measured
-        release, on float register exhaustion after the slot pool has grown. Either a
-        lowering ships, or the pressure is re-measured at this release's binary on the
-        reporter's own module, with its digest matched.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers:
-        Re-fetch the reporter's attachment only with the maintainer's approval, match
-        the published digests, and compile it at this release's binary; if nothing is
-        skipped, the defect has moved.
-        CITATION: #1318 is the reporter's open issue. The number names where the matter was analysed, not an open scope.
+      `synth compile` shall lower every export of the reporter's optimized falcon module, with zero skipped functions.
     tags:
       - feature-loop
       - process

@@ -5,12 +5,7 @@ artifacts:
     status: implemented
     title: "Every self-test subject is covered, or its non-coverage is stated with a reason"
     description: >
-        EIGHT uncovered subjects named; FIVE cross a process boundary, ONE has a pure
-        fixture branch, and TWO are genuinely coverable — one of them the known vacuity.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Leave-one-out again; if a previously-
-        uncovered subject now reds, the sweep's own population moved.
+      The vacuity sweep shall partition its GREEN-undetected subjects into self-test-named and not-named classes whose counts sum to the GREEN-undetected total.
     tags:
       - feature-loop
       - process

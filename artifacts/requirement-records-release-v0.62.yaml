@@ -1,0 +1,715 @@
+# Narrative records split from the requirements in artifacts/release-v0.62.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-62-CLAIMCHECK-REC
+    type: system-arch-component
+    title: "Record: Claim Check is the last required context with no system dependency still queueing against the GitHub-hosted quota"
+    status: implemented
+    description: >
+      The named residual of RQ-61-CICAP, carried forward as an artifact so the
+      next increment does not rediscover it — which is what that artifact's own
+      residual asked for.
+
+      State at v0.61.0: 4 of 9 required contexts run self-hosted (`Format`,
+      `Version Pin Sweep` on `light`; `Rivet Validation`, `Clippy` on
+      `rust-cpu`). Five still queue against the GitHub-hosted quota: `Test`,
+      `Bazel`, `Z3`, `Kani` — each a genuine per-toolchain question (apt llvm,
+      bazel+nix, z3, kani) — and `Claim Check`, which is the different case.
+
+      `Claim Check` is PYTHON, not cargo, so it fell outside RQ-61-CICAP's
+      "plain-cargo" predicate. But it has NO system-package install — its only
+      setup is a guarded `python3 -c "import yaml" || python3 -m pip install
+      --user pyyaml` — and two other python required jobs already run
+      self-hosted. It was not moved in v0.61 for TIMING, not principle: it is a
+      required context and the artifact closed during a release assembly, where
+      moving one is gratuitous risk. That reason has expired.
+
+      THE MEASUREMENT DISCIPLINE IS THE POINT, and it is written here because
+      v0.61 got it wrong twice on this very issue. Both errors were the same:
+      reading a RATE off a single INSTANT and promoting it to a property of the
+      POOL — `rust-cpu` "7/7 saturated" was a merge-wave transient (10 samples
+      over ~9 min with runs queued show all 12 runners idle), and "~2x slower"
+      came from a different job (Clippy measured 70s vs 77s/63s/71s,
+      equivalent). Any claim in this increment must cite a SAMPLED WINDOW WITH
+      QUEUE DEPTH, never a point reading, and `Claim Check` must be measured on
+      its OWN numbers rather than inheriting Clippy's — it has `fetch-depth: 0`
+      and a different working-set shape.
+
+      SAFETY, unchanged from increment 2 and restated because it is a REQUIRED
+      context: keep the job NAME identical so the context still REPORTS. A
+      failure blocks PRs; only a renamed or never-running context DEADLOCKS
+      them. Rollback is a revert, whose own CI runs the reverted config.
+
+      REDUNDANCY IS A SEPARATE AXIS FROM CAPACITY, and this artifact now owns
+      the invariant because a live incident proved the two are not the same
+      thing. On 2026-09-02 the `light` pool had EXACTLY ONE runner
+      (rust-cpu-runner-8) and it went offline. Two REQUIRED contexts —
+      `Format` and `Version Pin Sweep` — were routed there, so both were
+      assigned to a dead machine, sat 600s, and failed having executed ZERO
+      steps. Branch protection needs a required context to PASS; a dead pool
+      cannot produce one, so NOTHING IN THE REPO COULD MERGE. It was resolved
+      at the fleet level (the runner returned and two `rust-cpu` machines
+      gained the `light` label, so `light` now has 3), not in this repo.
+
+      WHY EVERY MEASUREMENT IN #1062 MISSED IT: they all asked "is this pool
+      IDLE?". `light` was idle, which reads as healthy. None asked "HOW MANY
+      MACHINES CAN SATISFY THIS LABEL?" — and idle and unavailable are
+      indistinguishable in a utilisation reading. That is the third variant of
+      the same error this issue has produced (the first two were reading a rate
+      off a single instant, in opposite directions).
+
+      SO THE INVARIANT, to be enforced rather than remembered: a REQUIRED
+      context must not target a label satisfiable by fewer than two ONLINE
+      runners. Any retarget in this artifact must demonstrate the destination
+      label's online-runner count, not merely that the pool was idle. Red-first
+      is available and cheap: point the check at a single-runner label and it
+      must refuse.
+
+      NOT IN SCOPE: `Test`/`Bazel`/`Z3`/`Kani`. Each needs its toolchain proven
+      on the pool first, and `Test` in particular runs `sudo apt-get install`,
+      which no self-hosted job in this repo does.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-CLAIMCHECK
+
+  - id: RQ-62-EMBEDDER-REC
+    type: system-arch-component
+    title: "Record: The --relocatable embedder layout contract is only half-written: R9 is specified, the linear-memory base is not, and an integrator is blocked on the difference"
+    status: implemented
+    description: >
+      #1131, and it is the highest-signal item on the tracker because it did
+      not come from us. jess is running a real 5-stage `--relocatable` cascade
+      object on an emulated RT1176 — the whole documented remedy chain lowers
+      cleanly, exit 0 — and stopped at the one part of the contract that is not
+      written down. They asked rather than reverse-engineering it from
+      disassembly, which is the right call and one we should not have made
+      necessary.
+
+      A USER BLOCKED ON OUR DOCS OUTRANKS A DEFECT WE FOUND OURSELVES. synth
+      declines loudly, proves what it emits, and pins what it claims — and none
+      of that reaches an embedder who cannot tell which register holds the
+      linear-memory base.
+
+      What exists: R9 (globals base) is specified. What does not: the
+      linear-memory base register and its expected value, the globals region's
+      relationship to it, the stack's placement relative to both, and which of
+      these the embedder chooses versus which synth fixes.
+
+      DERIVE IT FROM THE EMITTER, DO NOT WRITE IT FROM MEMORY. The reserved-
+      register set and the base value are knowable from the code that emits
+      them, and a hand-written contract that drifts from the emitter is exactly
+      the class #1080 punished 98 files for. The document must cite the code
+      that establishes each fact, and something must fail when they disagree —
+      a contract nobody can check is a claim, not a contract.
+
+      SCOPE BOUND: this is the CONTRACT for what synth already emits. It is not
+      a new capability, not a layout change, and must not move a single emitted
+      byte. If writing it down reveals that the contract is under-determined —
+      that two code paths disagree, or a value is incidental rather than
+      guaranteed — that is a FINDING and outranks the document.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-EMBEDDER
+
+  - id: RQ-62-FEDAUTH-REC
+    type: system-arch-component
+    title: "Record: The federated-graph job validated nothing for 17 hours because GitHub rate-limits anonymous clones from datacenter IPs"
+    status: implemented
+    description: >
+      #1143. The `Rivet Federated Graph (advisory)` job failed before it
+      validated, on every commit from 2026-09-03 04:00 to 21:25:
+
+        Sync externals (clones the 7 sibling repos)             failure
+        Validate the federated graph                            skipped
+        Non-vacuity guard — resolution must actually have run    skipped
+
+        error: git clone failed: Cloning into './.rivet/repos/gale'...
+        fatal: could not read Username for 'https://github.com'
+
+      THE ERROR ACTIVELY MISLEADS AND I READ IT WRONG TWICE. It looks like a
+      permissions failure. All seven siblings are PUBLIC (verified: gale, scry,
+      loom, meld, kiln, jess, spar all private=false), so an anonymous clone
+      needs no credentials at all. git only prompts for a username AFTER the
+      transport refuses it — GitHub returned a throttled response to an
+      ANONYMOUS request, and on a tty-less runner the fallback to interactive
+      auth surfaces as "No such device or address".
+
+      The cause is a RATE LIMITER on unauthenticated traffic, which bites
+      hardest from datacenter address space — exactly where the self-hosted
+      fleet lives. Independently corroborated: the same limiter hit unrelated
+      infrastructure elsewhere in the same window, which is stronger evidence
+      than inference from one log.
+
+      FIXED IN PR #1144 by authenticating FOR QUOTA, NOT FOR ACCESS.
+      GITHUB_TOKEN is repo-scoped and that is fine — what is needed is the
+      authenticated rate limit, not cross-repo permission. The url.insteadOf
+      rewrite is applied inside the step and removed on exit rather than
+      persisted on a shared self-hosted runner.
+
+      THE PASSES DO NOT PROVE THE FIX, and this is recorded so nobody later
+      claims they did. Measured: #1141 and #1142 passed WITHOUT the fix at
+      21:25, while #1140 failed without it at 06:14 and #1144 passed with it at
+      21:29. Every failure sits inside one contiguous window and everything
+      outside it succeeds. The limiter eased on its own. The fix is still
+      right, for a reason those passes do not demonstrate: it removes the
+      dependence on which side of a window a run lands.
+
+      AN INTERMITTENT LIMITER IS WORSE FOR SIGNAL THAN A PERMANENT ONE. A job
+      that flaps teaches maintainers to stop reading it — which is exactly what
+      happened here. I described this job's failure from memory twice in the
+      org-wide review and was wrong both times (once attributing it to dangling
+      `traces-to` refs my LOCAL rivet reports, once to my own v0.62 scoping
+      commit, whose YAML cannot affect a git clone).
+
+      WHAT THE JOB GOT RIGHT AND KEEPS: it is advisory, so nothing was blocked,
+      and it FAILS CLOSED — the non-vacuity guard was SKIPPED rather than
+      passing vacuously, which is the #1012 lesson working exactly as designed.
+
+      SAME CLASS AS #1062: GitHub's own limits are the binding constraint, not
+      our configuration. There the self-hosted fleet sat idle while the
+      GitHub-hosted quota queued for hours; here public repos were unclonable
+      from that same fleet. Both are cheaper to solve once at org level than
+      seven times per repo, which is the ask carried into #1132's temper review.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-FEDAUTH
+
+  - id: RQ-62-FLOORTIGHT-REC
+    type: system-arch-component
+    title: "Record: The summed emulation ratchet enforced 1,892 below what it declared — an oracle could lose ALL its execution and stay green"
+    status: implemented
+    description: >
+      Found while cutting v0.62, on THIS RELEASE'S OWN NEW ORACLE, and filed
+      because the release-review that found it is not a durable artifact.
+
+      `oracle_wiring_check.py --min-emulation-floor N` is the #910 ratchet.
+      Its own failure text states its purpose: "An oracle lost execution, or a
+      floor was lowered." It enforced `322754` in ci.yml against a DECLARED
+      total of `324640` at v0.61.0 and `324646` at the v0.62 candidate —
+      1,892 emulations of slack. That is larger than most single oracles
+      declare, so an oracle could stay present, stay wired, stay referenced,
+      and drop to ZERO executions while the gate built to notice exactly that
+      reported green.
+
+      DEMONSTRATED, not reasoned about, in an isolated worktree:
+
+        mutation 1  delete scripts/repro/mem_isolation_red_1145.py whole
+                    -> exit 1, but by the DANGLING-CI-REFERENCE check
+                       ("references ... which does NOT exist"), NOT the floor:
+                       the total fell only 324646 -> 324640, still above
+                       322754. Two mechanisms guard this set and they catch
+                       DIFFERENT failures; only one of them is the ratchet's
+                       job, and it was the one that could not fire.
+
+        mutation 2  the oracle stays wired and declares `emulations >= 0`
+                    -> exit 0. GREEN. The ratchet's own stated failure mode,
+                       invisible.
+
+        after the fix, replaying mutation 2
+                    -> exit 1, "check-floor RATCHET BROKEN: summed floors
+                       324640 < recorded minimum 324646"; the unmutated tree
+                       stays exit 0, so the new floor is correct and not
+                       merely stricter.
+
+      THIS IS #1113 ONE LEVEL UP, and that is the reason to file it rather
+      than fix it quietly. RQ-61-ORACLEFLOOR was INTRA-oracle: a single
+      oracle's decline half contributes zero to its own `emulations` floor, so
+      that half could be deleted while the oracle stayed green (fixed
+      per-oracle in #1112 with in-script `refusals: N` floors). This is
+      INTER-oracle: the summed ratchet sat below the summed declarations, so
+      any oracle's EXECUTING half could shrink by up to 1,892 and the
+      aggregate stayed green. Same sentence — THE FLOOR CANNOT SEE PART OF
+      WHAT IT ASSERTS — at the individual and the aggregate scale, found one
+      release apart. The per-oracle fix was correct and did not imply the
+      aggregate was tight; nobody checked, because every gate reporting on
+      this floor reports that it is PRESENT AND WIRED, never that it is TIGHT.
+
+      THE SLACK WAS INHERITED, NOT INTRODUCED HERE. It had simply never been
+      tightened when oracles landed — the ledger moved up in steps that were
+      always smaller than the drift. So the fix is not a number but an
+      INVARIANT: the enforced floor must EQUAL the declared total, pinned
+      verbatim in claims.yaml, so there is no slack to hide in and a landing
+      oracle must bump both in the same PR. That is the same
+      no-current-plus-slack discipline the subtraction ratchets already use.
+
+      WORTH RECORDING ABOUT THE MECHANISM: claims.yaml's
+      SYNTH-ORACLE-CHECK-FLOORS-910-CI verbatim pin caught the edit (57/58)
+      before it could ship silently. The pin cannot tell a tightening from a
+      loosening — it only forces the movement to be VISIBLE in the PR that
+      causes it, which is exactly what it is for.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-FLOORTIGHT
+
+  - id: RQ-62-LOOPCONFORM-REC
+    type: system-arch-component
+    title: "Record: Release authorization is now standing and CONDITIONAL on the feature loop — so loop conformance must be derivable, not asserted by whoever is cutting"
+    status: implemented
+    description: >
+      The maintainer granted STANDING approval (2026-09-02) to cut and tag every
+      release, replacing per-release approval, with one condition: "yes it
+      stands for all releases IF they run through the feature loop."
+
+      THE CONDITION IS THE ENTIRE POINT, AND IT IS CURRENTLY UNCHECKABLE. Today
+      the only evidence a release ran the loop is that whoever cut it says so in
+      the release notes. A standing authorization gated on a self-assessment is
+      precisely the shape this project has spent two releases removing:
+
+        #1085  evidence that could not fail on the failure it defines
+        #1091  a gate that printed instead of asserting
+        #1113  a floor blind to half its own oracle
+        #1119  a rule blind to a whole delivery-commit shape
+        #1133  a gate whose scope excluded the file recording programme status
+
+      Adding a sixth instance — at the exact point where human approval was
+      just removed — would be the worst possible place to put one.
+
+      DERIVE CONFORMANCE FROM ARTIFACTS THAT ALREADY EXIST. Every step of the
+      loop already leaves a machine-readable trace; nothing new needs inventing,
+      only joining:
+
+        step 3  rivet          artifacts/release-vX.Y/ populated; statuses
+                               evidenced (status_evidence_check already does
+                               this — the join is what is missing)
+        step 4  oracle-gated   oracle_wiring_check green; the release's own
+                               repro scripts wired
+        step 5  witness MC/DC  the mcdc gate RAN on the release commit and its
+                               BRANCH_POPULATION pins held
+        step 6  sigil          the TAG's `Signing E2E` workflow concluded
+                               success (v0.61.0: it did)
+        step 7  clean-room     an independent cold review ran BEFORE the tag,
+                               with its findings recorded (v0.61.0: no
+                               blockers, 2 SHOULD-FIXes, both fixed pre-tag)
+        step 8  release-exec   pin sweep OK, PR-head-vs-merge diff = 0 lines,
+                               every published crate verified live
+
+      STEPS 1-2 ARE THE HARD PART AND MUST NOT BE QUIETLY PASSED. spar/WIT have
+      been recorded N/A every release and were never filed until #1136. The
+      loop's own rule is that a recurring N/A is a BACKLOG ITEM, not an
+      exemption — and the precedent proves it: witness MC/DC was N/A four
+      releases running, filed as #912, and #978 made it REAL. So this check
+      must treat an N/A as a FILED, REFERENCED decision, never as a blank.
+
+      RED-FIRST, and it is cheap: v0.61.0 conformed on steps 3-8, so it is the
+      GREEN corpus. The RED corpus is any earlier release that did not — v0.57
+      and earlier predate the witness gate entirely, so a conformance check
+      must FAIL when pointed at them. A check that passes on every release ever
+      cut is not checking anything.
+
+      SCOPE BOUND, stated because this could sprawl: this does NOT re-litigate
+      what the loop should contain, and does NOT gate the merge path. It
+      answers exactly one question — "did THIS release run the loop?" — at
+      exactly one moment, before a tag.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-LOOPCONFORM
+
+  - id: RQ-62-MEMISOLATE-REC
+    type: system-arch-component
+    title: "Record: Per-memory MPU isolation is unreachable BY CONSTRUCTION — multi-memory and MPU programming live on mutually exclusive paths, and memory 1 has no bounds-check story on any profile"
+    status: implemented
+    description: >
+      #1145, filed by gale because synth's own refusal text was doing tracker
+      duty: it names "#406 phase 2" as the blocker and #406 is closed with no
+      open issue behind it. Every claim REPRODUCED on current main (0.61.0),
+      not merely on the 0.60.0 they tested.
+
+      THE STRUCTURAL GAP. The two halves of hardware isolation are on
+      mutually exclusive paths:
+
+                          multi-memory        MPU programming (RBAR/RASR)
+        --relocatable     supported           host owns startup — none emitted
+        self-contained    declined (one R11)  synth emits the reset handler
+
+      There is no invocation producing both, so per-memory MPU isolation is
+      unreachable BY CONSTRUCTION rather than merely unimplemented. Verified:
+      `--safety-bounds mpu` on a 2-memory module exits 1 with exactly that
+      explanation.
+
+      THE REFUSAL IS RIGHT AND IS NOT WHAT NEEDS FIXING. gale says so first:
+      accepting the flag and emitting no MPU programming would be a SILENT
+      NO-OP ON A MEMORY-SAFETY CONTROL, the worst available outcome. Nothing
+      here relaxes it.
+
+      THE BIGGER FINDING, which gale noted in passing and which outranks the
+      MPU headline: MEMORY 1 HAS NO BOUNDS-CHECK STORY ON ANY PROFILE.
+      Reproduced — `--safety-bounds software` and `--safety-bounds mask` both
+      SKIP `read_b` (the memory-1 access) and then correctly fail via #952
+      rather than shipping a partial object:
+
+        --safety-bounds software  exit=1  no object  skipping 'read_b'  #952
+        --safety-bounds mask      exit=1  no object  skipping 'read_b'  #952
+
+      So multi-memory phase 1 shipped with a real capability (verified: 2
+      memories, `__synth_wasm_data_1` present, memory 1 addressed through a
+      linker-placed symbol) that is USABLE ONLY UNCHECKED. A module touching
+      memory 1 either compiles with no bounds checking at all, or does not
+      compile. That is a compliance-envelope fact and belongs in the envelope
+      section, not only in an issue.
+
+      DOWNSTREAM: sole blocker for gale v0.5.0 (gale#138, isolation /
+      multi-tenancy). REQ-OS-MPU-001 requires each tenant's linear memory in a
+      distinct MPU-protected region. gale has been carrying `blocked-synth-404`
+      and is re-pointing at this issue, since #404 was the design question
+      (answered, Model A, 2026-07-15).
+
+      THREE OPTIONS, gale's, with no stake in which: (1) self-contained
+      multi-memory — synth emits the reset handler and programs a region per
+      memory; (2) a relocatable path that EMITS the MPU programming as a
+      callable init routine plus a region table, the host calling it from its
+      own startup; (3) emit the region table as DATA ONLY
+      (`__synth_mem_base_N` / `__synth_mem_size_N`) and let the embedder
+      program the MPU.
+
+      OPTION 3 IS SMALLEST AND CARRIES A COST THIS RELEASE ALREADY NAMED. It
+      would unblock the v0.5.0 demonstrator without committing synth to owning
+      startup on the relocatable path — and there is precedent, since the
+      object already carries `__synth_wasm_data_1`. But it makes the embedder
+      TRUSTED for a memory-safety control, and RQ-62-VERIFYEMBED exists
+      precisely because the embedder side has NO GATE: jess conformed to the
+      existing register contract correctly by luck, twice, and was green both
+      times. Adding an unrefused obligation on a SAFETY control is a larger
+      version of that. If option 3 is taken it should ship WITH the
+      conformance check, not before it.
+
+      THE ORACLE IS ALREADY WRITTEN, by gale, and it is the right shape: "a
+      two-tenant image where tenant A writes outside its region and the write
+      lands in tenant B's memory instead of faulting." That is a red-first
+      EXECUTION criterion, not a compile-time assertion — exactly what the
+      reach gating rule (RQ-62-REACH) demands of any increment that widens
+      what synth accepts. gale has offered to prototype against a branch.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-MEMISOLATE
+
+  - id: RQ-62-REACH-REC
+    type: system-arch-component
+    title: "Record: Reach is part of correctness — AArch64 accepts 1.6% of real modules, and multi-memory has been a Wasm 3.0 standard since 2025-09-17"
+    status: proposed
+    description: >
+      VCR-REACH-002, scoped to a release for the first time. CLAUDE.md's North
+      Star extension states the argument and this release exists to act on it:
+      "A proof about input we refuse is worth nothing."
+
+      Measured on 805 REAL-WORLD modules (#1017 — toolchain output and
+      wasm.directory components, not spec fixtures):
+
+        ARM      531 / 805   66 %
+        RV32     113 / 805   14 %
+        AArch64   13 / 805    1.6 %
+
+      A verified compiler that accepts 1.6 % of real AArch64 input is verified
+      about almost nothing. The top blocker (~121 modules, and 88 of 101 real
+      components) is AArch64 import dispatch — which is synth's OWN ARM
+      `--relocatable` undefined-symbol pattern ported, the same thing wasm2c
+      and Wasker do, and which #1017/RQ-60-A64IMPORT already landed for the
+      call and funcref-table shapes. The census should therefore be RE-RUN
+      before choosing the next blocker: the denominator moved under us, and
+      picking work off a stale acceptance number is the error this release is
+      trying not to make.
+
+      SECOND BLOCKER, and the reason the framing changed: MULTI-MEMORY (124
+      modules) became a **Wasm 3.0 standard on 2025-09-17**. Declining it is no
+      longer "we only implement standardized wasm" — it is declining the
+      standard. `VCR-MEM-002` exists `proposed` for the structural-isolation
+      lowering and is the natural home.
+
+      INCREMENT 1 IS MEASUREMENT, NOT IMPLEMENTATION: re-run the 805-module
+      census on v0.61.0 and publish the three acceptance rates with the blocker
+      histogram. Report and STOP. A moved number is as valuable a result as a
+      stalled one, and the ranked blockers are the input to every later
+      increment. gale was asked for this re-run on #1017; if their numbers
+      arrive first, use theirs and say so.
+
+      SCOPE DECIDED 2026-09-04, after a consumer argued against this being
+      the release's headline. jess (#1132) measured synth's reach at 100% for
+      the falcon cascade — 5/5 stages lowering on both cortex-m7dp and
+      cortex-m4f, executing bit-exact against relay's SIL reference on
+      emulated RT1176 — and said plainly: "the compile rate was never the
+      binding constraint. Publishing it as the headline risks optimizing the
+      number a flight consumer doesn't feel."
+
+      THAT IS CORRECT ABOUT JESS AND IS N=1. Their pipeline is curated on a
+      pinned toolchain; the 805-module census measures modules nobody curated
+      for us. The maintainer's test — "would it hurt anyone, or might others
+      be in need of it" — resolves the first half: reach work is additive, and
+      a consumer who has not filed yet cannot argue for it. Reach stays.
+
+      BUT THE SECOND HALF HAS A REAL ANSWER, AND IT IS NOT "NO". Reach can
+      hurt, and #1072 is the proof rather than the worry: its own framing is
+      that "increasing reach converts latent encoder defects into reachable
+      ones, and a backend that accepts 1.6% of real input has most of its
+      encoder untested by real programs". The release-invisible immediate-range
+      defect — a NULL table slot passing the §4.4.8 type check it must trap on
+      — was latent ONLY because those modules declined at module level before
+      reaching the encoder. Widening acceptance made it live. We found it by
+      going to look; a consumer would have found it by flying it.
+
+      SO THE GATING RULE, general rather than per-artifact: EVERY REACH
+      INCREMENT SHIPS WITH THE ORACLE THAT MAKES THE NEWLY-ACCEPTED INPUT
+      SAFE, and the oracle lands first. An accepted module that silently
+      returns a wrong value is strictly worse for a consumer than a loud
+      decline — that is synth's whole differentiator, and trading it for an
+      acceptance percentage would be the flattery the compliance-envelope
+      section forbids. RQ-62-MVLOWER already has this shape (the param-block
+      guard may be relaxed only for a shape whose lowering makes #1097's four
+      silent-wrong vectors CORRECT); it is written here so it applies to
+      multi-memory and AArch64 import dispatch too, not just the one artifact
+      that happened to need saying.
+
+      HEADLINE DEMOTED, WORK KEPT: reach is no longer "the one number", and
+      the acceptance rate is published as the DENOMINATOR beside every
+      capability claim rather than as an objective in itself. jess's ask —
+      the embedder contract made mechanically checkable — outranks it for the
+      consumers we actually have.
+
+      THE COMPLIANCE ENVELOPE IS PART OF THIS ARTIFACT, not an afterthought:
+      CLAUDE.md requires the acceptance rate to be published AS THE
+      DENOMINATOR whenever performance is discussed. Loud-decline-over-silent-
+      miscompile is the actual differentiator — disclosed, selection bias
+      becomes a soundness story; undisclosed, it is the flattery the 2026
+      wasm2c-performance findings called out.
+
+      CENSUS RESULT — increment 1, MEASURED 2026-09-05
+      (scripts/repro/partial_census_1017.py with its new ranked-blocker
+      extension; synth 0.61.0, main @ ae92a35f; per backend, --all-exports
+      --relocatable, timeout 60s, zero timeouts/anomalies).
+
+      THE DENOMINATOR FIRST, because it is NOT #1017's 805: 243 unique
+      modules by sha256 (131 core + 112 components, 447 MB) — every *.wasm
+      reachable on this machine: .rivet/repos/{gale,kiln,loom,meld,scry,
+      sigil}, the sibling checkouts ../loom and ../kiln, and synth itself
+      (first-path-wins dedup; target/.git/node_modules/worktrees/.claude
+      excluded below each root). Per source: kiln 124 (75 core + 49 comp),
+      meld 56 (all comp), synth 19, scry 16, loom sibling 15, gale 6, loom
+      rivet-mirror 6, kiln rivet-mirror 1. This is org-built fixtures and
+      composites — the wasm.directory component stratum and the external
+      toolchain-output modules of #1017's 805 are ABSENT and UNREACHABLE
+      here; the full 805 re-run remains gale's (asked on #1017; if their
+      numbers arrive, cite theirs). NO delta against 66%/14%/1.6% is
+      computed in this artifact — those rates are over a corpus this machine
+      does not hold, and the done-when's "805-module census on v0.61.0" is
+      therefore NOT satisfied by this measurement; what is satisfied is the
+      honest subset with its denominator stated.
+
+      PER-BACKEND, accepted / partial / declined / errored (core; comp):
+        arm      core 21/0/110/0 of 131 ; comp 6/0/106/0 of 112 -> 27/243 (11%)
+        riscv    core 35/0/ 96/0 of 131 ; comp 5/0/107/0 of 112 -> 40/243 (16%)
+        aarch64  core 41/0/ 90/0 of 131 ; comp 5/0/107/0 of 112 -> 46/243 (19%)
+
+      RANKED BLOCKER HISTOGRAM (one primary blocker per non-accepted module;
+      the #952/#1102 policy refusals attributed to the modal per-function
+      skip reason synth's own stderr names behind them):
+        arm core (110): 46 i64 load/store offset out of imm12 range; 25
+        global initializers not materialized (#1052); 15 active data
+        segments (#1041); 15 AAPCS i64/f64 even-aligned register-pair call
+        args; 5 encode_operand2 non-rotated immediate; 2 undecodable; 1
+        LdrSym Thumb-only; 1 no exports.
+        arm comp (106): 30 active data; 27 register exhaustion (no free
+        callee-saved for call result while reloading preserved param); 25
+        AAPCS pair args; 7 start section not invoked; 5 rule_i32_rotl side
+        condition; 5 call_indirect (closed-world check / sidecar range); 4
+        f32-requires-FPU-target policy; 1 global-init; 1 stack underflow; 1
+        f64 AAPCS-VFP boundary.
+        riscv core (96): 86 GlobalGet unsupported in RV32 skeleton; 3 memory
+        offset immediate too large; 2 undecodable; 1 each I64Store32 /
+        multi-memory (#406) / br_table threshold / CallIndirect / no exports.
+        riscv comp (107): 50 multi-memory (#406); 46 GlobalGet; 7 start
+        section; 4 memory-offset immediate.
+        aarch64 core (90): 41 MemoryCopy unsupported; 35 call value-stack
+        discipline loud-decline; 7 active data; 2 undecodable; 2 br_table
+        threshold; 1 temp-reg exhaustion; 1 multi-memory; 1 no exports.
+        aarch64 comp (107): 50 multi-memory; 42 call value-stack; 7 start
+        section; 4 active data; 4 MemoryCopy.
+
+      WHAT MOVED, on the one stratum where comparison is honest — v0.59's
+      2026-08-25 run (same script, same flags, same org-repos-on-this-
+      machine stratum, arm backend; snapshot differs, 307 then vs 243 now,
+      overlap unquantifiable because v0.59's per-module records were not
+      preserved): arm accepts went 249/307 (81%, of which 125 were partial
+      objects with internal skips, and 77 accepts carried active data
+      segments that were being DROPPED silently) -> 27/243 (11%, partial 0).
+      The fall is the v0.59–v0.61 honesty hardening doing its job: the #1041
+      active-data refusal, the #1052 global-init refusal, and the #1102
+      dangling-reloc refusal converted silent-drop "accepts" into loud
+      declines, and the partial bucket collapsed into them. An ACCEPT today
+      excludes every known silent-drop class; v0.59's larger number included
+      them. Anyone reading 81% -> 11% (or #1017's 66% -> anything) as a
+      capability regression is comparing an honest number to a flattered one
+      — the envelope section above exists for exactly this.
+
+      INVERSION WORTH NAMING: aarch64 — 1.6% on #1017's 805 — is the
+      HIGHEST-accepting backend on this corpus (19% overall, 31% of core
+      modules) now that RQ-60-A64IMPORT's import dispatch has landed; arm is
+      the LOWEST because the relocatable path carries the strictest
+      completeness refusals. multi-memory blocks 50 of 112 components on
+      riscv AND aarch64 but ZERO on arm (VCR-MEM-002 phase 1 is ARM-only) —
+      and those same components then decline on arm for active-data /
+      exhaustion / AAPCS causes deeper in their bodies, so no single
+      capability un-blocks the component stratum. The two undecodable
+      modules are 38- and 55-byte fixtures (kilnd loop.wasm, synth
+      examples/wasm/minimal.wasm). Later increments cite THIS measurement
+      for org-corpus scoping and gale's #1017 re-run for the 805.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-REACH
+
+  - id: RQ-62-ROADMAPGATE-REC
+    type: system-arch-component
+    title: "Record: The VCR roadmap's 39 artifacts are outside status_evidence_check's scope — two carry no status key at all"
+    status: implemented
+    description: >
+      #1133, found while consolidating v0.62 scope. `status_evidence_check.py`
+      enforces R0-R10 over `artifacts/release-v*` only, so
+      `artifacts/verified-codegen-roadmap.yaml` — 39 `VCR-*` artifacts, the
+      entire North Star programme — is subject to NONE of them.
+
+      Measured consequence: `VCR-WCET-001` and `VCR-WCET-002` have NO `status`
+      KEY AT ALL. Every other artifact in the repo has one. A missing status is
+      unrepresentable in the lifecycle, and a consumer filtering by status
+      silently drops those rows — while `rivet` still loads them, so they count
+      toward ARTIFACT_FLOOR. Visible to the count, invisible to the rules.
+
+      SAME CLASS AS v0.61'S ENTIRE SCOPE, one directory over: the gate exists,
+      is required, and is green — its SCOPE simply does not cover a file whose
+      whole purpose is recording programme status. #1085 (evidence that could
+      not fail), #1091 (a gate that printed instead of asserting), #1113 (a
+      floor blind to half its oracle), #1119 (R4 blind to a delivery-commit
+      shape) — and now the roadmap. It is arguably the worst instance, because
+      the README's North Star table and release planning both read those
+      statuses.
+
+      NOT A GLOB WIDENING, and the artifact says so to stop that being tried:
+      release artifacts carry `release:` and must satisfy R7/R8 (evidence
+      belongs to the release, `release:` matches the filename); roadmap items
+      carry `release: None` BY DESIGN until scoped, and R4's delivery rule
+      assumes a release window the roadmap has none of. Pointing the
+      release-scoped ruleset at a file it was not written for would produce
+      false reds, which is worse than the blind spot. Decide which rules apply
+      to PROGRAMME artifacts — at minimum "every artifact has a status, and it
+      is a legal lifecycle value" — and enforce those.
+
+      RED-FIRST IS FREE: `VCR-WCET-001` and `VCR-WCET-002` are an
+      already-measured corpus of two. A fix that does not flag both has not
+      fixed the reported thing.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-ROADMAPGATE
+
+  - id: RQ-62-TABLEDANGLE-REC
+    type: system-arch-component
+    title: "Record: #1102's guard matches direct-call index labels only — a declined function reachable solely through a funcref table keeps the pre-fix unlinkable behaviour"
+    status: implemented
+    description: >
+      The named residual of RQ-61-DANGLE, and the only v0.61 residual that is a
+      CORRECTNESS hole rather than coverage or process debt. It is scoped
+      `must` for that reason.
+
+      #1102 was: a retained function relocating against a function this compile
+      DECLINED emits an undefined symbol for a function the module itself
+      DEFINES, so the object can never link — and it shipped with exit 0. The
+      fix matches the relocation symbol against the skipped function's INDEX
+      LABELS (`func_{idx}` / `synth_func_{idx}`), which is complete for DIRECT
+      calls because the selectors always label them by index.
+
+      A funcref TABLE entry is a different path. An `elem` segment naming a
+      declined function puts that function in the table without any direct call
+      site, so no relocation carries its index label and the driver-level gate
+      sees nothing. The object ships. The pre-fix behaviour — an unlinkable
+      object with exit 0, or a table slot pointing at nothing — survives on
+      exactly that path.
+
+      RED-FIRST IS THE WHOLE TASK: build a module whose `elem` segment names a
+      function the backend declines, with no direct call to it, and show what
+      ships today on each backend. If it turns out the table path already
+      refuses for an unrelated reason on some backends, that is a per-backend
+      answer and must be stated per backend — #1102's own history is that the
+      same class was fixed on aarch64 (#1013) and left live on RV32 for a
+      release, because nobody checked the other three.
+
+      DO NOT widen the index-label match speculatively. The gate's completeness
+      argument rests on "direct-call relocations are always index-labelled",
+      which was VERIFIED against the compiler in #1116 rather than assumed. Any
+      extension needs its own verification of the same kind, not an inherited
+      one.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-TABLEDANGLE
+
+  - id: RQ-62-VERIFYEMBED-REC
+    type: system-arch-component
+    title: "Record: The embedder side of the ABI has no gate — a consumer conformed correctly by luck, twice, and was green both times"
+    status: implemented
+    description: >
+      jess's top-priority ask on #1132, and the residual RQ-62-EMBEDDER named
+      when it closed. It outranks reach for the consumers synth actually has.
+
+      #1131 turned the embedder contract from folklore into prose, and prose is
+      a gate for OUR side only: `claims.yaml` + the audit script make the
+      emitter's conformance checkable. NOTHING CHECKS THE EMBEDDER'S SIDE, and
+      the consequence is measured rather than imagined. jess conformed
+      correctly BY LUCK ON TWO INDEPENDENT COUNTS and discovered it only by
+      reading the document after their code was green and committed:
+
+        LUCK 1, the values. They read R11 out of synth's self-contained reset
+        handler and treated it as authoritative. That image also carries
+        OPTIMIZED_LINMEM_BASE = 0x2000_0100, 0x100 above the handler's R11 — a
+        1-in-2 guess, won. Their harness then matched relay's SIL reference
+        bit-exact, which felt like confirmation and only meant the reading was
+        not DETECTABLY wrong on that graph.
+
+        LUCK 2, the clobber. Their C shim sits between boot.S establishing the
+        registers and synth's code reading them, and GCC is free to allocate
+        R11 as a frame pointer there. It did not — the shim compiled to a bare
+        `b.w` tail-branch. Conformance by OPTIMISATION OUTCOME, not by
+        conformance. One more local variable and the guarantee evaporates
+        silently, and the symptom is a wrong torque rather than a build error.
+
+      THE ASK: a check that REFUSES when any linked object writes R9/R10/R11 —
+      `synth verify-embedder <elf>`, or at minimum a documented objdump recipe
+      in the same document. synth owns the register assignment and is the only
+      party that can check conformance to it. jess's own fix is ~10 lines of
+      objdump over the emitted code (not over the -ffixed-* flags, since a flag
+      that silently stopped applying looks exactly like one that works), and
+      they observe that every embedder will need it and most will not think to
+      write it.
+
+      CONSUMER OFFER, on the record: jess will run any prototype against
+      `hardware/renode/cascade-invoke/` — a real fused falcon image on an
+      emulated RT1176 — and report before we ship it. Take it; an embedder
+      check validated only against fixtures we wrote is the shape this artifact
+      exists to remove.
+
+      SECONDARY, cheap, and from the same thread: export names contain `@`,
+      which is a comment character in ARM assembly, so
+      `pulseengine:falcon-cascade/rate@0.7.0#tick` cannot be used as a GCC
+      `__asm__` label — it does not error, it TRUNCATES SILENTLY mid-name and
+      yields an undefined symbol whose name looks almost right. A draft reply
+      claimed the `func_N` alias already solves this; MEASURED, IT DOES NOT —
+      the alias is emitted STB_LOCAL, so an external `bl func_0` cannot resolve
+      to it (`nm --extern-only` lists only the `@`-bearing name). jess's
+      `objcopy --redefine-sym` workaround is still load-bearing. Either emit
+      the alias GLOBAL or document the hazard; do not repeat the claim that it
+      is already handled.
+
+      WHY THIS IS THE HONEST-REFUSAL PATTERN EXTENDED, not a new idea: jess
+      names #952 / #1041 / #1052 as unusually good design — refuse by default,
+      the flag is an ACKNOWLEDGEMENT rather than a behaviour change, emitted
+      code byte-identical either way, so the flag cannot mask a bug and can
+      only record that a human accepted an obligation. Their question is where
+      else an obligation goes unrefused. Reserved-register clobber is one.
+      Anything a document marks INCIDENTAL is another, by construction.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-62-VERIFYEMBED

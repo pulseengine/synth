@@ -1,0 +1,779 @@
+# Narrative records split from the requirements in artifacts/release-v0.61.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-61-A32RELOC-REC
+    type: system-arch-component
+    title: "Record: cortex-r5 relocatable objects label A32 BL calls R_ARM_THM_CALL (10) instead of R_ARM_CALL (28)"
+    status: implemented
+    description: >
+      #1040, found while building the #1021 execution differential. A
+      `--target cortex-r5 --relocatable` object's in-module direct call
+      carries reloc **type 10 (R_ARM_THM_CALL)** on a word that is an A32
+      `BL` (`0xEB000000`, ARM state). Expected **type 28 (R_ARM_CALL)**;
+      R_ARM_THM_CALL belongs only on Thumb BL sites.
+
+      Repro: `scripts/repro/popcnt_r11_clobber_1021.wat` with
+      `--target cortex-r5 --all-exports --relocatable --no-optimize`;
+      `.rel.text` shows `type 10 func_2` against an `eb000000` word.
+
+      CONSEQUENCE, and why this is a soundness item rather than cosmetics:
+      any consumer that TRUSTS the declared type — a real linker, or a
+      harness — will patch Thumb halfwords into an ARM-state instruction, or
+      emit an interwork veneer, producing an invalid instruction. The #1021
+      harness died `UC_ERR_INSN_INVALID` on exactly this and now patches by
+      EXECUTION MODE as a workaround, documented in `load_elf`'s docstring.
+
+      THAT WORKAROUND IS THE PART TO NOTICE. A harness that compensates for a
+      wrong declaration is a harness that can no longer detect it — and the
+      compensation is load-bearing enough to be documented, which means the
+      wrong type is now depended upon locally. Fix the emitted type AND
+      remove the workaround in the same change; leaving the workaround would
+      preserve a second consumer of the wrong contract.
+
+      A32 is a shipped target (cortex-r5, #615), so this is emitted bytes a
+      downstream linker consumes, not an internal label.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-A32RELOC
+
+  - id: RQ-61-CICAP-REC
+    type: system-arch-component
+    title: "Record: Six of the nine required contexts run on ubuntu-latest while seven rust-cpu runners idle — the release loop's binding constraint"
+    status: implemented
+    description: >
+      #1062, isolated by a natural experiment during the v0.60 cut rather than
+      argued from the job census.
+
+      Four PRs opened within ~30 minutes each reached EXACTLY 3/9 required
+      contexts within minutes and then stalled for hours. The three that
+      completed were the same three every time — Format, Version Pin Sweep,
+      Rivet Validation — and those are precisely the three that run
+      SELF-HOSTED. The six that stalled are the six on `ubuntu-latest`. Same
+      commits, same moment, same queue; the split is not explained by job cost
+      (Format is not cheaper than Clippy) but entirely by which pool the job
+      asks for.
+
+        runs-on census:  56 ubuntu-latest · 4 rust-cpu · 2 light · 1 macos · 1 matrix
+        runners:         12 online, 4 busy (OTHER repos), 8 IDLE (7 rust-cpu, 1 light)
+
+      MOVE CAREFULLY, AND THIS IS THE WHOLE RISK: a REQUIRED context naming a
+      label no online runner satisfies does not fail — it never runs, and a
+      non-running required check DEADLOCKS EVERY MERGE IN THE REPO. So:
+      retarget a NON-required job first and watch one full cycle; then move
+      required jobs ONE AT A TIME, each with its own green cycle before the
+      next. `Rivet Validation` already runs on `rust-cpu`, so that pool is
+      proven for cargo-shaped work.
+
+      TWO THAT NEED VERIFICATION, NOT A RELABEL: `Bazel Build & Proofs` pulls
+      the Rocq toolchain through Nix, and `Z3 Verification` needs Z3 headers.
+      Neither is proven on `rust-cpu`; moving them blind converts a required
+      gate into an ENVIRONMENTAL failure, which reads exactly like a
+      miscompile — the worst possible signal from this gate.
+
+      QUEUE RESIDUE FOUND WHILE DIAGNOSING, worth a sweep step: superseded
+      runs and runs on already-merged branches sit queued consuming slots, and
+      one run has been queued EIGHT DAYS and refuses cancellation
+      (HTTP 409 "not been queued yet"). Cancelling is safe only with the
+      after-check that NO required context on a live PR was left `cancelled` —
+      neither pass nor fail, and permanently blocking.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-CICAP
+
+  - id: RQ-61-DANGLE-REC
+    type: system-arch-component
+    title: "Record: rv32 ships an unlinkable object with exit 0 when a retained function calls a DECLINED internal function"
+    status: implemented
+    description: >
+      #1102 (gale), reproduced by the coordinator on a minimal 10-line module
+      rather than on the reported real-world driver.
+
+      A retained function that calls a declined INTERNAL function emits an
+      undefined `synth_func_N` and the compile EXITS 0:
+
+        (func $big (param i32) (result i32)      ;; declines on rv32:
+          (i32.load offset=1048588 (local.get 0)));; "immediate too large"
+        (func (export "entry") (param i32) (result i32)
+          (call $big (local.get 0)))
+
+        warning: skipping function 'func_0' ... immediate 1048588 too large
+        Compiled 1 functions            EXIT=0
+        symtab: defined ['entry'] · UNDEFINED ['synth_func_0']
+        ld.lld: undefined symbol: synth_func_0
+
+      WHY THE EXISTING GUARDS MISS IT, and this is the reusable part: #952
+      converts a declined REQUESTED EXPORT into a non-zero exit, and #1013
+      gave aarch64 a refusal for the same class. Both are keyed on EXPORTS.
+      `func_0` here is INTERNAL — nobody requested it, so no export guard
+      fires — yet an exported entry point relocates against it. The mechanism
+      exists and is pointed one level too shallow, which is this release's
+      recurring shape.
+
+      CROSS-BACKEND, MEASURED on a module every backend now declines (a
+      parameter-taking block type, #1093):
+
+        rv32      exit 0, dangling `synth_func_0`   <- the defect
+        aarch64   exit 1, refuses                    <- #1013's guard working
+        arm thumb-2 / a32  exit 0 with the skip, and NOT YET CHARACTERISED —
+          synth's ARM relocatable objects carry `.rel.text` with NO `.symtab`
+          in this configuration, so the symtab probe that works for rv32 and
+          aarch64 cannot answer the question. NOTE FOR WHOEVER TAKES THIS:
+          a HEALTHY ARM object (no declines) has the same shape, so the
+          absent symtab is pre-existing and is NOT evidence of the defect —
+          the coordinator nearly recorded it as one. ARM needs a different
+          probe (resolve the reloc's `r_info_sym` against whatever symbol
+          source the ARM path actually emits) before any claim either way.
+
+      THE FIX SHAPE, not the fix: match aarch64's refusal — a relocation
+      against a function the backend declined must fail the compile loudly,
+      as #952 does for exports. Do not fabricate a stub, and do not silently
+      drop the call: both convert an unlinkable object into a wrong one.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-DANGLE
+
+  - id: RQ-61-EVIDENCE-REC
+    type: system-arch-component
+    title: "Record: A status can be claimed on evidence from the wrong release, or evidence that proves the wrong thing"
+    status: implemented
+    description: >
+      #1085, both halves found by USING the v0.60 status-evidence gate rather
+      than by reasoning about it.
+
+      R7 — EVIDENCE MUST BELONG TO THE RELEASE. `RQ-60-CANARY` was
+      `implemented` in v0.60 on evidence that shipped in v0.59.0: the canary
+      gate merged 08:50, v0.59.0 was tagged 15:19 (so the gate is an ANCESTOR
+      of that tag and v0.59.0's notes already credit it), and the v0.60 plan
+      was written 18:56 — after the tag — scoping already-released work. Every
+      gate passed, because each asks whether the evidence EXISTS and none asks
+      WHICH RELEASE it arrived in. Mechanical: `git log -S<literal> -- <path>`,
+      first-parent, oldest; if that commit is an ancestor of the v(X.Y-1) tag,
+      red, naming the tag. Escape hatch matching the waiver discipline: an
+      explicit `shipped-in:` with a written reason.
+
+      R8 — THE `release:` FIELD MUST EQUAL THE FILE'S VERSION. The checker
+      derives the release from the PATH; rivet's readiness query reads the
+      FIELD; nothing asserts they agree. 6 live mismatches measured (all in
+      release-v0.57.yaml carrying v0.56.1/v0.56.2 — real patch-release
+      artifacts parked in the next minor's file, a legitimate practice that
+      needs saying out loud). Benign today because both sides are < v0.60. The
+      harmful direction nobody has hit: an artifact in a pre-v0.60 file
+      carrying `release: v0.60` is EXEMPT from every >= v0.60 rule while rivet
+      counts it in v0.60's scope — a silent bypass, not a cosmetic mismatch.
+
+      R9 — A `contains:` INTO `crates/**` IS WEAKER THAN THE GATE. Three of
+      v0.60's eight artifacts pinned a code-existence predicate where the
+      artifact's own description set a measured-or-executed bar.
+      `RQ-60-A64IMPORT` is the specimen: its description says in capitals "the
+      acceptance number is the deliverable ... a change that adds a code path
+      without moving the census has not delivered", and its `done-when` checked
+      that the code path exists. A predicate that cannot fail on the failure
+      the artifact defines for itself is not a predicate. Both live instances
+      were corrected in #1090; the RULE is what is missing.
+
+      DISPOSITIONS AS IMPLEMENTED. R8's 6 mismatches: kept, under the now-
+      STATED allowance — a field naming a PATCH of the file's previous minor
+      (vX.(Y-1).Z, Z >= 1) is the parked-patch practice and green; every
+      other disagreement (including the harmful field-ahead-of-path
+      direction) is red. R9's predicate: `crates/**` EXCLUDING `/tests/`
+      components — crate integration-test dirs are executed by the required
+      Test job and are gate-shaped like scripts/, coq/ and workflows, which
+      is where every honest live signature already points. R7 on a shallow
+      clone / missing tag / uncommitted signature: LOUD `R7-SKIP` warning
+      plus a skip count in the machine-read summary line, and the CI step's
+      grep pins `(0 skipped)` with >= 1 archaeology check — so the skip
+      can never quietly pass in the required job (whose fetch-depth: 0
+      already feeds the R4 delivery floor).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-EVIDENCE
+
+  - id: RQ-61-EXTRACT-REC
+    type: system-arch-component
+    title: "Record: 61 checked-in extraction snapshots across FOUR directories are regenerated by CI into a sandbox and never compared — the copies disagree with each other, and nothing runs the dune units that consume two of them"
+    status: implemented
+    description: >
+      #1080, measured rather than assumed, and HALF THE ORIGINAL PREMISE IS
+      REFUTED. Extraction is NOT orphaned: `Synth/Extraction/CompilerExtract.v`
+      is a real Bazel target and a dependency of the proof test
+      (`coq/BUILD.bazel:329`, in `rocq_proof_test(name = "rocq_proofs")`). So
+      `bazel test //coq:verify_proofs` re-runs extraction on EVERY CI run —
+      into the sandbox. It never looks at the 19 `.ml` files committed in
+      `coq/`.
+
+      THAT IS WORSE THAN "unreferenced". They are not dead files nobody
+      builds; they are a copy of a DERIVED artifact that the build
+      regenerates and discards, while the committed version drifts:
+
+        WasmInstructions.ml   last changed 2025-11-20   source 2026-08-27   2 commits since
+        Compilation.ml        2026-08-21                2026-08-27         1
+        WasmSemantics.ml      2026-08-21                2026-08-27         1
+
+      `WasmInstructions.ml` is NINE MONTHS behind its source, so the
+      checked-in extraction of the WASM instruction type **does not contain
+      `BrIf`** — the model's only control-flow constructor, added this
+      release by #1079. Anyone reading it as "the extracted model" reads a
+      model that has not existed since November. Two of the 19 are cited by
+      `docs/validation/VALIDATION_STATUS.md`, which is the worst possible
+      place for a stale artifact.
+
+      THE CLASS: derive-what-you-check-against with the arrow REVERSED — a
+      derived artifact committed as if it were a source, with nothing
+      comparing the committed copy to what the build derives.
+
+      SCOPE CORRECTION, measured after the above was written: it is not 19
+      files in one directory, it is 61 `.ml` files across FOUR, and they
+      DISAGREE WITH EACH OTHER.
+
+        coq/          19 .ml
+        extracted/    18 .ml + .mli   — a dune LIBRARY, `synth_extracted`
+        validation/   23 .ml          — THREE dune EXECUTABLES (simple_test,
+                                        validation_suite, comprehensive_suite)
+        compiler/      1 .ml
+
+      `coq/` and `extracted/` share 18 basenames and DIFFER on 8 of them.
+      Not drift — different eras: `Compilation.ml` is 316 lines in `coq/` and
+      72 in `extracted/` (258 differing lines). So "the extracted model" is
+      not one artifact with a staleness problem; it is several mutually
+      inconsistent artifacts, and a reader cannot tell which is meant.
+
+      AND NOTHING RUNS DUNE. `dune` appears in no workflow, no `*.bazel`, no
+      Makefile, and no script — checked across all four, not by one grep,
+      because the build files are the oracle here. So `extracted/` is a
+      library nothing links and `validation/` is three executables nothing
+      executes. The dispositions below are unchanged in shape but the "keep
+      and gate" option is now much weaker: there is no consumer to keep them
+      correct FOR.
+
+      THE DOC IS SELF-CONTRADICTING, which is how this survived.
+      `docs/validation/VALIDATION_STATUS.md` opens with a corrective note —
+      "This document describes planned validation infrastructure that has not
+      been implemented ... do not exist" — and then the body says
+      "Successfully implemented the executable validation strategy", "40 files
+      total, ~80KB", and marks sections "Status: Complete and ready for use"
+      with green check marks. A reader who scrolls past the header meets a
+      wall of completed-looking claims. A disclaimer that the body then
+      contradicts is not a correction; it is two claims, and the louder one
+      wins. Same class as #1095 (docs advertising a CI-tracked number no job
+      produces) — that one at least does not argue with itself.
+
+      TWO HONEST DISPOSITIONS, and they are not equivalent. (1) DELETE them:
+      extraction runs in CI, the sandbox output is the truth, and a committed
+      copy adds only the opportunity to be wrong; update the two docs to cite
+      the Bazel target. (2) GATE them: regenerate and byte-compare in CI,
+      exactly as `VcrSelRulesGenerated.v` (#667) and `proof-inventory.json`
+      (#1057) are gated. Choose deliberately — (2) is defensible only if the
+      extracted OCaml is meant to be reviewable evidence for an assessor,
+      which is a real use and the only reason to keep it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-EXTRACT
+
+  - id: RQ-61-FUZZWINDOW-REC
+    type: system-arch-component
+    title: "Record: The i64 param-clobber fuzz harness checks 'before FIRST read' — a write between two reads is exempt by construction"
+    status: implemented
+    description: >
+      #1055. `i64_lowering_doesnt_clobber_params` (the #100 cargo-fuzz
+      harness) and its companion `assert_no_param_clobber_before_localget`
+      check a STRICTLY WEAKER invariant than the one they exist to enforce.
+      They compute `earliest_read` — the first `LocalGet` per param — and flag
+      only writes occurring BEFORE it. **A write BETWEEN TWO READS is exempt
+      by construction:**
+
+        local.get $amt   ;; earliest_read for $amt is HERE
+        i64.shl          ;; expansion clobbers $amt's home high register
+        local.get $amt   ;; second read now sees the clobbered value
+
+      That window is EXACTLY the shape of #1048 and the I64Clz/I64Ctz/
+      I64Popcnt clobber found alongside it (#1054) — defects the harness had
+      itself NAMED and could not catch. Two live miscompiles walked through
+      the hole in a check written to stop them.
+
+      THE CLASS, and it is this release's theme in its purest form: the
+      harness is not absent, not disabled, and not misconfigured. It runs, it
+      passes, and its PREDICATE is narrower than its NAME. `earliest_read` is
+      a cheap proxy for "the param is live"; liveness is the real property,
+      and a param is live from its first read until its last.
+
+      The fix is to widen the window to the param's full live range (or state
+      precisely why a narrower one is sound). RED-FIRST IS FREE AND
+      MANDATORY: the harness must FAIL on the pre-#1054 sources, where the
+      defects it missed are still present. A widened harness that has never
+      been shown to catch the two defects it was blind to is not evidence of
+      anything.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-FUZZWINDOW
+
+  - id: RQ-61-IMMRANGE-REC
+    type: system-arch-component
+    title: "Record: Six debug_assert-guarded immediate ranges are compiled OUT in release — an out-of-range immediate mis-encodes silently"
+    status: implemented
+    description: >
+      #1072, swept as a CLASS during v0.60 rather than fixed as an instance.
+      `debug_assert!(imm12 < 0x1000, "sub imm12 out of range")` in the aarch64
+      encoder is compiled out in release, so a frame >= 4096 bytes mis-encodes
+      SP silently. Five sibling sites share the shape, four of them ARM
+      "the selector enforces X" claims — the form #946 already found FALSE once.
+
+      THE REASON THIS SURFACED IN v0.60 IS THE TRANSFERABLE PART: increasing
+      REACH converts LATENT encoder defects into REACHABLE ones. The aarch64
+      import-dispatch work (#1071) let modules through that had previously
+      declined earlier, and the census immediately exposed a defect that had
+      been unreachable only because nothing got that far. Every reach increment
+      should expect to convert some latent class into a live one, and should
+      budget for it rather than treat it as a surprise.
+
+      A `debug_assert` documenting an invariant the encoder RELIES ON is not a
+      guard; it is a comment that costs nothing in release. The fix is an
+      Ok-or-Err encode path (the #180/#185 precedent: the Thumb encoder returns
+      Err rather than corrupting high registers), NOT a release-mode assert —
+      a panic on valid input is the defect class RQ-61-MVPANIC exists to remove.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-IMMRANGE
+
+  - id: RQ-61-MCDCFLOOR-REC
+    type: system-arch-component
+    title: "Record: The MC/DC gate's report-side floors are layout-coupled — adding code anywhere moves them, and re-stating a number each time is not a gate"
+    status: implemented
+    description: >
+      #1100, filed from RQ-61-MVPANIC's second red and its manifest diff.
+
+      Adding the #1093 arity guard moved witness's REPORT-side reconstruction
+      on functions the change never touched: 32 dec / 141 cond / 60 proved ->
+      27 / 132 / 56, with the loss decomposing onto `sp_slot_store` (-2, its
+      full_mcdc decision vanishing from the report),
+      `validate_final_allocation_rv32` (-4 on a 13->12 regrouping),
+      `build_options` (-1) and `validate_reloc_resolutions` (-1).
+
+      THE INSTRUMENT SIDE SAYS NOTHING WAS LOST — verified independently with
+      the gate's own extraction: 175 -> 176 scored branches across 20
+      functions, exactly ONE population differing
+      (`compile_function_with_opts` 9 -> 10, the intended guard), and 19/19
+      of the equal-count functions carrying byte-identical
+      `(kind, instr_index)` signatures.
+
+      So the report-side floors measure witness's layout-sensitive decision
+      reconstruction as much as they measure synth's coverage. This is the
+      SECOND instance (after #990/RQ-59-ZEROINIT) and it was handled the same
+      way — a re-statement WITH evidence, FLOOR_PROVED 57 -> 56, zero slack,
+      per the protocol already written into `scripts/mcdc_gate.py`.
+
+      THE PROBLEM WITH THAT BEING THE STANDING ANSWER: a floor re-stated on
+      every unrelated-code PR is a number being maintained, not a property
+      being asserted. The deletion-sensitive check already lives on the
+      stable surface (`BRANCH_POPULATION`, exact per-function instrument-side
+      counts); the report-side floors are the part that keeps moving. Options,
+      to be decided with evidence rather than taste: express the report-side
+      assertion as a DELTA against the same run's instrument-side population
+      instead of an absolute; or scope the floors per-function where the
+      population is pinned; or retire the absolutes and let BRANCH_POPULATION
+      plus the row-driver sanity test carry the gate. Upstream fix in
+      witness#208 would remove the need entirely — a fresh instance is
+      already commented there.
+
+      NOT A LICENCE TO LOWER FLOORS. Every re-statement so far carried the
+      manifest diff that proved nothing real was lost; that requirement stays
+      whatever shape the gate ends up in.
+
+      DECISION (the increment that landed, chosen from the options above with
+      the reasoning written down): the absolute floors are KEPT — they are
+      the only check that notices a row-set or harness regression that stops
+      driving outcomes — and the #990 protocol is made ENFORCED and
+      AUDITABLE instead of folklore. scripts/mcdc_gate.py now (1) classifies
+      every floor miss: WITH a BRANCH_POPULATION mismatch it exits 1
+      (FAIL[branch-population], the real alarm, no re-statement offered);
+      WITHOUT one it exits 2 (FAIL[reconstruction-drift]) and attributes the
+      movement per-function against a pinned REPORT_SHAPE baseline — naming
+      the functions whose report-side counts moved while their instrument
+      population did not, with the paste-able evidence block pre-filled, so
+      the re-statement is mechanical rather than archaeological. (2) Every
+      floor movement must land as an append to the RESTATEMENTS ledger in
+      the gate (date, refs, all five constants, mandatory
+      population_evidence, and a per-function drift decomposition whenever a
+      floor loosens) — check_restatement_ledger() refuses ANY run whose live
+      constants disagree with the newest entry, and the ledger is seeded
+      with the three historical movements (#912 statement, #990 and #1093
+      re-statements). (3) claims.yaml SYNTH-MCDC-FLOOR-RESTATEMENT binds the
+      constants' exact values, so the movement is a visible claims.yaml diff
+      checked on every PR without the wasm toolchain — the RQ-58-METRIC
+      "permission is per-movement" shape, with the waiver channel living in
+      the gate's own ledger rather than duplicated in claims.yaml (a second
+      channel would be a hand-maintained mirror). Both failure modes carry
+      committed red-first tests (scripts/test_mcdc_gate.py, 15 cases,
+      including exit-code separation, alarm-dominates-mixed, and a
+      gate-copy potency test that a floor edit without a ledger append
+      refuses to run). Green shape drift with floors met prints an ADVISORY
+      per-function note — the audit trail — never a red, because failing on
+      layout noise would red every unrelated-code PR (the recurrence this
+      issue documents).
+
+      HONEST RESIDUAL: the floors will still re-state on unrelated-code PRs
+      until witness#208 lands upstream — that is now a classified exit-2
+      event with a mechanical, ledgered path, not archaeology. And the drift
+      attribution is baseline-relative (REPORT_SHAPE from the last
+      re-statement's run), so between re-statements it decomposes the
+      CUMULATIVE movement, not this PR's alone; per-PR decomposition needs
+      witness#208's stable decision identities (named there as the field the
+      report side does not carry).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-MCDCFLOOR
+
+  - id: RQ-61-MVORACLE-REC
+    type: system-arch-component
+    title: "Record: The silent-miscompile evidence behind the #1093 decline is not a CI oracle — the guard survives, its justification does not"
+    status: implemented
+    description: >
+      #1097, found while verifying RQ-61-MVPANIC. #1093 was reported as a
+      panic; the class sweep found the same root cause in a shape that does
+      NOT panic — it compiled, exited 0, and returned an UNINITIALIZED
+      REGISTER:
+
+        movw r1, #7      <- the block PARAMETER
+        cmp  r0, #0
+        beq  +8          <- false path skips the then-branch
+        add  r3, r1, #42 <- r3 written ONLY on the true path
+        mov  r0, r3      <- result = r3
+
+      wasmtime gives 7. RV32 `block (param..)`+br_if and `loop (param..)`+
+      back-edge are the same shape.
+
+      #1096 makes the whole class DECLINE, which is the right fix. But the
+      DEMONSTRATION — the unicorn-vs-wasmtime differential proving those three
+      shapes returned wrong answers — lives in a lane scratchpad. It is not in
+      `scripts/repro/`, not CI-wired, and not counted by the oracle-wiring
+      floors.
+
+      So what survives is a guard plus tests asserting the guard declines.
+      NOTHING IN THE REPO DEMONSTRATES WHY THE DECLINE IS MANDATORY rather
+      than conservative. A future contributor improving reach meets the
+      decline with no executable evidence of what it protects against, and
+      the honest-sounding move — "this construct is simple, let's support it"
+      — is exactly how the miscompile returns.
+
+      THIS IS THE INVERSE OF THE RELEASE'S OTHER FINDINGS. Elsewhere a check
+      exists and points at the wrong thing; here the check is right and the
+      evidence for its necessity was thrown away after use.
+
+      Promote the differential into `scripts/repro/`, CI-wired, with a
+      non-vacuity floor (`# ci-checks: emulations >= N`), pinned RED-FIRST
+      against the pre-#1096 binary: the three silent shapes must return wrong
+      values on the old code and decline on current main. That also gives any
+      future multi-value lowering an acceptance oracle it must pass before the
+      guard can be relaxed — the only safe way to eventually remove it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-MVORACLE
+
+  - id: RQ-61-MVPANIC-REC
+    type: system-arch-component
+    title: "Record: Two of three backends PANIC on a spec-suite multi-value `if`; the third declines cleanly with a named reason"
+    status: implemented
+    description: >
+      #1093 (gale), reproduced on v0.60.0 (`4e7a179c`). A block type that takes
+      PARAMETERS — `(if (param i32 i32) (result i32) ...)`, valid wasm,
+      `params(1) = 3` under wasmtime — makes the selector split more values off
+      the operand stack than it believes are there:
+
+        --cortex-m     exit 101  select_with_stack.rs:3674:65
+        -b riscv rv32  exit 101  synth-backend-riscv/src/selector.rs:3164:40
+                       both: "`at` split index (is 2) should be <= len (is 1)"
+        -b aarch64     exit   1  clean decline naming the condition (VCR-A64-CF-001)
+
+      CORRECTION TO THE REPORT, measured: the issue states rv32 declines
+      cleanly. It does NOT — it panics at its own site with the identical
+      message. So this is the SAME DEFECT INDEPENDENTLY PRESENT IN TWO
+      SELECTORS, not one backend missing a guard two others have.
+
+      BLAST RADIUS, measured over the invocation matrix: 7 of 8 paths panic —
+      `--cortex-m`, plain, `--relocatable` (which forces the OTHER ARM codegen
+      path, #197), and rv32, each with AND without `--no-optimize`. Only
+      aarch64 declines. `(param i32 i32)` appears 10 times in
+      `tests/spec-testsuite/if.wast`, which v0.60.0 vendors, so the input is
+      already in the tree.
+
+      DOCUMENTATION FINDING, not to survive the fix: `tests/spec/run_supported.sh`
+      says "Compile PANIC ... (optimizer regalloc — all pass with
+      --no-optimize)". False for this class — the panic is in instruction
+      SELECTION, before the optimizer, on both ARM paths.
+
+      THE FIX IS A LOUD DECLINE, NOT MULTI-VALUE SUPPORT. Port aarch64's
+      `(params, results)` arity check to the ARM and RV32 selectors. Lowering
+      parameter-taking block types is a real capability question with its own
+      design; converting a panic into a decline is not, and mixing them is how
+      a fix ships a half-lowered construct. Same policy as #1013, where
+      AArch64 panicked and ARM/RISC-V declined and we matched the EXISTING
+      refusal rather than inventing one.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-MVPANIC
+
+  - id: RQ-61-ORACLEFLOOR-REC
+    type: system-arch-component
+    title: "Record: An oracle's ci-checks floor cannot see its decline half — 2 oracles could lose that half and stay green"
+    status: implemented
+    description: >
+      #1113, found while repairing the aarch64 import-dispatch oracle in
+      #1112. `scripts/oracle_run.py` requires exactly one `# ci-checks:`
+      floor per repro oracle, and `oracle_wiring_check.py` sums those floors
+      into a claims.yaml-pinned total. That machinery works. But an
+      `emulations` floor counts ONLY emulator entries.
+
+      TWO oracles assert a DECLINE direction (run a compile, treat exit 0 as
+      the failure) IN ADDITION TO emulating differentials. A failed compile
+      produces no object to emulate, so the decline half contributes ZERO to
+      the counter its own oracle is floored on. Delete or neuter that half and
+      `measured == floor` still holds; the job stays green.
+
+        aarch64_import_dispatch_1017_differential.py   >= 6    #1112
+        multi_segment_static_data_differential.py      >= 27   #1112 (the
+                                                               #1041 red-first
+                                                               refusal)
+
+      THE COUNT WAS FIRST PUBLISHED AS FOUR AND IS WRONG; recorded because the
+      error is the more useful artifact. The derivation was a regex — a
+      `# ci-checks: emulations >= N` header plus an `if <proc>.returncode == 0:`
+      failure branch — and it matched two RISC-V oracles
+      (`riscv_extern_call_871`, `rv32_label_882`) whose `returncode == 0`
+      branch is a TOOLCHAIN PROBE ("does this clang accept rv32imac?"), not a
+      decline assertion at all. Reading the four sites reduced the class to
+      two. A grep is a hypothesis; the code is the oracle. The wider proxy
+      (any returncode assertion) matched 60 files, almost all "the compile must
+      succeed" preconditions.
+
+      Both members are FIXED IN #1112, so this artifact ships closed rather
+      than as a backlog entry.
+
+      HOW IT WAS FOUND MATTERS MORE THAN THE COUNT. Not by audit. #1104 added
+      a driver-level refusal that preempts the aarch64 ELF builder's, so the
+      probe — pinned to the builder's WORDING — went red. The wording pin is
+      the only reason this was visible; had #1104 deleted the probe instead,
+      the floor would still have been met and nothing would have reddened.
+      The failure mode of the remaining three is SILENCE.
+
+      This is the release's recurring shape one level up: the check exists, is
+      wired, and is pinned — and the pin cannot see half of what the check
+      asserts. Same family as #1085 (evidence that cannot fail) and #1091 (a
+      gate that prints instead of asserting).
+
+      Fix as applied in #1112: keep the `emulations` floor (it is the stronger
+      assertion for the executing half, and only one header is permitted), and
+      give the decline half its own in-script non-vacuity floor mirroring the
+      `VACUOUS:` idiom these scripts already use for trap/value coverage —
+      count refusals, print `refusals: N`, return 1 on zero, and grep it in
+      ci.yml. While there, assert the decline's DURABLE property rather than a
+      message string: exit != 0, no panic, the symbol is named, and NO OBJECT
+      IS WRITTEN — the wording is what drifted, the written-object check is
+      wording-free and is the actual safety property.
+
+      DELIBERATELY NOT IN SCOPE, recorded so it is not re-litigated: allowing
+      multiple `ci-checks:` headers in oracle_run.py. It would move a floor
+      out of the file that describes it and admit two floors that can
+      disagree; oracle_run.py's own docstring makes the locality argument
+      against it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-ORACLEFLOOR
+
+  - id: RQ-61-R4BLIND-REC
+    type: system-arch-component
+    title: "Record: status_evidence R4 is blind to conventional-commit delivery subjects — two v0.61 artifacts shipped and stayed 'proposed' with the gate green"
+    status: implemented
+    description: >
+      #1119, found by reading the release status by hand rather than by any
+      gate. R4 is the rule that stops a shipped artifact from silently staying
+      `proposed`: a first-parent commit whose subject STARTS WITH a known
+      artifact id must either carry a CLAIMING status or name the commit's PR
+      in `fields.landed`.
+
+      The match is anchored on the SUBJECT PREFIX. Every lane PR this release
+      names its artifact first (`RQ-61-VCLOSURE (#1091): ...`), so R4 sees them
+      all. Commits using this repo's OTHER prevalent subject style —
+      conventional-commit prefixes — are invisible:
+
+        RQ-61-A32RELOC    #1116  "fix(#1040): A32 BL sites carry ..."    unseen
+        RQ-61-ORACLEFLOOR #1112  "fix(oracle): #1104 shadowed the ..."   unseen
+
+      Both had every `done-when` clause satisfied by merged code. Both stayed
+      `proposed` while `status_evidence_check` reported 0 FAILURES throughout.
+      Flipped in #1120.
+
+      THE FAILURE DIRECTION IS THE SILENT ONE: work landed, the artifact says
+      nothing, the gate says green — so a release-notes pass reading statuses
+      would under-report what shipped. The v0.59 "orphaned status flips" class
+      recurring, and the same family as #1085 (evidence that cannot fail),
+      #1091 (a gate that prints instead of asserting) and #1113 (a floor blind
+      to half its oracle).
+
+      WHAT THE FIX MUST NOT BREAK, recorded so it is not re-litigated: the
+      prefix anchor is what makes R4 cheap and unambiguous — it cannot mistake
+      a passing mention ("also relevant to RQ-61-FOO") for a delivery claim.
+      Widening to "the id appears anywhere in the subject" would turn every
+      cross-reference into a delivery commit and produce false reds, which is
+      worse than the blind spot. R4 must also stay FIRST-PARENT, so a merged
+      branch's internal commits do not each count as a delivery.
+
+      The option that would actually have caught both instances is resolving
+      through `fields.issue`: map each artifact's `issue:` (`#1040`, `#1113`)
+      and treat a subject naming that issue as a delivery commit. Its risk is
+      an issue referenced for another reason (a partial fix, a revert) becoming
+      a false delivery claim, so it needs a marker discipline.
+
+      RED-FIRST IS FREE HERE and is required: commits `b4860e4e` and `eefa19ef`
+      are an already-measured regression corpus. A fix that does not flag both
+      has not fixed the reported thing.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-R4BLIND
+
+  - id: RQ-61-SPECCLAIM-REC
+    type: system-arch-component
+    title: "Record: README and FEATURE_MATRIX advertise a CI-tracked spec-suite compile rate that no job produces, over a submodule CI never checks out"
+    status: implemented
+    description: >
+      #1095 (gale), verified independently. Two user-facing documents advertise
+      a number that does not exist:
+
+        README.md:122          "CI-tracked compile rate" over the wasm spec suite
+        docs/status/FEATURE_MATRIX.md  "Compile-rate tracked by CI (tests/spec-testsuite)"
+
+      The FEATURE_MATRIX row is the more specific — it names the path — which
+      makes it the more misleading.
+
+      TWO INDEPENDENT REASONS THE NUMBER CANNOT EXIST, and the second is the
+      one that makes this structural rather than a missing job:
+        1. No workflow runs the suite. `ci.yml:742` RECORDS this honestly
+           ("that 257-file suite is checked out and entirely unrun") — credit
+           where due; the note is why the issue was findable at all.
+        2. `tests/spec-testsuite` is a SUBMODULE and no workflow passes
+           `submodules: recursive` to `actions/checkout`, so the directory is
+           EMPTY on every runner. Adding a job today would measure nothing.
+
+      WHAT ci.yml's NOTE DID NOT RECORD: that the advertised claims were left
+      standing. Deferring the gate is a reasonable scheduling call; leaving the
+      claim is not, and the claim is what a reader meets first.
+
+      THE SHAPE, and why it belongs in this release: v0.61's theme is gates
+      pointed at the wrong thing. This is the sharper variant — a load-bearing
+      public claim with NO gate at all, while `claims.yaml` + `claim_check.py`
+      exist precisely to pin claims like it (`SYNTH-README-STATUS-BADGES` is
+      already pinned there). The mechanism exists and this claim is not in it.
+
+      TWO HONEST END STATES, and the choice is a real fork: either wire the
+      job (checkout with `submodules: recursive`, run the suite, pin a
+      baseline the way kiln's wast-conformance workflow does) and the claim
+      becomes true; or correct both documents to say what is actually
+      measured. Do NOT ship a third state where the claim is softened enough
+      to be unfalsifiable.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-SPECCLAIM
+
+  - id: RQ-61-VCLOSURE-REC
+    type: system-arch-component
+    title: "Record: The traceability completeness gate has never fired: rivet coverage prints 40.1% and exits 0"
+    status: implemented
+    description: >
+      #1091. `release-execution` names the traceability completeness gate as
+      THE release blocker: every `implemented` artifact must carry a `verifies`
+      link. Measured on main with the CI-pinned rivet 0.23.0:
+
+        release-v0.56   8/8  artifacts with NO linked sys-verification
+        release-v0.57  16/16
+        release-v0.58  11/11
+        release-v0.59  17/17
+        release-v0.60   8/8
+                       -----
+                       60/60   five consecutive releases, 100%
+
+        sys2-has-verification   system-req   61/152   40.1%
+
+      `rivet coverage` DOES run inside the required Rivet Validation job. It
+      exits 0 at 40.1%: it PRINTS, it does not ASSERT. Third instance of "a
+      validator reporting success about work it never did" (#1012, #1064), and
+      the first where the un-run work is the gate the methodology calls the
+      release blocker.
+
+      WHAT IS NOT TRUE: that the work is unverified. Every artifact carries
+      unicorn differentials, ld.lld-linked execution, Rocq proofs, mutation-
+      killed gates. What is missing is the TYPED LINK that makes it queryable —
+      "invisible to the trace graph", not "unverified". 61 of 152 non-release
+      system-reqs ARE covered, so the pattern works and release artifacts
+      simply never adopted it.
+
+      INCREMENT 1: make the coverage step ASSERT — a floor on
+      `sys2-has-verification`, pinned like ARTIFACT_FLOOR and raised in the PR
+      that improves it. Without this any backfill silently rots again.
+      INCREMENT 2: backfill v0.61's own artifacts as the pilot (each already
+      names its evidence, so the sys-verification artifact is a transcription),
+      and MEASURE the per-artifact cost before committing to the other 52.
+      Then decide the historical 52 deliberately — backfill, or state in the
+      methodology that shipped release artifacts are exempt and why. Either is
+      defensible; a documented gate that has never once fired is not.
+
+      DECIDED (increment 2): the 52 pre-v0.60 release artifacts (v0.56–v0.59)
+      are EXEMPT from backfill. Reason, measured not asserted: they predate
+      the mandatory `done-when`/`verified-by` fields (RQ-60-FLIPCOUPLE), so
+      linking them is archaeology (~15–25 h, measured by the increment-1
+      lane), not transcription (~5–7 min/artifact on the v0.60 pilot,
+      re-confirmed ~10 min/artifact on v0.61). Their verification exists in
+      their release notes; it is not queryable by the trace graph, and that
+      is a recorded limitation, not a debt being serviced. The exemption is
+      recorded where future readers meet it: here, in the
+      sys-verification-v0.61.yaml header, and in the ci.yml coverage-step
+      comment that owns the per-release backfill discipline.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-VCLOSURE
+
+  - id: RQ-61-WASMOP-REC
+    type: system-arch-component
+    title: "Record: The proof-inventory universe is the Rocq constructor set, so the ops the consumer actually meets get no row at all"
+    status: implemented
+    description: >
+      Named residual of RQ-60-CFOBLIG (#1057), and gale's own next need.
+      `artifacts/proof-inventory.json` covers the 138 `wasm_instr` constructors
+      of the Rocq model. gale's measured frontier — `end` 64, `BrIf` 40 (now
+      bound), `block` 38, `call` 31, byte-memory 34 of their 231 uncovered
+      terminators — lives in the gap between that set and the shipped `WasmOp`
+      enum. Those ops get NO ROW, rather than an explicit "unmodeled" row.
+
+      In a manifest whose entire purpose is that ABSENCE SHOULD BE LEGIBLE,
+      a missing row is the one thing it must not do. Extend the universe to
+      `WasmOp` so every op a real object can contain has a row, carrying
+      `modeled: false` where the Rocq model has no constructor.
+
+      ORDERING PUT TO THE CONSUMER, not decided unilaterally: this (cheap,
+      unblocks their measurement immediately with honest rows) versus going
+      straight at the `Block`/`End` correspondence obligation (structurally
+      harder than `BrIf` was, and `End` alone is 64 of their 231). Default is
+      this first, for that asymmetry; gale was asked on #1057 and their answer
+      governs.
+
+      CARRY FORWARD the v0.60 correction that produced this artifact: names are
+      NOT a usable key. 19 `*_correct` theorems are declared in two files with
+      different statements, and existence-only theorems carry the `_correct`
+      suffix — so a name-derived matcher over-counts AND under-counts. Binding
+      and strength stay semantic.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-61-WASMOP

@@ -5,36 +5,7 @@ artifacts:
     status: implemented
     title: "call_indirect traps on rec-group and subtyping type mismatches, or such modules are refused"
     description: >
-        SILENT MISCOMPILE. call_indirect does not trap on the type mismatches
-        the GC proposal's type rules define: a `(func)` type declared in two
-        different rec groups, or a subtype at the wrong depth, must trap with
-        indirect call type mismatch. synth accepts the module with rc 0 and
-        makes the call. Found by the #1636 runner.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: Run PR
-        #1638's runner (pr/1638@5b94dead, set up as for RQ-90-F64STORE) with
-        `--only type-rec.wast` and `--only type-subtyping.wast`. If no
-        directive reports missing-trap, it is gone.
-
-        MEASURED 2026-11-06 on main 7f038605 (the v0.89.2 tag commit), synth
-        0.89.2 debug build from this tree: LIVE, 12 directives. type-rec.wast:
-        cortex-m4 executed 3 = pass 1 + fail 2, cortex-m7dp 3 = pass 1 + fail
-        2, all missing-trap. type-subtyping.wast: cortex-m4 executed 4 = pass
-        0 + fail 4 (25 not representable), cortex-m7dp 10 = pass 6 + fail 4
-        (19 not representable), all missing-trap. Each is a baseline entry in
-        the PR, so the runner reports PASS.
-
-        REFUTING COMMAND RUN FIRST, 2026-11-06 on c20d37b2 (this lane's base,
-        synth debug build of that tree), PR #1638's runner at 5b94dead run
-        from a scratch root so the branch carries none of its files: LIVE, the
-        same 12. type-rec.wast: cortex-m4 executed 3 = pass 1 + fail 2,
-        cortex-m7dp 3 = pass 1 + fail 2. type-subtyping.wast: cortex-m4
-        executed 4 = pass 0 + fail 4, cortex-m7dp 10 = pass 6 + fail 4. All 12
-        failures are missing-trap.
-
-        CITATION: #1643 is where the matter was analysed. The number names
-        where it was analysed, not an open scope.
+      synth shall compile `call_indirect` so that it traps on rec-group and subtyping type mismatches, or refuse the module, as `scripts/repro/call_indirect_type_1643_differential.py` executes.
     tags:
       - feature-loop
       - bug

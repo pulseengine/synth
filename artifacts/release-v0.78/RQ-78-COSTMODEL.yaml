@@ -5,55 +5,7 @@ artifacts:
     status: proposed
     title: "Reproduce the cost-metric mispricing as an executable differential — a 2-byte copy and a 4-byte reload are priced identically"
     description: >
-      RQ-59-MEASURE traced the allocator's regression tail not to the search but to the
-      COST METRIC, which CLAUDE.md records as pricing "a 2-byte register copy and a
-      4-byte frame reload identically". Two operations with a 2x byte-size difference
-      are priced the same, so the allocator cannot prefer the cheaper one. Nothing has
-      worked on the metric since it was measured.
-
-      SCOPE IS NOT A BETTER SEARCH, and this must be refused in review BY NAME. LLVM
-      moved to greedy in 2011; WebKit replaced Air's IRC graph colouring with a greedy
-      allocator at similar quality and much higher speed; both converged on cost model,
-      coalescing/hints and splitting. RQ-59-MEASURE found the same independently.
-      RULED OUT with reasons already recorded — do NOT re-litigate: regalloc2's
-      backtracking engine (its wins are pressure-at-scale wins), ILP/SMT in the compile
-      path (trusted-base cost), SSA-chordal (optimizes the non-binding constraint; synth
-      is not SSA), ML-guided eviction (non-deterministic quality, antithetical to a
-      proof-carrying compiler).
-
-      DELIVERABLE: an EXECUTABLE differential that reproduces the mispricing — two
-      shapes whose emitted byte costs differ and whose priced costs do not — with a
-      red-first demonstration. That repro is the deliverable EVEN IF NO FIX LANDS; a
-      measured mispricing with a failing test is worth more than an unmeasured
-      improvement. Plus the emitted-code cost pinned in claims.yaml as a
-      `direction: down` CEILING, paired with RQ-78-LADDER's reach FLOOR so neither can
-      be bought with the other.
-
-      THE CONSTRAINT A FIX MUST NOT BREAK: any cost change alters emitted code and must
-      not regress the WCET bounds, and synth is the only system in its comparison space
-      emitting a sound per-function cycle bound.
-
-      CORRECTED AT THE CUT — this paragraph asserted that those bounds "are priced from
-      the REAL ENCODER's own byte lengths (`straightline_expansion_real`), not from the
-      estimator". That generalises a narrow exception into the rule, and round 1 of the
-      cold review refuted it: the GENERAL straight-line path is
-      `straightline_expansion` at `crates/synth-backend/src/wcet.rs:119`, which calls
-      `synth_synthesis::estimate_arm_byte_size` — THE ESTIMATOR. Its own doc says so.
-      `straightline_expansion_real` at `:142` is consulted from exactly ONE match arm
-      (`:342`), the #936 i64 family the estimator does not cover. The soundness argument
-      still holds and is simply a different one: the estimator is pinned to the real
-      encoder by the `estimator_encoder_agreement` oracle, which is why using it is
-      provably >= the real cost rather than a hand literal — and that is also why the
-      same file can call it a "hand-maintained mirror" two paragraphs later without
-      contradiction. The obligation on a fix is unchanged: do not make the estimator and
-      the real encoder disagree.
-      A change that made estimator and encoder disagree would break the soundness
-      argument, not merely a quality number. Every subtraction stays gated on
-      byte-identity or an execution differential.
-
-      REFUTING COMMAND: `grep -A 1 'prices a 2-byte register copy' CLAUDE.md`. If that
-      text is gone the mispricing was addressed and this premise is dead — v0.77 scoped
-      TWO `must` artifacts on premises that had already shipped, so check first.
+      The RQ-78-COSTMODEL record shall locate by file and line the three cost notions on the ARM allocator path and show that the shipped spill decision consults no byte size.
     tags:
       - process
       - quality

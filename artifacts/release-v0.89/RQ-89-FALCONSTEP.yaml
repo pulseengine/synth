@@ -5,42 +5,7 @@ artifacts:
     status: implemented
     title: "VCR-RA-003 models S16..S31, so a correct wide-file call staging is no longer refused"
     description: >
-        LOUD REFUSAL of correct code on main 9f123a65, not wrong code. The
-        external reporter's module (#1318) had its `step` export refused under
-        the reporter's own command. The validator reported VCR-RA-003
-        VfpSpillSlotAliased { slot: 20, first_store: 10139, overwriting_store:
-        10144, stale_reload: 10147 } on the vfp-wide-file+pool-grow(218) rung.
-        Bisected: ee994d6c (#1596 FLOATZERO) is the first refusing commit, and
-        ce348045 and efb0f28a compile it.
-
-        The emitted stream holds ONE value in slot 20, not two. 10139 stores
-        S5 to [sp,#20] (the caller-saved preserve before a bl). 10143 stores
-        S16 to [sp,#64] (the #1593 wide-file argument staging). 10144 stores
-        the untouched S5 to [sp,#20] again (S5 is also an argument). 10147
-        reloads it. The #881 slot check treats a same-word, same-version
-        re-store as benign. But liveness::vfp_reg_words mapped only S0..S15
-        and D0..D15, and fell to a `_ => return None` arm for S16..S31. So
-        vfp_word_effect of the S16 store was None, and the check widened that
-        to "every word redefined". The identical re-store then read as a second
-        value. The same gap had a real hole in the other direction: an
-        F32Store from S16..S31 never entered the slot tracking, so a high-bank
-        store over a live slot was invisible.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: compile the
-        reporter's module with `synth compile in.wasm --target cortex-m7
-        --relocatable --all-exports --embedder-data-init --embedder-global-init`;
-        if rc is 0 with all 17 functions and step runs bit-identical to
-        wasmtime on the reporter's workload, the refusal is gone.
-        CITATION: #1318 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
-
-        HELD OPEN (maintainer decision, 2026-10-29): #1318 is not closed at the
-        v0.89.0 tag. The fix is delivered, but its execution evidence (step 1000
-        of 1000 against wasmtime) is not re-derivable from the tree, because the
-        harness falcon_exec.py and the reporter's module are not committed. v0.90
-        commits the harness first, then closes #1318. Only the closure is held;
-        the status stays delivered.
+      `scripts/repro/vfp_high_bank_restore_1318_differential.py` shall find the VCR-RA-003 check accepting a correct wide-file call staging, with 240 of 240 emulations bit-identical to wasmtime.
     tags:
       - feature-loop
       - bug

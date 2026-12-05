@@ -3,37 +3,7 @@ artifacts:
     type: system-req
     title: "A real downstream module's EXPORTED entry point declines: falcon-cascade fails on #1069 spill-slot exhaustion, and its wasm-opt'd form adds six GI-FPU-002 failures"
     description: >
-      REPRODUCED ON THE v0.68.0 TAG (bd81bc8c) with the reporter's own command line
-      (`--target cortex-m7 --relocatable --all-exports --embedder-data-init
-      --embedder-global-init`) and their two attached modules, before this artifact
-      was written:
-
-        fused.wasm  1 of 21 functions skipped — `pulseengine:falcon-cascade/
-                    controller@0.10.0#step`, the EXPORT, on "#1069: spill-slot pool
-                    exhausted while frame-homing a VFP local".
-        opt.wasm    7 of 17 functions skipped — `step` on #1069, plus func_4,
-                    func_5, func_8, func_10, func_11, func_12, all six on
-                    "GI-FPU-002: an integer operation peeked an f32 (VFP) stack
-                    value".
-
-      TWO NUMBERS THE REPORT ITSELF DID NOT HAVE, which is why they are re-derived
-      here: the optimized module skips SEVEN functions, not the two its excerpt
-      shows; and the optimized module fails MORE than the unoptimized one. The
-      second fact is the reason this is one artifact with TWO reproductions rather
-      than one defect seen twice — wasm-opt's output shape is what surfaces
-      GI-FPU-002, and #1069 is present in both.
-
-      BOTH ARE LOUD DECLINES, NOT MISCOMPILES. The affected functions are left out
-      of the object. That is the intended failure direction and it does not help the
-      reporter, whose needed export is the one declining. Reach, in the sense
-      CLAUDE.md's north star means it: a proof about input we refuse is worth
-      nothing.
-
-      #1069's retry already sizes a pool from the function's local count, and that
-      also fails here, so this is not "the first attempt was too small". Whether the
-      honest outcome is a raised ceiling or a NAMED ceiling is exactly what the lane
-      measures; a decline whose limit is documented and reported is a publishable
-      outcome, a claim that the module compiles when only some functions do is not.
+      `synth compile` shall compile the reporter's `fused.wasm` and `opt.wasm` on their own command line with 0 skipped functions.
     status: proposed
     release: v0.69
     tags:

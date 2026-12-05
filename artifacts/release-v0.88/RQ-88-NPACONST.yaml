@@ -5,24 +5,7 @@ artifacts:
     status: implemented
     title: "--native-pointer-abi never bakes a constant static address as a raw linear-memory offset off R11"
     description: >
-        Under --native-pointer-abi R11 is 0, so a wasm static is reachable only through
-        its __synth_wasm_data relocation (retargeted to __synth_wasm_seg_K on the mixed
-        split). The selector relocated a constant address in three places only: the
-        i32.const rewrite gated on a stack-pointer global, the #359 dynamic offset path
-        (also gated on it), and the i32 const-address fold, which stopped at the 0xFFF
-        imm12 limit. Every other constant address was emitted as movw rX,#addr; ldr
-        [fp, rX] and read absolute addr. Found when RQ-88-VERWIDTH made
-        multi_segment_static_data.wat compile on --native-pointer-abi and five of its
-        exports read wrong bytes.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers:
-        Establish from the source, not the harness, what R11 holds under
-        --native-pointer-abi for a module with no stack-pointer global. If it is the
-        linear-memory base, the baked form is correct and the wrong exports are a harness
-        artefact: say so and stop. Otherwise reproduce the wrong values against wasmtime
-        at the pre-fix binary before changing anything.
-        CITATION: #1568 is where the defect and its open residue are analysed. The number names where the matter was analysed, not an open scope.
+      Under `--native-pointer-abi`, `synth compile` shall emit for each of the 162 matrix probe modules either code that agrees with wasmtime or a refusal with no object written.
     tags:
       - feature-loop
       - bug

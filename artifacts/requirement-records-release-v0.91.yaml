@@ -1,0 +1,3182 @@
+# Narrative records split from the requirements in artifacts/release-v0.91.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-91-A64BELOW-REC
+    type: system-arch-component
+    title: "Record: AArch64 compiles dead code that pops below its frame's entry height, instead of panicking or declining with a nameless underflow"
+    status: implemented
+    description: >
+        A LOUD DEFECT as filed, found by the #1691 review as #1740 (Refs epic
+        #1741); the fix also removes a SILENT WRONG-CODE class on main, Refs
+        #1747 (below). On AArch64 (`-b aarch64`), dead code after an
+        unconditional transfer that pops BELOW its frame's entry height (the
+        #1691 fixture's `refuse_below`: `i32.const 100 block (result i32) ...
+        if i32.const 1 br 1 drop drop end ... end i32.sub`) made a debug build
+        PANIC (exit 101, selector.rs:2242, "void frame must restore stack
+        height") and a release build decline with `aarch64 selector: binop
+        underflow`, a message that does not name the cause. CI runs debug
+        binaries, so any AArch64 oracle leg over such a fixture panicked.
+
+        THE DEFECT. WASM validates code after br / br_table / return /
+        unreachable against a POLYMORPHIC stack, so it may pop values that are
+        not there, or pop the values the selector's straight-line model holds
+        for the code BENEATH the frame. The AArch64 selector lowered that dead
+        code against its model, so the dead `drop drop` removed the live 100
+        from the model and the code after the join then underflowed (or, in
+        debug, tripped the join's height assertion). The same mechanism gave
+        `ctz underflow`, `br_if underflow` and operand-class confusions on
+        spec return.wast, whose dead code also reads the polymorphic stack.
+
+        THE FIX, two rules in the aarch64 selector. (1) Dead code is SKIPPED,
+        not lowered: once the position is unreachable every op is skipped
+        except the control structure; a block/loop/if opened in dead code
+        advances the blocktype-arity ordinal (the side-table is keyed by
+        EVERY frame's ordinal) and a dead-frame depth, and its else/end are
+        skipped; the else/end of the LIVE frame the transfer sat in are
+        lowered as before. (2) After a frame's `end` the position is
+        reachable only if a LIVE edge enters the join: the fall-through, a
+        forward branch (all lowered while reachable, by rule 1), or an
+        else-less if's `cbz`; the `else` skip branch of a dead then-arm is
+        patched but not counted. Before, `end` set reachability true
+        unconditionally. Rule 2 closes a regression rule 1 alone introduced,
+        found by the pre-push review: with the dead `br` no longer lowered, a
+        float frame that no live edge enters kept the GP default for its
+        result register and the dead float op after its `end` declined
+        (`funop: expected FP operand, got GP`). The frame's register class is
+        NOT taken from the blocktype (the side-table carries counts only);
+        the code that would read it is dead and is now skipped. Sound because
+        nothing reaches dead code at runtime: a frame opened in it is entered
+        only by falling into it and a branch to its label sits inside it, and
+        a join no live edge enters is never reached.
+
+        WRONG CODE ON MAIN, Refs #1747, found by the second pre-push review.
+        A float frame whose only live edge is a `br` from an inner float frame
+        that no edge enters (`block (result f32) block (result f32) local.get 0
+        f32.convert_i32_s br 1 end end`): main set reachability true at the
+        inner `end`, pushed that frame's GP placeholder, and the outer `end`
+        reconciled it into the float slot, so the function returned x0 and
+        never wrote d0 / s0 — compiled, exit 0, wrong value. Rule 2 skips the
+        placeholder; the branch returns through `fmov d0, d16`. The review's
+        random structured differential found 63 of 12000 functions wrong on
+        main, all with f32/f64 results, 0 on the branch; none in the spec
+        suite or the tracked fixtures.
+
+        CITATION: #1740 is where this was filed; #1691 (closed) is where the
+        ARM selector's dead-arm rule and the `refuse_below` fixture were
+        analysed. Refs #1741, the epic it belongs to. Refs #1745, the
+        `compile_module` defect found while writing the test (below).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-A64BELOW
+
+  - id: RQ-91-ARCHMODEL12-REC
+    type: system-arch-component
+    title: "Record: The architecture model step of the feature loop is filed for v0.91, not inherited"
+    status: proposed
+    description: >
+        The feature loop's architecture steps (spar AADL model and the
+        WIT derived from it) have been marked not applicable release
+        after release; a recurring not-applicable is a backlog item,
+        not an exemption. This record files it for v0.91. Its blocker
+        is spar#445 (undeclared property sets are accepted silently).
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        `python3 scripts/recurring_na_filing_check.py` and `gh -R
+        pulseengine/spar issue view 445 --json state,updatedAt`. A
+        current filing or the step performed, or spar#445 closed,
+        changes the disposition.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: FILED, NOT PERFORMED.
+        spar#445 is OPEN, last updated 2026-09-03; #1136 is OPEN, last
+        updated 2026-09-22. Before the anchor moved the filing check
+        passed on v0.90's filing (`steps-1-2 filing VISIBLE:
+        RQ-90-ARCHMODEL11 ... scoped to v0.90`); this record is the
+        v0.91 filing it looks for once the anchor is v0.90.0.
+
+        CITATION: #1136 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
+        FILED, NOT PERFORMED, carried. `python3
+        scripts/recurring_na_filing_check.py` exits 0 with failures 0 and
+        reports `steps-1-2 filing VISIBLE: RQ-91-ARCHMODEL12 (#1136, status
+        proposed) scoped to v0.91`. It passes BECAUSE this record exists, so
+        it says the not-applicable is visible, not that the step was done. No
+        spar AADL model and no derived WIT was produced in v0.91. spar#445 is
+        OPEN, updated 2026-11-13T05:34:10Z. #1136 is OPEN, updated
+        2026-09-22T21:53:10Z.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-ARCHMODEL12
+
+  - id: RQ-91-ARMDIVPEND-REC
+    type: system-arch-component
+    title: "Record: A value pending below an ARM div/rem expansion, and the op's own operands, survive it"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, filed as #1721. On ARM Thumb-2 (`--relocatable`,
+        cortex-m4 and cortex-m7dp), with an i64 pending on the operand stack
+        below an i32 `div_s` or `rem_u`, the function returned a wrong i64:
+        div_s(1000003, 7) gave 0xffffffffedc62199 where wasmtime gives
+        0x117434.
+
+        THE MECHANISM, measured from the emitted code on main 34781a8c. The
+        issue read it as the pending i64 being overwritten. It is not: the
+        pending pair (r6:r7) is intact. The div_s INT_MIN guard temp lands on
+        the division's own dividend, the popped param alias r0 (`movw r0, #0;
+        movt r0, #0x8000; cmp r0, r0; ...; sdiv r8, r0, r1`), so the quotient
+        is INT_MIN / divisor; rem_u's UDIV quotient temp lands on the dividend
+        the same way. This is the #1712 class: a scratch written before the
+        op's popped operands are read again, allocated in `select_with_stack.rs`
+        with only `live_params` reserved. The pending i64 only moved the
+        round-robin cursor onto r0. Values still on the stack were always
+        reserved (`stack_live_regs` reserves both halves of an i64 pair).
+
+        THE FIX is the #1712 fix (branch v091-brdiv-1712, a65c116c): the
+        i32.div_s guard temp, the i32.rem_s/i32.rem_u quotient temps and the
+        i32.rotl RSB temp reserve the popped operands. This record adds no
+        code change on top of it. What it adds is the class oracle that
+        refutes the "pending value" reading over every temp-using ARM
+        expansion.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact:
+        `python3 scripts/repro/pending_below_temp_1721_differential.py` with
+        SYNTH set to the binary under test. Any wrong vector or declined export
+        refutes it.
+
+        MEASURED 2026-11-13 on main 34781a8c: LIVE.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-ARMDIVPEND
+
+  - id: RQ-91-ARMV6M-REC
+    type: system-arch-component
+    title: "Record: An ARMv6-M target (cortex-m0, cortex-m0plus) exists, and every emitted instruction decodes in ARMv6-M"
+    status: implemented
+    description: >
+        gale's ask, ranked after #1191. synth offers no ARMv6-M
+        profile, so a dissolved gust driver cannot run on a Cortex-M0+
+        part (gale's NUCLEO-G031K8). gale measured 7346 of 13187
+        instructions in its 22 driver objects as ARMv7-M-only:
+        MOVW/MOVT, IT blocks, wide forms and UDIV/SDIV. This is a
+        backend profile, not a flag. It enters at support level 3
+        (RQ-91-SUPPORTLEVELS) and is promoted through the same gate as
+        every other backend.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        `synth compile add.wat --target cortex-m0plus --relocatable
+        --all-exports -o add.o` and the same with `--target
+        cortex-m0`, on `(module (func (export "f") (param i32) (result
+        i32) (i32.add (local.get 0) (i32.const 1))))`, with `--target
+        cortex-m3` as the control. Either target accepted refutes it.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. cortex-m0plus
+        and cortex-m0 each exit 1 with `unknown target triple ...
+        Supported: cortex-m3, cortex-m4, cortex-m4f, cortex-m7,
+        cortex-m7dp, cortex-m55, cortex-r5 (ARM); rv32imac, rv32imc,
+        rv32im, rv32i, rv32gc, esp32c3, riscv32 (RISC-V, -b riscv);
+        cortex-a53 (-b aarch64)`. The control cortex-m3 exits 0.
+
+        RE-RUN 2026-11-08 on main 6b697bcf, the lane's base: LIVE again,
+        both targets exit 1 with the same message, cortex-m3 exits 0.
+
+        CENSUS, measured by this lane before building. The decoder is
+        llvm-objdump --triple=thumbv6m-none-eabi with .ARM.attributes
+        STRIPPED, because llvm-objdump obeys an object's attributes over
+        --triple (on v7-attributed objects the thumbv6m decode reported
+        2539 illegal instead of 9185). Literal-pool words are excluded.
+        gale's 23 committed *-cm3.o objects on gale main 155a4d56, built
+        by an older synth of unknown version: 15426 instructions, 9185 not
+        ARMv6-M (8736 wide non-BL, 449 IT). That figure sits BESIDE gale's
+        7346 of 13187; it is a different object vintage and a different
+        metric, not a refutation. CBZ/CBNZ and LDRD/STRD: 0 each.
+
+        EXPECTED REACH of a refuse-only profile, from that census: 70 of
+        1112 repo functions (3 of 224 objects), and 25 of 393 gale
+        functions (0 of 23 objects). No measured rule set makes any gale
+        object compile whole. The cheap, flag-neutral rules (narrow
+        encodings, PUSH/POP of r8-r11) would lift gale to 57 functions and
+        still 0 objects.
+
+        THE REAL BLOCKER, NAMED AS THE FOLLOW-ON AND NOT BUILT: the ARMv6-M
+        register contract. synth allocates R8, uses R11 as the
+        linear-memory base and R12 as scratch, and ARMv6-M's 16-bit
+        load/store and data-processing forms reach only R0-R7. Every
+        linear-memory access is therefore a wide form. Choosing a v6-M
+        contract (keep R11 and reach it through a low register, or move
+        the base) is a seam decision that needs gale's agreement first.
+
+        CARRIED FINDING, OUTSIDE THIS LANE: unicorn 2.1.4 does not honour
+        `ctl_set_cpu_model` for M-class. The model reads back as 11 (M33)
+        after setting 7 (M0) or 8 (M3), and TT (v8-M only), SDIV and
+        VADD.F32 all execute on the "M0" and "M3" models. So every repo
+        oracle that sets an M3 or M4 model actually runs on an M33, and
+        would not catch a v8-M-only or FPU encoding on a target without
+        one. Recorded here; no other oracle is changed by this lane.
+
+        RESCOPED by RQ-91-M0ORACLE (measured 2026-11-18 on main 265235dc,
+        unicorn 2.1.4): the finding above holds ONLY for a `Uc` built
+        with `UC_MODE_THUMB | UC_MODE_MCLASS`, which reads back 11 (M33)
+        whatever model is set. With plain `UC_MODE_THUMB` and the model
+        set before the first `mem_map`, model 7 reads back 7 and MOVW,
+        SDIV/UDIV, `and.w`, `ldr.w`, `push.w`, UMULL, MLS, CLZ and RBIT
+        all fault; IT and CBZ/CBNZ still execute. Setting the model after
+        `mem_map` returns UC_ERR_ARG. armv6m_1301_differential.py now
+        runs on that construction and asserts the readback.
+
+        CITATION: #1301 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-ARMV6M
+
+  - id: RQ-91-BRDIV-REC
+    type: system-arch-component
+    title: "Record: ARM div/rem/rotl scratch temps never land on the op's own operands"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, filed as #1712 from a differential test against
+        wasmtime, with #1715 and #1716 found by a cross-backend differential and
+        #1721 while fixing #1717. A nested block/br_if/if/br function returned 0
+        on every path through `i32.div_s` (f(7,2) gave 0 where wasmtime gives 3);
+        three div/rem terms in one expression summed wrong (f(100) gave
+        0xffffffc9 instead of 34); a div_s after an early return gave 0xc0000000;
+        an i32 div_s/rem_u with an i64 pending below it gave garbage.
+
+        THE DEFECT. The ARM direct selector (`select_with_stack.rs`) pops an op's
+        operands, then allocates its scratch temps, reserving only registers
+        still on the virtual stack and params read again later. A just-popped
+        operand is in neither set. Four expansions write a scratch temp BEFORE
+        they read their operands again: the I32DivS INT_MIN/-1 guard temp, the
+        I32RemU and I32RemS quotient temps, and the I32Rotl shift temp. The
+        allocator hands out registers in rotation, so whether a temp hit an
+        operand depended only on where the rotation sat: nested blocks, earlier
+        terms or a pending value below simply moved it. In #1712 the guard loaded
+        0x80000000 into the divisor (`movw r1,#0; movt r1,#0x8000; sdiv r0,r0,r1`).
+        div_s/rem_s/rem_u were silent wrong code; rotl's proved rule already
+        refused an overlapping temp, so it declined loudly. RV32 has protected
+        the same guard's operands since #232. The optimized path uses R12 for
+        these temps and is not affected.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile the
+        #1712 module with `synth compile x.wat -t cortex-m4 --relocatable
+        --all-exports -o x.o` and call f(7,2) under unicorn. If it returns 3
+        (wasmtime), the defect is refuted.
+
+        MEASURED 2026-11-13 on main 34781a8c: LIVE.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-BRDIV
+
+  - id: RQ-91-COMPEXPORTS-REC
+    type: system-arch-component
+    title: "Record: A relocatable compile of a component emits the exports it declares and only its real imports, or refuses"
+    status: implemented
+    description: >
+        gale's ask, ranked after #1145. On a component, --relocatable
+        lowers the component's internals rather than its declared
+        interface: the object exports an internal interface the
+        component does not export, does not export the interface it
+        does, and on gale-nano 0.7.0 leaves 6 undefined symbols where
+        the component declares 2 imports. Nothing in the object
+        distinguishes the real obligations from the internals, so an
+        embedder satisfies all of them and is wrong on hardware.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        build a two-component composition with wasm-tools and wac: WIT
+        `package t:c; interface mmio { read32: func(a: u32) -> u32; }
+        interface sched { state: func() -> u32; } interface time {
+        now: func() -> u32; } world wa { import mmio; export sched; }
+        world wb { import sched; export time; }`, core module A
+        exporting `t:c/sched#state` that calls the `t:c/mmio` import
+        `read32`, core module B exporting `t:c/time#now` that calls
+        `t:c/sched` `state` and adds 1; `wasm-tools component embed`
+        and `component new` each, `wac plug b.comp.wasm --plug
+        a.comp.wasm -o ab.comp.wasm`, check `wasm-tools component wit`
+        declares import t:c/mmio and export t:c/time only, then `synth
+        compile ab.comp.wasm -t cortex-m3 --cortex-m --relocatable
+        --all-exports --embedder-data-init --embedder-global-init -o
+        ab.o` and `arm-none-eabi-nm ab.o`. An object defining
+        t:c/time#now and no t:c/sched symbol, or a refusal, refutes
+        it.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE for the export
+        half. Compile rc 0, no warning. The object defines `T
+        t:c/sched#state`, an interface the composed component does not
+        export, and no symbol for t:c/time#now, which it does; the
+        only undefined symbol is read32. The import half (internals
+        left undefined) does NOT reproduce on this toy: 1 undefined
+        for 1 declared import. gale-nano 0.7.0 was not available to
+        this lane, so the issue's 6-for-2 figure was not re-run.
+
+        CITATION: #1191 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-COMPEXPORTS
+
+  - id: RQ-91-CORPUS-REC
+    type: system-arch-component
+    title: "Record: The acceptance corpus is re-measured, and the modules v0.90 newly refuses are counted"
+    status: proposed
+    description: >
+        Carried from the v0.90 cold review (A1). v0.90 added loud
+        refusals (#1640, #1645, #1604, #1568 shape 2, #1643's
+        call_indirect decline), but the number of real-world modules
+        that newly refuse is UNMEASURED: the acceptance corpus named
+        in docs/status/ACCEPTANCE_LADDER.md lives on a volume that was
+        not mounted at v0.90. The review's inference is that only
+        #1643's decline is reachable on the ladder's invocations; that
+        is an inference, not a measurement.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        `ls $WORK/corpora/wasm-243` and `ls /Volumes/`. With
+        the volume mounted, run every ladder rung as
+        docs/status/ACCEPTANCE_LADDER.md defines it with the v0.89.2
+        and 0.90.0 binaries and diff the refusals.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE: still
+        unmeasurable. `ls $WORK/corpora/wasm-243` gives No
+        such file or directory, and /Volumes/ lists only
+        com.apple.TimeMachine.localsnapshots, Data, Macintosh HD and
+        Recovery, the same state the v0.90 review recorded.
+
+        CITATION: #1643 is where the call_indirect decline, the one
+        new refusal the review could not rule off the ladder, was
+        analysed. It is closed. The number names where it was
+        analysed, not an open scope.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
+        NOT PERFORMED, carried. `ls $WORK/corpora/wasm-243` gives No
+        such file or directory; /Volumes/ lists only
+        com.apple.TimeMachine.localsnapshots, Data, Macintosh HD and Recovery.
+        The ladder was not re-run in v0.91, so the modules v0.90 and v0.91
+        newly refuse stay UNMEASURED and unclaimed; the v0.91.0 CHANGELOG says
+        so. Awaited: the corpus volume mounted.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-CORPUS
+
+  - id: RQ-91-EMUFLOOR-REC
+    type: system-arch-component
+    title: "Record: The exact emulation floor is derived at check time instead of pinned in ci.yml and claims.yaml"
+    status: implemented
+    description: >
+        THEME: derive the exact emulation floor. The oracle wiring
+        check sums every `# ci-checks: emulations` declaration and
+        fails on any inequality with a number pinned literally in a
+        ci.yml step and mirrored in claims.yaml. Every oracle PR
+        therefore edits the same line, and every two oracle PRs in a
+        window conflict on it. Derive the floor where it is checked,
+        and pin only what cannot be derived; do the same for the
+        selector waiver chain if that is feasible. SHOULD, not MUST:
+        this is merge friction and a hand-maintained second copy, not
+        wrong code.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        `git grep -c` the live floor value (the number after
+        `--exact-emulation-floor` in ci.yml) over .github,
+        claims.yaml, scripts and docs; `python3
+        scripts/oracle_wiring_check.py --exact-emulation-floor V` for
+        V, V-1 and V+1; `git rev-list --count c20d37b2..2945628c`,
+        then the same restricted to .github/workflows/ci.yml, and for
+        each such commit whether its diff moves the
+        `--exact-emulation-floor` line; and the `- to:` waiver entries
+        inside claims.yaml's selector_lines_code ratchet.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. The live value
+        appears once in ci.yml (the CLI argument), three times in
+        claims.yaml (the pinned `text:` and two comment lines) and
+        twice in the v0.90 cold review. The pinned value gives rc 0,
+        and V-1 and V+1 each give rc 1. c20d37b2..2945628c is 16
+        commits (the v0.90 lanes, then release prep and the cold
+        review); 9 of them touch ci.yml, and all 9 move the floor
+        line. The selector_lines_code ratchet carries 50 waiver
+        entries, with value 21715 against baseline 17897.
+
+        CITATION: #910 is where the matter was analysed. The number
+        names where it was analysed, not an open scope. It is closed,
+        so `issue-scope: closes` authorises nothing; the record
+        answers the residual it names, not the issue.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-EMUFLOOR
+
+  - id: RQ-91-EXPORTALIAS-REC
+    type: system-arch-component
+    title: "Record: Every export name of a function is a defined GLOBAL symbol in a relocatable object, or the compile refuses"
+    status: implemented
+    description: >
+        SILENT LINK DEFECT, filed by gale as #1746 (Refs #1741, the epic). A
+        wasm module may export one function index under several names, and
+        wit-bindgen does so for every component-model export (`wdg_refresh`
+        and `gust:hal/wdg@0.1.0#refresh`). The decoder kept one name per
+        index (a HashMap insert, so the LAST declared), and every relocatable
+        writer defined that one name and dropped the others, rc 0, with no
+        diagnostic. A consumer linking by a dropped name got an undefined
+        symbol at link time. #952 did not fire because the function itself
+        was emitted.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers: compile a
+        module that exports function 0 as `add`,
+        `gust:hal/wdg@0.1.0#refresh` and `add_alias` with `synth compile
+        m.wat --all-exports --relocatable -o m.o` and each of `-b arm -t
+        cortex-m4`, `-b arm -t cortex-r5`, `-b riscv`, `-b aarch64` and `-b
+        aarch64 --object-format macho`, and read each object's symbol table.
+        All three names defined GLOBAL at one address refutes it.
+
+        MEASURED 2026-11-19 on main 4d80d9d6, synth 0.90.0 debug build: LIVE
+        on all five, and on the ARM optimized path (an import call, no
+        `--relocatable`, ET_REL). Each object defined only `add_alias`. On
+        gale's wdg-thin (sha256 7f427194...d770d) with `-b riscv`,
+        `#refresh`, `#lock`, `#start` and `#is-running` were absent, as the
+        issue says. `-n add` refused with "Function 'add' not found" on every
+        backend, although `add` is exported. Two related defects were found
+        while measuring. The AArch64 single-function wrapper put the export
+        name in the LOCAL label slot (#1180's `symbols[0]`), so `-b aarch64
+        -n NAME` objects exported nothing (`nm`: `t add_alias`). And an
+        export spelled like another defined function's call label bound
+        calls to the wrong function, for PRIMARY names already: on ARM a call
+        to function 0 relocated against an export `func_0` of function 1
+        (R_ARM_THM_CALL value 0x9), and on AArch64 a call to function 1
+        against an export `func_1` of function 0 (R_AARCH64_CALL26 value 0).
+        Which one wins depends on the builder's map order; filed as #1752.
+        Empty and NUL-containing names shipped as an empty symbol and a
+        truncated one. An export spelled like its OWN label (`func_0` of
+        function 0) came out LOCAL on ARM and AArch64 when it was the
+        last-declared (or only) name, exit 0, because the writers read
+        `name != func_N` as "not exported".
+
+        CITATION: #1746 is where the matter was filed; the analysis is in
+        this record and its PR.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-EXPORTALIAS
+
+  - id: RQ-91-EXTRACTR1-REC
+    type: system-arch-component
+    title: "Record: extract_r1_numbers drops binary-name digits and normalises thousands separators"
+    status: implemented
+    description: >
+        Carried from the v0.90 cold review (R2.3). The round-2 number
+        extractor reads digits out of binary names as quantities and
+        does not normalise thousands separators, so it inflates the
+        review queue. It drops nothing real.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        `head -c 29642 docs/reviews/v0.90-cold-review.md > r1.md` (the
+        frozen round 1, sha256 f41f9750...), then `python3
+        scripts/extract_r1_numbers.py r1.md` and look for 090, 0892
+        and the 11634/24042/57588 pairs.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. The prefix
+        hashes to f41f9750120ca805..., the frozen round 1. 156
+        distinct numbers; `090` 21 times and `0892` 12 times (from
+        synth-090 and synth-0892); 11634, 24042 and 57588 each appear
+        twice and again as 11,634, 24,042 and 57,588 once each, three
+        pairs split into six entries.
+
+        CITATION: #1575 is where the matter was analysed. The number
+        names where it was analysed, not an open scope. It is closed,
+        so `issue-scope: closes` authorises nothing; the record
+        answers the residual it names, not the issue.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-EXTRACTR1
+
+  - id: RQ-91-I64RET-REC
+    type: system-arch-component
+    title: "Record: An i64 result reaches R1 at every function exit on ARM"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, filed as #1710 from a differential test against
+        wasmtime. `(return (i64.shl (local.get $x) (i64.const 31)))` compiled
+        `--relocatable -t cortex-m4f` or `-t cortex-m7dp` returned the
+        argument's high word in R1: shl(0x0123456789abcdef, 0) gave
+        0x0123456780000000 where wasmtime gives 0xc4d5e6f780000000. The same
+        body without `return` was correct.
+
+        THE DEFECT, two layers. (1) The direct selector
+        (`select_with_stack.rs`) has five function-exit sites: the
+        fall-through epilogue, `return`, and a function-level `br`, `br_if`
+        and `br_table`. Only the fall-through epilogue moved an i64's high
+        word into R1; the other four each had a lo-only `mov r0` copy. (2)
+        With layer 1 fixed, `br_table` exits were still wrong: the default
+        post-exhaust re-allocator (`liveness.rs`) grouped instructions across
+        a mid-function `pop {..., pc}` return, saw the dead code after it
+        redefine R1, and renamed the `mov r1, hi` before the return to `mov
+        r0, hi`. The class covers every i64-producing op at every explicit
+        exit, on Thumb-2 (relocatable, and the self-contained image wherever
+        it falls back to the direct selector) and on A32 (cortex-r5).
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
+        the function above with `synth compile x.wat -t cortex-m4f
+        --relocatable --all-exports -o x.o` and call it under unicorn with
+        (0x0123456789abcdef, 0). If R1:R0 equals wasmtime
+        (0xc4d5e6f780000000), the defect is refuted.
+
+        MEASURED 2026-11-13 on main e918c711: LIVE.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-I64RET
+
+  - id: RQ-91-I64SEL-REC
+    type: system-arch-component
+    title: "Record: An i64 select on a fused compare picks both halves of the right operand on ARM"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, filed as #1711 from a differential test against
+        wasmtime. `(select (i64.const -1) (i64.const 0x123456789abcdef0)
+        (i32.eq (local.get 0) (local.get 1)))` compiled `--relocatable -t
+        cortex-m4f` or `-t cortex-m7dp` returned the false operand for equal
+        arguments and mixed the two operands' halves otherwise.
+
+        THE DEFECT. The VCR-SEL-004 cmp->select fusion
+        (`liveness::fuse_cmp_select_with_stats`, run in
+        `arm_backend::finish_allocated_stream`) deletes a select's `SetCond
+        D,c; cmp D,#0` and retargets the predicated moves onto the
+        comparison's own flags. It retargeted only the i32 select's shape,
+        `movne dst,v1` plus an optional `moveq dst,v2` to the same
+        destination. The i64-pair select (`rule_i64_select`) emits four moves
+        (movne lo; movne hi; moveq lo; moveq hi) and the in-place pair select
+        (`rule_i64_select_inplace`, the VFP f64 select) two `movne`s, so every
+        move after the first kept its NE/EQ predicate, which now read the
+        comparison's flags. The stream is shared by the direct selector
+        (--relocatable), the self-contained path (whose optimized lowering
+        declines an i64 select and falls back to direct, #1213) and the A32
+        cortex-r5 backend, so all three were wrong for every fused i32
+        compare kind except `ne`. With c == NE the moves that were not
+        retargeted happen to be right, so `ne` was correct by coincidence.
+        i64-compare conditions (I64SetCond) are never fused. The VFP f64
+        select never fuses today, because the VMOVs between the SetCond and
+        the `cmp D,#0` fail the flag-window check, so its shape was latent.
+        RV32 fuses with one branch per select and measured correct.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
+        the select above with `synth compile x.wat -t cortex-m4f --relocatable
+        --all-exports -o x.o` and call it under unicorn with (1,1) and (1,2).
+        If both calls equal wasmtime (0xffffffffffffffff and
+        0x123456789abcdef0), the defect is refuted.
+
+        MEASURED 2026-11-13 on main e918c711: LIVE. sel(1,1) =
+        0x123456789abcdef0 and sel(1,2) = 0xffffffff00000000.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-I64SEL
+
+  - id: RQ-91-I64TEE-REC
+    type: system-arch-component
+    title: "Record: An i64 local round trip keeps both words on both ARM selectors"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, filed as #1713 from a differential test against
+        wasmtime, and the open #1241 on the default self-contained image. On ARM,
+        `local.get 0 (i64 param) local.tee 1` returned the i64 with its high word
+        lost. On the self-contained image, aarch64_locals_851:i64_local returned
+        1, brif_local_zeroinit_990:bl_brif_i64 returned the high half in both
+        words and i64_width_vstack_946:f_brif returned 0.
+
+        THE DEFECT. One width decision was made in two places that disagreed.
+        The direct selector's local-width set was the dataflow walk
+        `infer_i64_locals` with the i64 params OR-ed in AFTER it, so a local an
+        i64 param was copied into came out i32, was promoted to ONE register and
+        lost its high word, while the frame layout (which also reads the declared
+        widths, #1214) sized the same local 8 bytes. The optimized path had no
+        64-bit non-param local model at all: a store moved one register, and an
+        `i64.load` of a non-param local handed out a fresh pair that was never
+        written.
+
+        THE FIX. ONE set, `function_i64_locals`: the core-pair params and the
+        declared i64 locals seed the walk, which runs to a fixpoint. Layout,
+        promotion and the operand stack consult it. The ARM backend routes every
+        function touching a 64-bit non-param local to the direct selector
+        (path-debug `i64-local`), and the optimizer bridge refuses an i64
+        local.set/tee itself as a backstop.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: run
+        `SYNTH=./target/debug/synth python3 scripts/repro/i64_local_roundtrip_1713_differential.py`.
+        Any wrong call refutes it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-I64TEE
+
+  - id: RQ-91-IMAGEBUILDER-REC
+    type: system-arch-component
+    title: "Record: One image builder with per-ISA hooks patches every relocation or refuses, and places every data segment or refuses"
+    status: proposed
+    description: >
+        THEME: unify the image builders. Each ISA and each output form
+        has its own ELF builder in synth-cli, and each re-implements
+        relocation patching and data placement. v0.90 found the cost
+        twice in one path: the self-contained cortex-r5 image shipped
+        every internal A32 `bl` unpatched (#1645) and entered A32
+        bodies in Thumb state (#1640), and the same lane found two
+        more defects of the same class that are still open and
+        UNFILED, carried here as RQ-91-R5DATAINIT and RQ-91-M3SELFBL.
+        One builder with per-ISA hooks enforces two invariants for
+        every target: every relocation is patched or the compile is
+        refused, and every data segment and global initialiser is
+        placed or the compile is refused. Success is measured by
+        builders deleted. MUST because it carries two silent
+        wrong-code defects.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        `grep -c -E '^fn build_[a-z0-9_]*(elf|object)[[:space:]]*[<(]'
+        crates/synth-cli/src/main.rs` for the definitions, and `grep
+        -o -E '^fn build_[a-z0-9_]*(elf|object)'
+        crates/synth-cli/src/main.rs | sort -u` for the distinct
+        builders; then run the refuting commands of RQ-91-R5DATAINIT
+        and RQ-91-M3SELFBL.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. 12 builder
+        definitions in crates/synth-cli/src/main.rs, 10 distinct names
+        (build_riscv_elf and build_multi_func_riscv_elf each have a
+        cfg twin for the riscv feature): build_aarch64_elf,
+        build_aarch64_object, build_cortex_m_elf,
+        build_multi_func_aarch64_elf, build_multi_func_cortex_m_elf,
+        build_multi_func_riscv_elf, build_multi_func_simple_elf,
+        build_relocatable_elf, build_riscv_elf, build_simple_elf. Both
+        dependent refuters are LIVE (see their records).
+
+        CITATION: #1645 and #1640 are where the matter was analysed.
+        The numbers name where it was analysed, not an open scope. All
+        are closed, so `issue-scope: closes` authorises nothing; the
+        record answers the residual it names, not the issues.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
+        NOT DELIVERED, carried. The refuting grep still finds 12 builder
+        definitions in crates/synth-cli/src/main.rs and 10 distinct names, the
+        same 10 as at planning: the builder count did not go down. Both
+        dependent refuters are still LIVE on a 0.91.0 debug build of this tree
+        (see RQ-91-R5DATAINIT and RQ-91-M3SELFBL). No pull request in
+        v0.90.0..0f0d082f unifies the builders.
+
+        CORRECTED AT COLD REVIEW (docs/reviews/v0.91-cold-review.md F1): on
+        40178418 one dependent refuter (RQ-91-R5DATAINIT) is still LIVE;
+        RQ-91-M3SELFBL's compile is refused since PR #1767.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-IMAGEBUILDER
+
+  - id: RQ-91-IMPGLOBAL-REC
+    type: system-arch-component
+    title: "Record: An imported global no longer shifts every defined global's slot on ARM, and a read of an imported global refuses"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, found by the IMAGEBUILDER lane (RQ-91-IMAGEBUILDER)
+        while inventorying where each image builder places global
+        initialisers; filed as #1676. Imported globals take the LEADING wasm
+        global indices, so `global.get i` names import `i` when `i` is below
+        the import count. The ARM selector addresses the globals table in
+        that FULL index space (`global_slot_offset`, the sum of the widths of
+        globals `0..i`), but the producers laid it out by DEFINED index: the
+        `--relocatable --native-pointer-abi` `__synth_globals` slots
+        (`defined_index * 4`), the stack-pointer identification
+        (`identify_stack_pointer_global`, so the native-pointer rebase landed
+        on the IMPORT and the real stack pointer was read raw), the
+        self-contained Cortex-M R9 table (`globals_table_words`), and the
+        per-global width table every ARM path hands the selector (so a wide
+        global after an import was addressed at the wrong offset and width
+        on plain `--relocatable`, against the documented embedder contract).
+        An imported global's own value is supplied at instantiation and no
+        ARM output binds it, so its slot held whatever sat there. gale
+        checked its image (0 imported globals across 75 modules) and is not
+        affected; gale asked that a referenced imported global be a loud
+        refusal or fixed.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers: compile
+        `(module (import "env" "g" (global i32)) (memory 1) (data (i32.const
+        16) "\01") (global $d i32 (i32.const 42)) (global $e i32 (i32.const
+        99)) (func (export "getd") (result i32) global.get 1) (func (export
+        "gete") (result i32) global.get 2) (func (export "geti") (result i32)
+        global.get 0))` with `synth compile x.wat --target cortex-m3
+        --all-exports --relocatable --native-pointer-abi -o x.o`, link it
+        with the npa_const_addr_differential.py linker and call each export
+        against wasmtime with `g = 7`. Every value equal, or a refusal of
+        `geti`, refutes it.
+
+        MEASURED 2026-11-08 on main eab66646, synth 0.90.0 debug build:
+        LIVE. rc 0, no warning; getd = 0x63 (wasmtime 0x2a), gete = 0x0
+        (0x63), geti = 0x2a (0x7). With a stack-pointer global after one
+        import, `getsp` read `__synth_globals + 4` unrebased and `geti`
+        carried the `+ __synth_wasm_data` rebase. The self-contained
+        Cortex-M image read 99 for `$d` (42) and 0 for a defined global after
+        two imports.
+
+        CITATION: #1676 is where the matter was filed; the analysis is in
+        this record and its PR.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-IMPGLOBAL
+
+  - id: RQ-91-LEVELGATE-REC
+    type: system-arch-component
+    title: "Record: The support-level gate binds L1 proof, WCET and ladder evidence to the row's own backend, and the RV32 and AArch64 selectors carry a subtraction ratchet"
+    status: implemented
+    description: >
+        THEME: hold the support-level promotions planned under
+        RQ-91-SUPPORTLEVELS, the first increment of the architecture push
+        (epic #1741). A cold review of the architecture plan
+        found that scripts/support_level_check.py could not hold an L1
+        promotion of any backend other than Thumb-2. (1) The ladder
+        criterion was unmeetable: it matched each backend's `ladder` regex
+        against the string constants of run_synth and LADDER_RUNGS in
+        scripts/repro/partial_census_1017.py, where the backend is the
+        `backend` parameter, not a constant. (2) The Rocq and WCET criteria
+        were not bound to the backend: an RV32 row naming Thumb-2's
+        VcrSelRules.v and wcet_bound_gate.rs failed those two criteria only
+        on table-row naming. The maintainer also decided that the RV32 and
+        AArch64 selectors get the subtraction ratchet the ARM selector has
+        had since RQ-58-METRIC. The record cites RQ-91-SUPPORTLEVELS and
+        the epic #1741, and it changes no row's level and no emitted code.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers: on the
+        base tree, promote rv32, aarch64 and cortex-r5-relocatable to L1 in
+        an in-memory copy of the `support_levels:` ledger, with proofs
+        [coq/Synth/Synth/VcrSelRules.v], wcet_gate
+        crates/synth-cli/tests/wcet_bound_gate.rs and ladder_rung riscv /
+        aarch64 / arm, call `check()` directly, and list the failures on the
+        proof, WCET and ladder criteria.
+
+        MEASURED 2026-11-18 on main 265235dc: LIVE, both claims. For all
+        three rows the only proof- and WCET-related failures were "not named
+        in its table row"; no failure said the proof or the gate was about
+        another backend. The ladder criterion was NOT MET for rv32 on the
+        `riscv` rung and aarch64 on the `aarch64` rung, although those rungs
+        are measured with `-b riscv` and `-b aarch64`. The token list the
+        old checker matched held `compile`, `-b`, `--all-exports`,
+        `--relocatable` and the rung flags, and no backend name.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-LEVELGATE
+
+  - id: RQ-91-LOWERCORE-REC
+    type: system-arch-component
+    title: "Record: The control-frame bookkeeping of the one-pass selectors (frame record, label arity, blocktype ordinal, dead-code skip, join rule) exists once, in synth-core, and AArch64 output does not move"
+    status: implemented
+    description: >
+        Lane S1 of the x86-64 backend plan (VCR-X86-001, reuse item R3).
+        The AArch64 selector declared its control-frame record, the
+        label-arity rule, the blocktype ordinal, the dead-code skip (#1740)
+        and the live-edge rule at `end` inside `select_typed_cf_calls`. They
+        move to `crates/synth-core/src/lower.rs` as `Frame`, `FrameKind`,
+        `label_arities` and `Control`, generic over the backend's branch
+        position and its per-frame payload. Nothing that emits moves: the
+        backend keeps its output buffer and resolves its own branches. The
+        x86-64 selector's control flow (RQ-91-X86CTRL) is built on the same
+        code, so the rule the AArch64 source calls soundness-critical (a
+        branch to a `loop` carries the loop's PARAMETERS, a branch to a
+        `block`/`if` its RESULTS) is written once.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
+        every `.wat`, `.wasm` and `.wast` under scripts/repro, tests and
+        examples (591 inputs, 284 of them the spec suite) with a synth built
+        from this commit and one built from its parent, `-b aarch64` in four
+        invocations each (`--relocatable --all-exports` to ELF and to
+        Mach-O, the default, `--all-exports`): all 2,364 pairs must agree in
+        exit code, object bytes and stderr text.
+
+        CITATION: #1741 is the architecture-support issue this lane is one
+        step of; it stays open.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-LOWERCORE
+
+  - id: RQ-91-M0FLAGS-REC
+    type: system-arch-component
+    title: "Record: Flag-setting ARM ops are their own variants, and a Thumb flag write the op's model does not declare is refused while the flag is live"
+    status: implemented
+    description: >
+        FOUNDATION for the ARMv6-M (Cortex-M0/M0+) lowering, before any v6-M
+        lowering rule exists. Refs #1301 (the ARMv6-M target) and #1741.
+
+        THE HAZARD. ARMv6-M's 16-bit data-processing encodings (ANDS, ORRS,
+        EORS, MOVS, LSLS, MULS, ADDS, SUBS ...) SET FLAGS outside an IT block,
+        and ARMv6-M has no other encoding for them. synth's `ArmOp::And`,
+        `Orr`, `Eor`, `Mov`, `Mvn`, `Lsl`, `Lsr`, `Asr` and `Mul` mean the
+        flag-PRESERVING operation, and the Rocq model's `AND`/`MOV`/... leave
+        NZCV alone (REVIEW_2 M1). A v6-M lowering that encoded them as the
+        16-bit forms would emit bytes with an effect the op does not have:
+        the #1021 shape (an atomic model silently claiming an expansion is
+        effect-free). 274 of the corpus's 490 IT blocks are
+        `ite c; mov #1; mov #0`, whose members become MOVS outside an IT
+        block (REVIEW_2 M2): both naive rewrites destroy the compare.
+
+        THE HAZARD IS ALREADY LIVE ON ARMv7-M, measured by this lane:
+        `ArmOp::Mov rd, #imm8` is encoded as `MOVS` and `ArmOp::Add`/`Sub`/
+        `Lsl`/`Lsr`/`Mvn` on low registers as `ADDS`/`SUBS`/`LSLS`/`LSRS`/
+        `MVNS`, outside any IT block, on the default target. They are correct
+        only while the flags they clobber are dead. #709 shipped exactly this
+        clobber inside one op (`MOVS rd, #0` between `VMRS APSR_nzcv` and the
+        `IT` reading it: every f32 compare returned 0), fixed then by a
+        reorder that nothing checked afterwards.
+
+        THE CHANGE. (1) Nine explicit flag-setting `ArmOp` variants: `Movs`,
+        `Mvns`, `Ands`, `Orrs`, `Eors`, `Lsls`, `Lsrs`, `Asrs`, `Muls`
+        (`ARM_OP_VARIANT_COUNT` 224 -> 233 in all three tripwires). Every
+        existing variant keeps its exact meaning and encoding. Thumb: the
+        16-bit ARMv6-M form when the registers fit, else the Thumb-2 S=1 wide
+        form, else a typed refusal (MULS has no wide form; SP is refused,
+        UNPREDICTABLE with S set). A32: the twin's word with the S bit set;
+        `Muls` is encoded in llvm-mc's operand order and refuses PC. Nothing
+        selects them yet; the allocator's `reg_effect` answers `None` (unknown,
+        bail) for them until a v6-M rule models them. (2)
+        `synth_backend::nzcv`: an NZCV-liveness verifier over the EMITTED
+        bytes. It decodes the function's Thumb stream (flag reads/writes come
+        from the bytes, never the ArmOp; literal-pool words are data and the
+        island's branch-over is decoded as the B it is), runs a backwards
+        per-flag liveness fixpoint over the decoded CFG, and checks each op's
+        bytes against its model's flag contract: `Preserves` by default (an
+        incidental flag write must be dead immediately, R1, and no write may
+        be live where control leaves the op, R2); `Scratch` for the i64
+        expansions that chain flags internally by design (R2 only);
+        `Writes(declared)` for `Cmp`/`Cmn`/`Adds`/`Subs` (declared NZCV) and
+        for the nine variants (declared NOTHING), where every undeclared flag
+        the bytes write, and every write by a call or an undecodable
+        instruction, must be dead (W). Every decode group ends in an unknown
+        arm unless the encoding is positively recognised, and an unknown
+        reads, may write and leaves live every flag. ONE GROUP IS RECOGNISED
+        BY FAMILY, NOT BY ENCODING: in coprocessor space the FP coprocessors
+        (10/11) and the MVE space (coprocessor 14/15, the EF/FF vector
+        prefixes) are accepted, since neither writes APSR except VMRS
+        APSR_nzcv nor reads it except VSEL; an undefined encoding inside those
+        two families is accepted as flag-neutral. Every other coprocessor (MRC
+        to APSR_nzcv writes NZCV), FP transfers to PC, LDM/CLRM with Rn = PC,
+        LDRD/STRD with PC, single loads/stores outside the defined forms, and
+        data-processing encodings with PC where only a compare or MOV/MVN may
+        have it (incl. the MVE long shifts ASRL, UQSHLL, …) are unknown.
+        BY DESIGN, valid instructions synth never emits are unknown too and a
+        function containing one is refused: PLD/PLI, LDREX/STREX, CPSID/CPSIE,
+        TT, UMAAL, the DSP multiplies and the parallel add/sub family, WLS/DLS,
+        VCTP (review 10 N4). A branch into the middle
+        of an IT block is refused; an IT-conditional return falls through;
+        MSR to a non-APSR register is not a kill; VSEL reads its condition.
+        It runs at the end of the encode loop on ARMv6-M (always) and on
+        ARMv7-M (default-on). `SYNTH_NO_NZCV_VERIFY` (the `SYNTH_NO_*`
+        convention, any value) skips it on v7-M only and prints a stderr
+        notice. A violation refuses the function, naming the offset, bytes,
+        flags, the reader (or that liveness came from an unknown successor)
+        and the op. (3) `encode_operand2` (A32) refuses a `RegShift` with
+        LSR/ASR/ROR, which it used to encode silently as LSL. MEASURED on main
+        265235dc: no selector constructs a non-LSL `RegShift` (the only shipped
+        construction is the pattern DB's LSL rule), so this moves no byte.
+
+        STATED LIMITS. (a) R1 is off inside a `Scratch` op, so a #709-shaped
+        clobber INSIDE an i64 expansion (e.g. a `MOVS` between the `SBCS` and
+        the `IT` of `I64SetCond`) is not seen by this check; the i64 execution
+        differentials cover those expansions. The Scratch list is measured
+        from a corpus: every member produced R1 hits there except `I64Add`,
+        kept for its `ADDS`/`ADC` expansion although no selector constructs
+        it. `I64SetCondZ` is `Preserves` (its expansion needs nothing more).
+        The unselected `I64LtS` ... `I64GeU` would refuse themselves under
+        `Preserves`; nothing constructs them. (b) The nine variants declare no
+        flag result: a v6-M lowering that wants to CONSUME one's flags must
+        declare it in `op_flag_contract` first. (c) No Rocq constructors for
+        the new variants; no check of the VALUES `Writes`/`Scratch` ops leave
+        in the flags; A32 is not decoded. (d) `SYNTH_NZCV_SELFTEST_PLANT` is a
+        DEBUG-BUILD-ONLY wiring self-test (re-labels every `Cmp` as
+        flag-preserving without changing a byte); the shipped-feature census
+        lists it under "capability not in the delivered binary", which is
+        literally true: release binaries ignore it.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact:
+        `cargo test -p synth-backend --lib nzcv` (20 tests incl. the llvm-mc
+        probe sets `tests/fixtures/nzcv_probe_review7_1301.txt`, 443 cases,
+        and `tests/fixtures/nzcv_probe_review10_1301.txt`, 237 cases) and
+        `cargo test -p synth-cli --test nzcv_verifier_wiring_1301`. Any
+        failure refutes it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-M0FLAGS
+
+  - id: RQ-91-M0I32-REC
+    type: system-arch-component
+    title: "Record: ARMv6-M (Cortex-M0/M0+) lowers i32 arithmetic, constants, compares, select and structured control flow to 16-bit ARMv6-M code"
+    status: implemented
+    description: >
+        The first real ARMv6-M lowering (lane M0-1 of the v0.91 M0 plan).
+        Refs #1301 (the ARMv6-M target) and #1741 (the Rust oracle harness).
+        Before it, cortex-m0 / cortex-m0plus had NO lowering: the ARMv7-M
+        selector and encoder ran and the ARMv6-M byte check refused every
+        function containing a non-v6-M instruction, so a constant, a compare,
+        a three-register AND or a push of R8 refused the whole function.
+
+        THE REGISTER CONTRACT (accepted by the owner via gale notice
+        20261118T091556-9870f8): on ARMv6-M synth allocates R0-R6 only, uses
+        R7 as its lowering scratch (callee-saved, pushed when used), writes no
+        R12 and allocates no R8; R9-R11 keep their ARMv7-M roles and are not
+        touched in this lane. Implemented as: an `excluded` register list on
+        the direct selector's temp and pair allocators (R7, R8 on v6-M,
+        empty elsewhere); the range re-allocator handed the R0-R6 pool; local
+        promotion and the spill re-homing pass off on v6-M (both pick from
+        R4-R8); and, in the lowering, a whole-function rename of any value a
+        later pass still placed in R7/R8 to a register the function never
+        names, then R12 -> R7.
+
+        THE LOWERING (`crates/synth-backend/src/armv6m_lower.rs`, a rule table
+        on the final allocated ArmOp stream, run only for ARMv6-M, between
+        `finish_allocated_stream` and branch resolution). Constants become a
+        MOVS / LSLS / ADDS #imm8 / MVNS sequence (at most 7 instructions; no
+        literal pool, the 16-bit pool load stays refused). SetCond (an IT
+        block) becomes the branch diamond `b<c> L1; movs rd,#0; b L2; L1:
+        movs rd,#1; L2:` (REVIEW_2 M2: both straight-line rewrites destroy
+        the compare's flags). SelectMove becomes `b<!c> L; mov rd, rm; L:`.
+        Three-register data processing becomes `mov rd, rn; <op>S rd, rm`
+        with the explicit flag-setting variants (`Ands`, `Orrs`, `Eors`,
+        `Muls`, `Lsls`, `Lsrs`, `Asrs`, `Movs`, `Mvns`). Immediates beyond
+        the 16-bit forms go through rd or the R7 scratch (refused if R7 is
+        live there). The prologue / epilogue save exactly the callee-saved
+        registers the body names, padded so the push keeps its size in any
+        function that addresses SP. Every op outside the table is refused,
+        naming it: `ARMv6-M lowering, RQ-91-M0I32 (#1301): no ARMv6-M rule
+        for ...`. The v6-M encoder mode (`ArmEncoder::new_armv6m`) adds the
+        16-bit `ldr/str rt,[sp,#imm8*4]`, `add/sub sp,#imm7*4`, `adds/subs
+        rdn,#imm8`, `<shift>S rdn, rm` forms and turns an out-of-range
+        conditional branch into `b<!c> +0; b.n target` (the same 4 bytes as
+        the wide form it replaces). br_table needs no rule of its own: the
+        direct selector already emits it as a compare-and-branch chain.
+
+        WHAT STAYS DECLINED, LOUDLY: linear memory and globals (R9-R11),
+        calls (BL), i64 arithmetic (I64* ops, Adds/Subs carry chains),
+        division and remainder, clz/ctz/popcnt, floats, stack-passed
+        parameters (no execution oracle sets them up yet), and EVERY
+        function the selector's `base` rung cannot select (see REGISTER
+        PRESSURE below). Two division shapes compile because the selector
+        never emits a divide for them: `i32.div_u` by a power-of-two
+        constant (a shift) and a foldable `i32.rem_s` (a constant). Seven
+        i64 shapes lower ENTIRELY to the i32 rules and compile: i64
+        and/or/xor, extend_i32_u, identity, i64 `select` and
+        `if (result i64)`; the reviewer's fuzz executed all seven (1,608
+        functions, both result words) with 0 mismatches.
+
+        REGISTER PRESSURE (cold review 15 F1, the blocker of the first
+        push). On ARMv6-M, code selected on the direct selector's
+        exhaustion-recovery rungs returned wrong values: 100 of 39,627
+        accepted fuzz functions (81 `spill`, 19 `pool-grow`), by two
+        mechanisms in that pre-existing code: a reload landing in the
+        register of an operand just popped (the #973 class; 105 plain
+        `pop_operand` sites remain in select_with_stack.rs) and a spill
+        stored on one if-arm but reloaded after the join. The R0-R6 pool
+        sends ARMv6-M functions onto those rungs about twice as often as
+        cortex-m3. The lowering table does not cover what the selector
+        hands it, so `compile_wasm_to_arm` now DECLINES, on ARMv6-M, every
+        function whose winning rung is not `base`, naming the rung. Cost,
+        measured by the reviewer on the same seeds: acceptance on the
+        pressure-heavy fuzz profiles falls from 91 % to 79 %, with 0
+        mismatches (29 before). The real fix (reserve every popped operand
+        at the multi-pop sites; make an arm's spill visible at the join) is
+        the selector's, and re-enables the rungs behind a pressure fuzz.
+
+        #1754 (cold review 15 F2), `select` overwriting a parameter's home
+        register while the parameter is still on the operand stack, was
+        pre-existing in the ARM direct selector and not fixed by this lane.
+        On the lane's own base its two reduced ARMv6-M shapes compiled and
+        were pinned, exact both ways, as known-wrong by the Rust oracle
+        (`KNOWN_1754`). The ARM direct-selector fix landed underneath in
+        v0.92 wrong-code batch 1 (#1767); on the tree rebased onto main
+        d6fff037 both pins measure 0 of 216 vectors wrong, and the oracle
+        pins that 0 exactly.
+
+        ON THE TREE THIS LANDS ON (v0.92, RQ-92-WDGTHIN, Refs #1741): the
+        figures in this record are this lane's own branch, measured before
+        two later changes. The #1754 fix (v0.92 wrong-code batch 1) is
+        underneath: both pinned shapes were re-measured at 0 of 216 vectors
+        wrong, the `KNOWN_1754` pin is gone and they are accepted probes
+        (`s1754_b1`, `s1754_b1b`). Direct calls are lowered, so the two call
+        probes left this oracle's decline module for
+        `armv6m_call_oracle.rs`. The oracle's counts on that tree are 106
+        accepted, 18 declined, 19412 cases, 19370 value comparisons, 21
+        trap/trap: measured first on the M0L2 lane's pre-restack base
+        (60d4d499, batch 1 + M0I32) and re-measured unchanged on the tree
+        restacked onto v092-m0i32 f4ccf064 (main d6fff037, batch 2
+        underneath), where the call oracle's figures (32 accepted, 5
+        declined, 484 steps, 638 host calls, 594 halfwords, 54 BL) are also
+        unchanged.
+
+        FAIL-CLOSED BEHIND IT. `armv6m::check_bytes` still checks every
+        encoded instruction, and now also refuses any 16-bit MOV/ADD that
+        writes R8-R12 (`ReservedWrite`). The NZCV verifier runs on every
+        ARMv6-M function; the explicit flag-setting variants declare no flag
+        result, so every flag they write must be dead.
+
+        STATED LIMITS. `Add`/`Sub` keep the flag-PRESERVING model and are
+        encoded as the flag-setting 16-bit ADDS/SUBS, as the ARMv7-M encoder
+        already does for imm3 and register forms; the NZCV verifier holds
+        those writes to "dead" (R1). No Rocq model of the v6-M rules. No
+        WCET (the profile still declines `unsupported-core`). Prologues may
+        save a pad register (R2/R3) to keep a push's size, and leaf
+        functions that name no callee-saved register still get a two-
+        instruction `push {r3, lr}` / `pop {r3, pc}` (cost for the WCET
+        lane). The forward scratch-liveness scan is sound only because R12
+        (renamed R7) is never live across a label; that invariant is now
+        checked on every function (refusal otherwise) and unit-tested.
+        `Ror #imm` and `Mvn #imm` have no rule: the direct selector never
+        emits either, and the untested rules were deleted.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-M0I32
+
+  - id: RQ-91-M0ORACLE-REC
+    type: system-arch-component
+    title: "Record: The ARMv6-M oracle executes on unicorn's Cortex-M0 model and tells a wasm trap from an illegal instruction"
+    status: implemented
+    description: >
+        ORACLE LANE M0-0 of the v0.91 ARMv6-M plan, tightened by its second
+        review. No compiler change. armv6m_1301_differential.py, the wired
+        execution oracle for the cortex-m0 / cortex-m0plus profile, ran its
+        execution leg on a unicorn `Uc` with NO CPU model set (it reads back
+        17), so a v7-M instruction executed there as on any v7 core. Legality
+        rested on the static byte leg alone. The oracle also compared "unicorn
+        stopped early, for any reason" with "wasmtime raised, for any reason"
+        and counted equal as agreement.
+
+        THE GAP, measured on main 265235dc with unicorn 2.1.4 before any
+        edit. Plain `UC_MODE_THUMB` with `ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M0)`
+        set before the first `mem_map` reads back 7 and faults MOVW,
+        SDIV/UDIV, `and.w`, `ldr.w`, `push.w`, UMULL, MLS, CLZ and RBIT. With
+        `UC_MODE_MCLASS` the readback is 11 and all ten execute. Setting the
+        model after `mem_map` returns UC_ERR_ARG. IT and CBZ/CBNZ execute
+        under model 7 in both modes. A UDF and an illegal instruction both
+        raise UC_ERR_INSN_INVALID with PC at the faulting instruction. unicorn
+        2.1.4 has no Cortex-M0+ model constant. The oracle's install step in
+        `repro-sweep-selector-oracle` installed unicorn unpinned.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact:
+        `SYNTH=./target/debug/synth python3 scripts/oracle_run.py
+        scripts/repro/armv6m_1301_differential.py`. A PASS whose leg D does not
+        print "ILLEGAL on 12/12 vectors" refutes it.
+
+        CITATION: #1301 is where the profile was analysed; #1741 is the
+        architecture support push this lane belongs to. Neither number is a
+        scope statement.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-M0ORACLE
+
+  - id: RQ-91-M3SELFBL-REC
+    type: system-arch-component
+    title: "Record: A self-contained cortex-m3 --func-name image patches the bl of a function that calls another, or refuses"
+    status: proposed
+    description: >
+        HANG, UNFILED by decision: the Thumb twin of #1645, found by
+        the v0.90 A32 lane (PR #1662) and recorded in the v0.90.0
+        CHANGELOG Known gaps; no issue is filed and this record files
+        none. `--target cortex-m3 --func-name F`, where F calls
+        another function, ships a `bl` to itself and exits 0: the
+        callee is not in the image and the call is never patched.
+        Delivered through RQ-91-IMAGEBUILDER.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        compile `(module (func $callee (param i32) (result i32)
+        (i32.mul (local.get 0) (i32.const 3))) (func (export "caller")
+        (param i32) (result i32) (i32.add (call $callee (local.get 0))
+        (i32.const 1))))` with `synth compile x.wat --target cortex-m3
+        --func-name caller -o c.elf` and `arm-none-eabi-objdump -d
+        c.elf | grep -E '[[:space:]]bl[[:space:]]'`. A `bl` whose
+        target is not its own address, or a refusal, refutes it.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. rc 0, no
+        warning. The image holds one `bl`, `b2: f7ff fffe bl b2
+        <caller+0x12>`: a branch-and-link to itself.
+
+        CITATION: #1645 is where the A32 twin was analysed, and PR
+        #1662 is where this defect was found. The numbers name where
+        it was analysed, not an open scope. #1645 is closed, so
+        `issue-scope: closes` authorises nothing.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
+        NOT DELIVERED, carried; still LIVE. synth 0.91.0 debug build of this
+        tree: the refuting compile exits 0 with no warning, and
+        `arm-none-eabi-objdump -d` shows one `bl`, `b2: f7ff fffe bl b2
+        <caller+0x12>`, a branch-and-link to itself, as at planning.
+
+        CORRECTED AT COLD REVIEW (docs/reviews/v0.91-cold-review.md F1):
+        the release-prep measurement above ran on 0f0d082f, before PR #1767
+        merged (0213a5a0). On 40178418 the refuting compile exits 1 with no
+        object: "function 'caller' carries 1 relocation(s) ... the call
+        sites would ship as `bl` to themselves. Compile the whole module
+        ... or use --relocatable (#1645, #1696)". A refusal refutes this
+        record, so the defect is no longer LIVE at the release commit. The
+        refusal came from PR #1767, not from this record's lane
+        (RQ-91-IMAGEBUILDER), and the done-when's other arm, an image that
+        includes and links the callee, is not delivered; status and
+        disposition stay as filed.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-M3SELFBL
+
+  - id: RQ-91-MEMKFLOAT-REC
+    type: system-arch-component
+    title: "Record: f32 and f64 loads and stores on a non-default memory are lowered"
+    status: implemented
+    description: >
+        The float sibling of #1622. On ARM --relocatable, f32.load,
+        f32.store, f64.load and f64.store on memory k > 0 decline as a
+        function-level skip (exit 1 under --all-exports). #1622
+        lowered the integer family, i64 included. Not blocking gale
+        today: gale's image has no float access on memory 1. SHOULD
+        for that reason; the decline is loud.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        compile `(module (memory $m0 1) (memory $m1 1) (func (export
+        "lf32") (param i32) (result f32) (f32.load $m1 (local.get 0)))
+        (func (export "sf32") (param i32 f32) (f32.store $m1
+        (local.get 0) (local.get 1))) (func (export "lf64") (param
+        i32) (result f64) (f64.load $m1 (local.get 0))) (func (export
+        "sf64") (param i32 f64) (f64.store $m1 (local.get 0)
+        (local.get 1))) (func (export "li32") (param i32) (result i32)
+        (i32.load $m1 (local.get 0))))` with `--target cortex-m4f` and
+        `--target cortex-m7dp`, `--all-exports --relocatable
+        --allow-skipped-exports`, and `nm` the objects. Any float
+        function present refutes it.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. Both targets rc
+        0 under --allow-skipped-exports, and each object defines only
+        li32 (the integer control). cortex-m7dp: 4 skips reading
+        `multi-memory: F32Load ... on memory 1 is not lowered` (and
+        the three siblings). cortex-m4f: 3 such skips, and sf64
+        skipped for the single-precision FPU instead.
+
+        CITATION: #1673 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-MEMKFLOAT
+
+  - id: RQ-91-MPUENFORCE-REC
+    type: system-arch-component
+    title: "Record: Per-memory MPU isolation is enforced by code synth emits, or the embedder obligation stays the only enforcement and says so"
+    status: implemented
+    description: >
+        gale's second-ranked ask: the MPU-enforcement half of #1145.
+        v0.62 shipped the per-memory region table and v0.68 the
+        `--safety-bounds mpu --embedder-mpu` acknowledgement, so the
+        isolation gale demonstrated on Renode and on STM32WB55 silicon
+        is embedder-programmed: synth emits no MPU programming on any
+        path. The self-contained path, which owns startup, still
+        declines a module with more than one memory. The ask is
+        synth-emitted enforcement: an MPU region per memory programmed
+        by code synth emits, on a path that compiles multi-memory.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        compile the #1145 two-memory module `(module (memory $a 1)
+        (memory $b 1) (data $da (memory $a) (i32.const 0) "tenantA")
+        (data $db (memory $b) (i32.const 0) "tenantB") (func (export
+        "read_a") (param i32) (result i32) (i32.load8_u $a (local.get
+        0))) (func (export "read_b") (param i32) (result i32)
+        (i32.load8_u $b (local.get 0))) (func (export "write_a")
+        (param i32 i32) (i32.store8 $a (local.get 0) (local.get 1))))`
+        with `--target cortex-m3 --all-exports` four ways: `--cortex-m
+        --safety-bounds mpu`; `--relocatable --embedder-data-init
+        --safety-bounds mpu`; the same plus `--embedder-mpu`; and
+        `--relocatable --embedder-data-init` alone. `cmp` the last two
+        objects and `nm` the acknowledged one.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. Self-contained:
+        rc 1 (`a module with 2 linear memories cannot be compiled into
+        a self-contained image — there is only ONE runtime
+        linear-memory base (R11)`). Relocatable without the
+        acknowledgement: rc 1 (`requires --embedder-mpu. synth emits
+        NO MPU programming`). Relocatable with it: rc 0, and the
+        object is byte-identical to the one compiled with no
+        --safety-bounds; it carries __synth_mem_base_1,
+        __synth_mem_count (2) and __synth_mem_size_0/1, and nothing
+        that programs the MPU.
+
+        RE-MEASURED 2026-11-08 on main eab66646 by the lane, synth
+        0.90.0 debug build: LIVE, the same four results. Self-contained
+        rc 1, relocatable `mpu` rc 1, with `--embedder-mpu` rc 0, plain
+        rc 0; the last two objects are byte-identical (sha256
+        2924574f...cf4db) and carry no MPU-register literal. The `nm`
+        listing also shows `__synth_mem_region_0` and
+        `__synth_mem_region_1` (0x10000 each, from #1441), which the
+        paragraph above does not list.
+
+        DECISION, by the embedder: on 2026-11-08 gale chose the route
+        "the embedder obligation stays the enforcement". gale's verified
+        `switch_to_partition` and its `gust:mpu/regs` seam stay the ONLY
+        MPU writer; synth emits no register writes and no routine,
+        because synth is build-time and outside the flight TCB. The
+        lane's design had already found that synth-owned enforcement
+        means a synth-owned supervisor: per-context granting needs the
+        tenant to run unprivileged and a privileged switch at every
+        tenant boundary, and programming all N regions at boot is the
+        failure gale's own first two-tenant attempt hit. synth instead
+        delivers FACTS as data for gale's build-time gate, which proves
+        each domain's grant SUFFICIENT and MINIMAL: per-function and
+        per-export memory sets, per-memory bounds read back from the
+        object, and an opt-in PMSAv7 placement.
+
+        #1145 STAYS OPEN: this record is `issue-scope: outlives`.
+        gale's closure criteria, verbatim as relayed on 2026-11-08:
+        (a) the facts and the layout option are in a released synth that
+        a pinned varve layer carries; (b) on that pin, gale's census and
+        the 56/56 run are byte-identical on its real image, and the
+        memfacts sidecar's sha256 matches the object; (c) gale's own
+        acceptance pair passes on Renode and silicon: tenant
+        unprivileged, CONTROL.nPRIV read back, a write into supervisor
+        memory faults with the HM verdict, and the same write lands with
+        protection off.
+
+        SYNTH'S OWN RESIDUALS on #1145, not delivered here:
+        `__synth_mem_used_N` (a used-extent high-water symbol); the #398
+        per-memory data-base contract; the QEMU mps2 cross-region fault
+        pair; and an imported memory 0 beside a defined memory 1, which
+        does not compile today (the memory-1 access declines). That last
+        one is not gale's shape: gale defines both memories and exports
+        memory 1.
+
+        CITATION: #1145 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-MPUENFORCE
+
+  - id: RQ-91-MPURASR-REC
+    type: system-arch-component
+    title: "Record: The published synth-backend MPU model encodes each PMSAv7 region at its own size, not twice it"
+    status: implemented
+    description: >
+        SILENT DEFECT in a PUBLISHED library API (#1677), found by the
+        RQ-91-MPUENFORCE design lane. `MPURegion::rasr()` in
+        crates/synth-backend/src/mpu.rs wrote the `MPUSize` discriminant,
+        which is log2(bytes), straight into the PMSAv7 `MPU_RASR.SIZE`
+        field. ARMv7-M decodes that field as a region of 2^(SIZE+1)
+        bytes, so every region was programmed one power of two LARGER
+        than intended: a 64 KiB tenant region became 128 KiB and covered
+        the adjacent memory. The unit test `test_mpu_rasr_generation`
+        asserted the wrong value (16 for 64 KiB). The `synth` binary does
+        not link this module and synth emits no MPU programming on any
+        path (#1145, #1284), but `synth-backend` is published to
+        crates.io (scripts/publish.rs). `MPUAllocator::generate_init_code`
+        also enables the MPU with PRIVDEFENA set, which nothing documented.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers: on
+        main, compute `(MPURegion::new(0, 0x2000_0000,
+        MPUSize::Size64KB).rasr() >> 1) & 0x1F` and compare it with CMSIS
+        `ARM_MPU_REGION_SIZE_64KB` (0x0F, ARM-software/CMSIS_5
+        CMSIS/Core/Include/mpu_armv7.h). QEMU's `get_phys_addr_pmsav7`
+        decodes the field the same way (`rsize++`).
+
+        MEASURED 2026-11-08 on main eab66646: LIVE. The field is 16
+        (0x10), which the hardware reads as 128 KiB; for 32 B it is 5
+        against CMSIS 0x04.
+
+        CITATION: #1677 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-MPURASR
+
+  - id: RQ-91-MVDROP-REC
+    type: system-arch-component
+    title: "Record: An ARM function returns its wasm stack top, a multi-result call is refused, and a void call_indirect pushes no result"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, found by the IMAGEBUILDER lane's execution sweep
+        (RQ-91-IMAGEBUILDER), which ran tests/fixtures/multivalue_call_select/
+        control_call_drop.wat for the first time: `(func $two (result i32 i32)
+        i32.const 10 i32.const 20) (func (export "f") (result i32) call $two
+        drop)` returned 20 where wasmtime returns 10, on every ARM path. The
+        fixture was written for #329/#330 as a "should compile" control, and
+        nothing executed it. Diagnosis found three defects, not one, and the
+        largest needs neither a call nor multi-value.
+
+        D2, the OPTIMIZED path (the default for every self-contained cortex-m /
+        cortex-r5 function without a local call). Its epilogue returns
+        `last_result_vreg`, the last value PRODUCED, not the wasm stack top.
+        `drop` emits no IR, and a store / `local.set` / `global.set` consumes
+        without producing. So `x; y; drop` returned y, and the `mem::take`
+        shape (store p, load it back, store 0, return the load) returned 0. An
+        i64 `drop` popped ONE slot of the lo/hi pair (D2b). RV32 and aarch64
+        return the correct value on every such shape.
+
+        D1, both ARM selectors. A call to a function (or a call_indirect of a
+        type) with MORE THAN ONE result pushed one value. The callee's
+        multi-value return convention is unspecified and leaves only its last
+        result in R0 (#1450). A consumer that never underflows the short model
+        compiled: `drop` (then the empty stack's epilogue returned the stale
+        R0), `local.tee; drop`, an `if` arm, a forwarding function, a
+        call_indirect. RV32 (#871) and aarch64 (#851) already refuse it.
+
+        D1c, the ARM direct selector. The #1210 void-callee rule covered `call`
+        only; a VOID call_indirect pushed a phantom result, so `i32.const 5;
+        i32.const 0; call_indirect (type $void)` returned the callee's R0.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers:
+        `synth compile tests/fixtures/multivalue_call_select/control_call_drop.wat
+        --target cortex-m4 --all-exports -o x.elf`, boot x.elf through its own
+        Reset_Handler with self_contained_boot_sweep_1189_differential.py's
+        Image class and call `f`; then compile `(module (memory 1) (func
+        (export "take") (param i32) (result i32) i32.const 16 local.get 0
+        i32.store i32.const 16 i32.load i32.const 16 i32.const 0 i32.store))`
+        the same way and call `take(p)`. f = 10 and take(p) = p (wasmtime's
+        values), or a refusal of `f`, refutes it.
+
+        MEASURED 2026-11-10 on main d2094ca4, release build: LIVE. f returned
+        20 (0x14) on all 12 argument vectors; take returned 0 on the 10
+        vectors whose first argument is non-zero (2 match because p = 0).
+
+        CITATION: #1450 is where the multi-value RETURN convention was
+        analysed (an exported multi-result function returns by an unstated
+        convention and never writes a return area). This record refuses the
+        CALLER side of that convention. The export side #1450 names is not
+        touched, so the record OUTLIVES the issue rather than closing it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-MVDROP
+
+  - id: RQ-91-NAMECOLL-REC
+    type: system-arch-component
+    title: "Record: A called import whose symbol collides with anything the object defines or references now refuses, on every backend"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, found by the #1696 lane in spec imports.wast module 7
+        and linking.wast module 1, and filed as #1698. Every object builder
+        rewrites an import call's `func_N` label to the import's wasm FIELD
+        name (the #173/#197 contract, ported to RV32 by #871 and AArch64 by
+        #1017) and emits it `SHN_UNDEF` for the embedder. All of them then
+        resolved that name among the object's OWN definitions, and the
+        definition won: ARM Thumb-2 and A32 in `build_relocatable_elf`
+        (`sym_indices.get(&effective)`), RV32 by name in
+        `RiscVElfBuilder::build_object_with_globals`, and AArch64 in
+        `plan_object`, whose comment called the skip "ARM parity". So
+        `(import "env" "get")` beside `(export "get")` bound the import call
+        to the module's own export, rc 0, with no undefined symbol. The same
+        held for an import named after a `func_N` label, after
+        `__synth_globals` (a call into DATA), after the AArch64 funcref table
+        (also through a table-slot trampoline), and after an `__aeabi_*`
+        helper synth itself calls. Two imports of one field from different
+        modules collapsed onto one undefined symbol. On ARM, an export named
+        `func_0` captured import 0's label, and an import field equal to
+        another import's `func_M` label captured that import's calls. A real
+        linker given the host function fails with `multiple definition`.
+        Given nothing, it links and runs the wrong function. No embedder
+        could use such an object.
+
+        THE DECISION (option (c), approved by the coordinator): REFUSE,
+        never rename. The plain field name IS the embedder ABI (Zephyr's
+        `k_spin_lock`; gale, kiln and falcon link field names), so mangling
+        every import (option (a)) or renaming the colliding export (option
+        (b)) changes what embedders link against. A refusal changes nothing
+        for a non-colliding module. FOLLOW-UP, not built: an opt-in
+        `--import-symbol-prefix` for anyone who needs such a module to link.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers: compile
+        `(module (import "env" "get" (func $imp (result i32))) (func (export
+        "get") (result i32) i32.const 7) (func (export "use_import") (result
+        i32) call $imp))` with `synth compile nc.wat --all-exports -o nc.o`
+        and each of `--target cortex-m4 --relocatable`, `--target cortex-m4
+        --cortex-m`, `--target cortex-r5 --relocatable`, `-b riscv
+        --relocatable` and `-b aarch64 --relocatable`. Host-link it with a
+        stub for every `SHN_UNDEF` symbol (`env.get` returns 42), resolve
+        every relocation through the object's own symtab, and run
+        `use_import` under unicorn against wasmtime. A result of 42, or a
+        refusal, on every config refutes it.
+
+        MEASURED 2026-11-11 on main 52add192, synth 0.90.0 debug build: LIVE
+        on all five. rc 0 and no warning on each; `use_import()` = 7
+        (wasmtime 42), and the `get` relocation (R_ARM_THM_CALL, R_ARM_CALL,
+        R_RISCV_CALL_PLT, R_AARCH64_CALL26) bound the DEFINED `get`, with 0
+        undefined symbols. The paired control with the export renamed `get7`
+        returned 42 on all five, with `get` `SHN_UNDEF`. `arm-none-eabi-ld`
+        with a stub defining `get` failed `multiple definition of 'get'`, and
+        without one it linked rc 0. The `--cortex-m` request produces the same
+        ET_REL for an import-carrying module. The single-function
+        `--func-name get --relocatable` path bound a self-named shim to
+        itself.
+
+        CITATION: #1698 is where the matter was filed; the analysis is in
+        this record and its PR.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-NAMECOLL
+
+  - id: RQ-91-NPABELOWSP-REC
+    type: system-arch-component
+    title: "Record: A memory-0 static below the stack-pointer init is relocated or refused under the native-pointer ABI"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, found by the RQ-91-NPAMODEL lane while it measured
+        the window definitions (filed here, not as an issue). Under
+        --relocatable --native-pointer-abi with a stack-pointer global, the
+        selector treated only constants in [sp_init, memory-0 size) as
+        statics (`static_data_addend`), while the shape-2 refusal used
+        [lowest data segment, memory-0 size) (`npa_static_region`): two
+        windows. A toolchain that places data BELOW the stack (data at 0x1000,
+        `__stack_pointer` at 0x2000) therefore had its statics baked raw: even
+        a positional `i32.load (i32.const 0x1000)` read absolute 0x1000 off
+        R11 = 0. gale is not affected (its data sits above the stack pointer).
+        Delivered through RQ-91-NPAMODEL's single window.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers: compile
+        `(module (memory (export "mem") 1) (global $sp (mut i32) (i32.const
+        0x2000)) (data (i32.const 0x1000) "\11\22\33\44\55\66\77\88") (data
+        (i32.const 0x3000) "\aa\bb\cc\dd") (func (export "hi") (result i32)
+        (i32.load (i32.const 0x3000))) (func (export "lo") (result i32)
+        (i32.load (i32.const 0x1000))))` with `synth compile x.wat -o x.o
+        --target cortex-m3 --all-exports --relocatable --native-pointer-abi`,
+        then execute both exports with Linked from
+        scripts/repro/npa_const_addr_differential.py (R11 = 0) against
+        wasmtime. If lo() returns 0x44332211 or the compile refuses with a
+        named diagnostic, it is gone.
+
+        MEASURED 2026-11-08 on main eab66646, synth 0.90.0 debug build: LIVE.
+        Compile rc 0. hi() returns 0xddccbbaa, equal to wasmtime (the positive
+        control); lo() faults on an unmapped read where wasmtime returns
+        0x44332211; a run-time base plus `offset=0x1004` faults too.
+
+        CITATION: found while working #739, #1568 and #1672; no issue was
+        filed for it. #739 is where the native-pointer static window was
+        analysed. The number names where it was analysed, not an open scope.
+        It is closed (2026-07-15), so `issue-scope: closes` authorises
+        nothing; the record answers the defect it names, not the issue.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-NPABELOWSP
+
+  - id: RQ-91-NPADATAPTR-REC
+    type: system-arch-component
+    title: "Record: A memory-0 address stored in a data segment is relocated, or the module is refused, under the native-pointer ABI"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, gale's first-ranked ask. Under
+        --relocatable --native-pointer-abi on ARM, memory 0 is native
+        (R11 = 0) and its statics are reached through relocations, but
+        initialised data is copied verbatim, so a pointer word stored
+        in a data segment (a `&'static str` in a static, a vtable, a
+        function-pointer or data-pointer table) still holds a wasm
+        address. Code that loads that word and dereferences it reads
+        the raw absolute address. The compile exits 0 with no
+        diagnostic. Neither existing native-pointer guard sees it: the
+        #1568 shape-2 refusal needs a non-zero constant memarg offset
+        and the #1604 straddle guard judges constant addresses.
+        Delivered through RQ-91-NPAMODEL, not as one more per-shape
+        check.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        the issue's minimal repro, `(module (memory 5376 (pagesize 1))
+        (data (i32.const 0x1000)
+        "\11\22\33\44\55\66\77\88\04\10\00\00") (func (export
+        "anchor") (result i32) (i32.load (i32.const 0x1000))) (func
+        (export "tbl") (result i32) (i32.load (i32.load (i32.const
+        0x1008)))))`: compile with `synth compile x.wat -o x.o
+        --target cortex-m3 --all-exports --relocatable
+        --native-pointer-abi`, then execute every export with Linked
+        and run_shape2 from
+        scripts/repro/npa_const_addr_differential.py (R11 = 0) against
+        wasmtime (a wasmtime Config with wasm_custom_page_sizes on,
+        for the pagesize-1 memory). If tbl() returns 0x88776655 or the
+        compile refuses with a named diagnostic, it is gone.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. Compile rc 0,
+        no diagnostic, 2 static-data ABS32 relocations. anchor()
+        returns 0x44332211, equal to wasmtime (the positive control).
+        tbl() faults on an unmapped read (UC_ERR_READ_UNMAPPED; the
+        word at 0x1008 is 0x1004, and with R11 = 0 nothing is mapped
+        at that absolute address) where wasmtime returns 0x88776655. 1
+        of 2 calls equal.
+
+        CITATION: #1672 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-NPADATAPTR
+
+  - id: RQ-91-NPAMODEL-REC
+    type: system-arch-component
+    title: "Record: Native-pointer address provenance is decided once and checked by one emitted-stream validator, and the per-shape checks are deleted"
+    status: implemented
+    description: >
+        THEME: the native-pointer address-model refactor. Every
+        native-pointer release since the shadow-stack rebasing (#739)
+        has added one more per-shape check: the constant-address guard
+        and matrix (#1568), the cross-segment offset fold (#1580), the
+        straddle guard (#1604), the shape-2 dynamic-offset refusal
+        (#1568). Each was locally correct and each left residuals that
+        the next release found (RQ-91-NPARESID1568,
+        RQ-91-NPARESID1604, RQ-91-NPADATAPTR, RQ-91-NPASWBOUNDS),
+        because the selector judges shapes, not where an address came
+        from. The refactor decides each memory-0 value's provenance
+        (wasm offset, relocated static, native pointer) once, adds one
+        validator over the emitted stream that refuses any access
+        whose provenance is not native, and DELETES the per-shape
+        npa_* checks it subsumes. Success is measured by checks
+        deleted, not added. MUST because it is the vehicle for gale's
+        first-ranked silent classes.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        count the shipped per-shape checks and their helpers. `git
+        grep -n -E '^[[:space:]]*(pub(\(crate\))? )?fn npa_' --
+        crates/synth-synthesis/src crates/synth-core/src
+        crates/synth-cli/src` (POSIX classes: git grep -E has no `\s`,
+        and with it this command prints a false 2), keeping only hits
+        above each file's `#[cfg(test)] mod tests` line
+        (instruction_selector.rs 10444, backend.rs 1079, main.rs
+        11202); then `git grep -n -E
+        'npa_(const_addr_guard|region_straddle_guard|dynamic_static_offset_accesses)\('
+        -- crates` for the refusal checks, whose output holds their
+        definitions and their call sites. Then run the five wired
+        native-pointer oracles through scripts/oracle_run.py:
+        npa_const_addr_differential.py, npa_const_addr_matrix_1568.py
+        --expect ok=99,refused=63,guard=59,wrong=0,
+        npa_offset_cross_segment_1580_differential.py,
+        npa_straddle_1604_differential.py and
+        npa_multi_memory_1145_differential.py.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE, the state the
+        refactor starts from. The first command prints 16 lines; 1 is
+        a test (backend.rs:1142, inside its test module), leaving 15
+        shipped `fn npa_*` definitions: 13 in
+        crates/synth-synthesis/src/instruction_selector.rs
+        (npa_region_of, npa_baked_const_addr, npa_operand_producer,
+        npa_memarg_offset_mut, npa_effective_addr_rewrite,
+        npa_address_operands, npa_simple_push, npa_address_consumer,
+        npa_local_const_plan, npa_const_addr_guard, npa_region_name,
+        npa_region_straddle_guard,
+        npa_dynamic_static_offset_accesses), 1 in synth-core
+        backend.rs (npa_static_region) and 1 in synth-cli main.rs
+        (npa_multi_memory_plan); the test module and the mcdc
+        harness's npa_plan_gate is outside the searched paths. The
+        second command prints 6 lines: the 3 refusal-check definitions
+        (instruction_selector.rs 8930, 9126, 9259) and their 3 call
+        sites, npa_const_addr_guard and npa_region_straddle_guard from
+        select_with_stack.rs 65 and 68,
+        npa_dynamic_static_offset_accesses from main.rs 5521. The five
+        oracles each exit 0 on this tree: that is the byte-identity
+        and execution baseline the refactor must keep.
+
+        CITATION: #739, #1568, #1604, #1672 and #1661 are where the
+        matter was analysed. The numbers name where it was analysed,
+        not an open scope. #1684 is the i64-constant finding this lane
+        made and filed; it is OPEN, and this record's refusal addresses it
+        for v0.91, hence `issue-scope: closes`.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-NPAMODEL
+
+  - id: RQ-91-NPARESID1568-REC
+    type: system-arch-component
+    title: "Record: A constant static address that reaches a native-pointer access through arithmetic or a select is relocated or refused"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, the residual of #1568 that v0.90 left open
+        on purpose (RQ-90-NPASHAPE2, issue-scope outlives). Under
+        --native-pointer-abi a constant that names a static only gets
+        relocated when it reaches the access directly. A constant that
+        arrives through arithmetic, through a select or through a
+        local with a non-constant definition is used as a raw absolute
+        address. The other named residuals are a dynamic access whose
+        offset sits below the first segment but whose base carries it
+        into the statics, any dynamic access in a module with no
+        active data segment, and, with a stack-pointer global, a
+        dynamic offset into data below its init. The selector cannot
+        tell a host-pointer base from a wasm-offset base, which is why
+        RQ-91-NPAMODEL decides provenance once instead.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        compile `(module (memory (export "mem") 1) (data (i32.const
+        0x1000) "\11\22\33\44\55\66\77\88") (func (export "anchor")
+        (result i32) (i32.load (i32.const 0x1000))) (func (export
+        "arith") (result i32) (i32.load (i32.add (i32.const 0x1000)
+        (i32.const 4)))) (func (export "sel") (param i32) (result i32)
+        (i32.load (select (i32.const 0x1000) (i32.const 0x1004)
+        (local.get 0)))))`; compile with `synth compile x.wat -o x.o
+        --target cortex-m3 --all-exports --relocatable
+        --native-pointer-abi`, then execute every export with Linked
+        and run_shape2 from
+        scripts/repro/npa_const_addr_differential.py (R11 = 0) against
+        wasmtime, calling anchor(), arith(), sel(1) and sel(0). If
+        arith and both sel calls equal wasmtime, or the compile
+        refuses with a named diagnostic, the class is gone.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. Compile rc 0,
+        no diagnostic, 1 static-data ABS32 relocation. anchor()
+        returns 0x44332211, equal to wasmtime. arith(), sel(1) and
+        sel(0) each fault on an unmapped read where wasmtime returns
+        0x88776655, 0x44332211 and 0x88776655. 1 of 4 calls equal.
+
+        CITATION: #1568 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-NPARESID1568
+
+  - id: RQ-91-NPARESID1604-REC
+    type: system-arch-component
+    title: "Record: A native-pointer access that straddles into a data segment through a computed constant is relocated or refused"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, the residual of #1604 that v0.90 left open
+        on purpose (RQ-90-NPASTRADDLE, issue-scope outlives). The
+        straddle guard refuses an access whose static byte range spans
+        two regions, but only when the address is a constant at the
+        access. Three shapes were named as not caught: a run-time base
+        whose memarg offset is not relocated (which RQ-90-NPASHAPE2
+        then delivered as the #1568 shape-2 refusal; not re-measured
+        here), a memory.fill or memory.copy with a non-constant
+        length, and a constant that reaches the access through
+        arithmetic.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        compile `(module (memory (export "mem") 1) (data (i32.const
+        0x1000) "\11\22\33\44\55\66\77\88") (func (export "anchor")
+        (result i32) (i32.load (i32.const 0x1000))) (func (export
+        "arith_straddle") (result i32) (i32.load (i32.add (i32.const
+        0xffe) (i32.const 0)))))`; compile with `synth compile x.wat
+        -o x.o --target cortex-m3 --all-exports --relocatable
+        --native-pointer-abi`, then execute every export with Linked
+        and run_shape2 from
+        scripts/repro/npa_const_addr_differential.py (R11 = 0) against
+        wasmtime. The near miss is the same module with `fillrd`
+        (`memory.fill (i32.const 0xffc) (i32.const 0xab) (local.get
+        0)` then `i32.load (i32.const 0x1000)`) in place of
+        arith_straddle. If arith_straddle() returns 0x22110000 or the
+        compile refuses, the arithmetic shape is gone.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE for the
+        arithmetic shape. Compile rc 0, 1 static-data ABS32
+        relocation. anchor() returns 0x44332211, equal to wasmtime.
+        arith_straddle() faults on an unmapped read where wasmtime
+        returns 0x22110000. 1 of 2 calls equal. The bulk shape with a
+        constant destination and a non-constant length is NOT silent:
+        fillrd is refused (rc 1, `--native-pointer-abi: memory.fill
+        (destination) at op 3 addresses the constant static-data
+        address 0xffc`, then #952). A bulk op whose destination is
+        itself computed was not measured.
+
+        CITATION: #1604 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-NPARESID1604
+
+  - id: RQ-91-NPASWBOUNDS-REC
+    type: system-arch-component
+    title: "Record: In-bounds memory-0 accesses do not trap under the native-pointer ABI with software bounds"
+    status: implemented
+    description: >
+        WRONG BEHAVIOUR, the other direction from a missing trap: a
+        correct program is stopped. Under --native-pointer-abi
+        --safety-bounds software, memory 0's accesses and bulk ops
+        compare a NATIVE pointer against R10, memory 0's size in
+        bytes. The guard is meant for a wasm offset, so an in-bounds
+        access traps whenever the native address exceeds the size.
+        RQ-91-NPAMODEL is the natural fix: guard the wasm offset
+        before the native relocation, or refuse the flag pair.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        with run_leg and the three-memory MEMS from
+        scripts/repro/memk_bulk_oob_1619_differential.py, add `(func
+        (export "fill0") (param i32 i32 i32) (memory.fill $m0
+        (local.get 0) (local.get 1) (local.get 2)))`, `copy00`
+        (memory.copy $m0 $m0), `st0` (i32.store $m0) and `ld0`
+        (i32.load $m0), and run the in-bounds calls fill0(n:0x100,
+        0xab, 0x40), copy00(n:0x200, n:0x100, 0x20), st0(n:0x300,
+        0x12345678), ld0(n:0x300) (`n:` is a memory-0 offset passed as
+        its native address) in the software/npa leg (`--safety-bounds
+        software --native-pointer-abi`) and, as the control, the
+        none/npa leg. Every call equal to wasmtime in the software/npa
+        leg, or a refusal of the flag pair, refutes it.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. software/npa: 0
+        of 4 in-bounds calls equal; every call traps (UDF) where
+        wasmtime returns, the loads and the store as well as fill and
+        copy. Control none/npa: 4 of 4 equal, ld0 returning 0x12345678
+        as wasmtime does.
+
+        CITATION: #1661 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-NPASWBOUNDS
+
+  - id: RQ-91-NPM10-REC
+    type: system-arch-component
+    title: "Record: The npm package publishes the release version, or its blocker is re-measured and named"
+    status: proposed
+    description: >
+        Carried from v0.90 (RQ-90-NPM9, blocked outside this
+        repository). The npm package has not published since 0.69.0.
+        The auth preflight passes; the publish step fails because the
+        organisation's token can only publish to a staging area.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        read the registry
+        (`https://registry.npmjs.org/@pulseengine/synth`,
+        dist-tags.latest, and the 0.90.0, 0.89.2 and 0.69.0 version
+        URLs) and the latest Release NPM runs' failing step (`gh run
+        list --workflow "Release NPM"`, `gh run view --log-failed`).
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. latest 0.69.0,
+        39 versions; 0.90.0 and 0.89.2 return HTTP 404 and the control
+        0.69.0 returns 200. The v0.90.0 run 42434103438 (2026-11-08)
+        failed at step 7, Publish to npm, with `This token can only
+        publish to a staging area. Run npm stage publish ...
+        (E_STAGE_REQUIRED)`; the three runs before it (2026-11-06)
+        were skipped.
+
+        CITATION: #1460 is where the matter was analysed. The number
+        names where it was analysed, not an open scope.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
+        BLOCKED outside this repository, carried. The registry, read with the
+        User-Agent `synth-release-check (+https://github.com/pulseengine/synth)`:
+        dist-tags latest 0.69.0, 39 versions, last modified 2026-09-18; 0.90.0
+        and 0.89.2 each HTTP 404; the control 0.69.0 HTTP 200. `gh run list
+        --workflow "Release NPM"`: no run since 42434103438 (2026-11-08,
+        failure, the record above). release-npm.yml still publishes with `npm
+        publish --access public`. Still blocked: the token type or the publish
+        command has to change, and both are the maintainer's.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-NPM10
+
+  - id: RQ-91-O2FLOAT-REC
+    type: system-arch-component
+    title: "Record: An if arm that ends in a br, br_table, return or unreachable no longer leaves its dead values for the code after the if on ARM"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, reported by cpetig as #1691. `synth compile
+        pruned-O2.wasm --target cortex-m7 --relocatable --all-exports
+        --embedder-data-init --embedder-global-init` exits 0 with no warning,
+        and the 4th `step` call returns four f32 values about 1e-3 off
+        wasmtime 50.0.1 (`3f1649f3 3f175bbd 3f16c13d 3f17c5b2` against
+        `3f162d43 3f177b90 3f16ded6 3f17a4f7`). The unoptimized module and
+        `wasm-opt -O3` are correct.
+
+        THE DEFECT. The direct selector (`select_with_stack`, the only ARM
+        selector) keeps a simulated operand stack. A value-carrying `br`
+        lands its value in the target join but leaves it ON that stack (it is
+        peeked, not popped, `instruction_selector.rs` `edge_value_move`).
+        Wasm's stack is polymorphic after the transfer; the simulated one is
+        not, so the dead tail of an arm leaves values above the arm's entry
+        height. #1215 discarded them at a plain block's `end`, but the `if`
+        arms never consulted its `dead_prefix`: the `End` of an else-less if
+        dropped nothing, `Else` forgot that the then arm was dead, and the
+        `End` of an if/else whose arms left different counts published the
+        dead arm's values beside the live arm's results. The code after the if
+        then read a dead arm's register instead of the value beneath the if.
+        In cpetig's module that is `func_2`, a biquad coefficient builder:
+        `f32.const 1; block (result f32) ... if ... f32.const 0; br 1 end ...
+        end; f32.sub` subtracted from the dead `0.0`, not from `1.0`. The
+        class is not float-specific (the i32 twin returns 0 where wasmtime
+        returns 99) and covers every ARM profile and rung (cortex-m3/m4/m4f/
+        m7/m7dp relocatable and self-contained, cortex-r5 A32). RV32 and
+        AArch64 have their own selectors, which this fix did not touch. RV32
+        WAS affected: three exports of the same fixture compiled and returned
+        the dead arm's value there (Refs #1739, record RQ-91-RV32DEADARM).
+        AArch64 produced no wrong code on the measured shapes; its
+        below-entry-height dead code declines, and panics on a debug build
+        (Refs #1740). When a dead
+        arm happened to leave exactly the if's arity, the junk acted as a
+        placeholder and the output was already correct, which is why the
+        spec suite (#1636) never saw it: no spec function consumes a value
+        from beneath a dead arm's leftover.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact. A
+        refutation is a legitimate outcome, reported with numbers: compile
+        `(module (func (export "f") (param i32) (result i32) i32.const 100
+        block (result i32) local.get 0 i32.eqz if i32.const 1 br 1 end
+        i32.const 7 end i32.sub))` with `synth compile x.wat --target
+        cortex-m4 --relocatable --all-exports -o x.o` and with `--target
+        cortex-r5`, and call `f` under unicorn with R0 = 0 and R0 = 5. Both
+        equal to wasmtime (99 and 93) refutes it.
+
+        MEASURED 2026-11-10 on main 0d22bafe, synth 0.90.0 debug build: LIVE.
+        rc 0, no warning; f(0) = 0 and f(5) = -7 on cortex-m4 (Thumb-2) and on
+        cortex-r5 (A32), against wasmtime's 99 and 93. The emitted `subs r6,
+        r3, r4` reads r3, the dead arm's `i32.const 1`, instead of r1 (100).
+
+        CITATION: #1691 is where the matter was filed; the analysis is in
+        this record and its PR. #1215 is where the block-level rule this
+        applies to the if arms was analysed; it is closed. #1426 and #1102
+        are the loud declines the leaked VFP values also caused (below); they
+        name where those declines were analysed, not open scopes.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-O2FLOAT
+
+  - id: RQ-91-ORACLEKILN-REC
+    type: system-arch-component
+    title: "Record: A Rust execution-oracle harness with kiln as the reference engine, and its first oracle"
+    status: implemented
+    description: >
+        FOUNDATION LANE. Under the no-new-Python rule (2026-11-18) synth's
+        execution oracles move to Rust, and the maintainer chose kiln,
+        PulseEngine's interpreter, as the reference engine in place of
+        wasmtime. This artifact delivers the reusable harness and ONE oracle
+        that proves it. It ports no existing Python differential; each port
+        is its own lane, gated by an equivalence test against the script it
+        replaces.
+
+        THE HARNESS, `crates/synth-oracle` (publish = false; a dependency of
+        no crate, pinned in claims.yaml SYNTH-UNLINKED-LIBRARIES-1277):
+        `reference` runs a wasm export on kiln (git dependency pinned by rev
+        fa16dc8d, the commit tag v0.7.3 names) with fuel, an EXACT import
+        resolver, and host functions whose calls are logged (an MMIO trace).
+        A run returns values, a trap with kiln's code and a message class, a
+        Budget, or an engine fault. `emulate` runs synth's compiled function
+        under unicorn (Cortex-M0/M3/M4, RV32IMAC as SiFive E31) with AAPCS or
+        ILP32 argument setup, seeded callee-saved registers and a balanced-SP
+        check (gp and tp too on RV32), and asserts the CPU model it reads back.
+        A stop is a TRAP only when the stop path AND the bytes agree on
+        exactly the trap synth emits (Thumb `udf` T1; RV32 32-bit `ebreak`)
+        AND the PC lies inside the function; any other fault, including
+        `udf.w`, `c.ebreak`, `unimp` and `c.unimp` (0x0000, what zero padding
+        decodes as), is ILLEGAL; budget overrun is its own outcome, and the
+        instruction count is the only bound (no wall-clock timeout).
+        WHAT IS COMPARED: return values and trap-versus-return only. So the
+        harness REFUSES, with a typed error, what it would otherwise judge
+        wrongly: a module with a linear memory (`CaseError::LinearMemory`;
+        memory effects are not compared and the emulator image could not
+        match kiln's data segments), an f32/f64 parameter or result
+        (`EmuError::FloatAbi`, on every core: synth's cortex-m4f passes
+        floats in S registers, and no soft-float convention is shown on real
+        code), a function with a relocation, stack arguments and multi-value
+        results. `compare` holds the value
+        rule (i64 both words; NaN equals NaN, otherwise bit-equal) and the
+        reference x emulator verdict matrix. `synth` drives the binary
+        (`$SYNTH` or a cargo build) and reads function bytes from the ELF
+        symbol table, never from disasm text. The engines sit behind the
+        crate's `exec` feature, so `cargo test --workspace` builds neither.
+
+        WHAT THE HARNESS FOUND ABOUT ITS OWN EMULATOR, measured here and
+        pinned by the control legs: unicorn 2.1.x forces every
+        `UC_MODE_MCLASS` CPU to Cortex-M33 whatever model is requested
+        (unicorn-engine-sys 2.1.5, qemu/target/arm/cpu.c:2113). The readback
+        assertion caught it on the first run (requested 8, read 11). The
+        harness therefore uses plain Thumb mode plus the M-profile model,
+        which reads back as requested. On RV32 unicorn adds 4 to the PC
+        before the interrupt hook for every non-breakpoint exception
+        (qemu/accel/tcg/cpu-exec.c), so `unimp` reported its successor; the
+        first draft of the trap rule misclassified it as ILLEGAL and the
+        trap-idiom control leg caught that too.
+
+        COLD REVIEW 11 (FIX FIRST) AND WHAT CHANGED. F1: on cortex-m4f the
+        harness read a float result from R0 while synth returns it in S0, so
+        a planted wrong VFP instruction agreed; float signatures are now
+        refused. F2: unicorn's wall-clock timeout thread reads a
+        process-global clock that every engine init rewrites, and under
+        concurrency it stopped healthy runs (52 spurious Budget stops in
+        32,000 runs on 8 threads; 4 of 32 suite runs red); the timeout is
+        gone, and a committed stress test runs the same 32,000 runs on 8
+        threads and requires 0. F3: memory effects were not compared; such
+        modules are refused. F4: six guards had no test that could red; each
+        now has one. F5: RV32 accepted trap forms synth never emits,
+        including `c.unimp` = 0x0000, so a zeroed body "trapped" and agreed;
+        only `ebreak` is accepted now, with a zeroed-body control. F7: the CI
+        grep is exact. F8: a looping start function now ends on the fuel
+        budget, and the no-dependents pin catches the table and `package =`
+        forms.
+
+        The job lives in .github/workflows/oracle-kiln.yml, not ci.yml: ci.yml
+        is at its size ceiling (a 514,837-byte ci.yml was rejected as a workflow
+        file issue with 0 jobs, run 44505673142; 511,836 bytes still ran).
+        THE CI JOB'S FIRST RUN (run 44587233237, runner
+        rust-cpu-runner-11) built unicorn and kiln on the pool, so the
+        cmake/bindgen setup works there, and was CANCELLED at its 45-minute
+        timeout: one sweep leg took 28 minutes. Measured cause, in an aarch64
+        Ubuntu VM: kiln's `Module::from_kiln_module` ran once per CASE (~12 ms
+        there, against microseconds for decode, instantiation and execution;
+        the runner spent ~470 ms per case), and unicorn was a Debug C build.
+        The fix caches the converted module per worker thread (every call
+        still gets a fresh engine and instance, so no state crosses calls),
+        runs kiln on one long-lived worker per calling thread, and builds
+        unicorn, unicorn-engine and synth-oracle at opt-level 3 in the dev
+        profile. The whole exec suite went from 123 s to 4.3 s on a Mac and
+        runs in 14-20 s in a 4-CPU Linux VM. synth was not the cost (one
+        compile per target per test, ~12 ms each) and stays a debug build.
+        The sweep and the 8-thread stress test hold one lock, so they never
+        overlap. The job's timeout is 25 minutes, derived from these
+        measurements. Its first passing run on the pool is still to come.
+
+        LICENCE, a maintainer decision (2026-11-18): unicorn-engine is
+        GPL-2.0, accepted here as "GPL-2.0 in an unpublished test-only harness; never linked into the synth binary or any published crate". Recorded in deny.toml; the
+        two facts it rests on (no dependents, publish = false) are pinned in
+        claims.yaml SYNTH-UNLINKED-LIBRARIES-1277.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact:
+        `SYNTH=./target/debug/synth cargo test -p synth-oracle --features
+        exec -- --nocapture`. Any failing test, or a sweep line other than
+        `ORACLE kiln-probe: 6048 cases agree across 2 legs, 72 trap/trap`,
+        refutes it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-ORACLEKILN
+
+  - id: RQ-91-PARAMI64-REC
+    type: system-arch-component
+    title: "Record: A param after a wide param is read and written at its ABI home on ARM and RV32"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE on two backends, filed as #1714 from a cross-backend
+        differential test against wasmtime. On ARM, `(param i64 i32)` with a
+        `local.set 1` in a countdown loop never terminated: the loop tested the
+        i32 in R2 while the set wrote R1, the i64's high half. On RV32,
+        `(param i64 i32) local.get 1` returned 0 for f(0,2) where wasmtime
+        returns 2: the i32 was read from a1, the i64's high word.
+
+        THE DEFECT. Both selectors derived a param's register from its INDEX, not
+        from where the calling convention puts it. ARM: the narrow
+        `local.set`/`local.tee` arms of select_with_stack wrote
+        `index_to_reg(local_idx)` while every read used the AAPCS home already
+        computed, and the home walk stopped at param 4, so `(f32 x4, i32)` param
+        4 (in R0 under the VFP convention) was read from a frame slot never
+        stored in a body with a call. RV32: param k was always `a(k)`, and the
+        i64-param refusal (#312) keyed on the width the body INFERRED, not the
+        declared width.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
+        `(module (func (export "f") (param i64 i32) (result i32) local.get 1))`
+        with `synth compile x.wat -b riscv -t rv32imac --relocatable
+        --all-exports -o x.o` and call f(0,2) under unicorn. If it returns 2
+        (or the export is refused loudly), the RV32 half is refuted.
+
+        MEASURED 2026-11-13 on main 332a22db: LIVE on both backends.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-PARAMI64
+
+  - id: RQ-91-R5DATAINIT-REC
+    type: system-arch-component
+    title: "Record: A self-contained cortex-r5 image places its data segments and global initialisers, or refuses"
+    status: proposed
+    description: >
+        SILENT MISCOMPILE, UNFILED by decision: found by the v0.90 A32
+        lane (PR #1662) and recorded in the v0.90.0 CHANGELOG Known
+        gaps; no issue is filed and this record files none. A
+        self-contained `--target cortex-r5` image ships `.text` only:
+        active data segments and global initialisers are dropped with
+        exit 0 and no diagnostic, and no startup sets SP, R9 or R11.
+        It is why self-contained cortex-r5 sits at support level 3
+        (RQ-91-SUPPORTLEVELS). Delivered through RQ-91-IMAGEBUILDER.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        compile `(module (memory (export "mem") 1) (global $g (mut
+        i32) (i32.const 0x5a5a)) (data (i32.const 0x100)
+        "\11\22\33\44") (func (export "rd") (result i32) (i32.add
+        (i32.load (i32.const 0x100)) (global.get $g))))` with `synth
+        compile x.wat --target cortex-r5 --all-exports -o r5.elf` and
+        with `--target cortex-m3` as the control;
+        `arm-none-eabi-readelf -S` each, and count the segment bytes
+        11 22 33 44 in each file. Separately compile `(module (global
+        $g (mut i32) (i32.const 0x13572468)) (func (export "rg")
+        (result i32) (global.get $g)))` for both targets and look for
+        the init value in `arm-none-eabi-objdump -d`. Segment bytes
+        and the init value present in the cortex-r5 image, or a
+        refusal, refute it.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. cortex-r5: rc
+        0, no warning; one section besides the string and symbol
+        tables, `.text` (0x28 bytes at 0x8000); 0 copies of the
+        segment bytes; the global image disassembles to 4
+        instructions, none materialising 0x13572468. Control
+        cortex-m3: rc 0, `#758 data ROM image: 260 bytes ... copied to
+        linmem 0x20000000 at reset`, 1 copy of the segment bytes, a
+        .linear_memory section, and the startup materialises the init
+        with `movw ip, #0x2468` / `movt ip, #0x1357`.
+
+        CITATION: #1645 and #1640 are where the A32 self-contained
+        path was analysed, and PR #1662 is where this defect was
+        found. The numbers name where it was analysed, not an open
+        scope. Both issues are closed, so `issue-scope: closes`
+        authorises nothing.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
+        NOT DELIVERED, carried; still LIVE. synth 0.91.0 debug build of this
+        tree. cortex-r5: rc 0, no warning; the only section besides the string
+        and symbol tables is `.text` (0x28 bytes at 0x8000); 0 copies of the
+        segment bytes 11 22 33 44; the global image disassembles to 4
+        instructions, none materialising 0x13572468. Control cortex-m3: rc 0,
+        `#758 data ROM image: 260 bytes at 0x000000fc, copied to linmem
+        0x20000000 at reset`, 1 copy of the segment bytes, and the global
+        image materialises the init with `movw ip, #0x2468` / `movt ip,
+        #0x1357`.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-R5DATAINIT
+
+  - id: RQ-91-RV32DEADARM-REC
+    type: system-arch-component
+    title: "Record: RV32 code after an if never reads a dead arm's value"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, filed as #1739, the RV32 counterpart of #1691 (Refs
+        #1741, the epic). On RV32 (`-b riscv --target riscv32imac
+        --relocatable`) three exports of
+        scripts/repro/if_arm_dead_value_1691.wat compiled and returned the
+        wrong value: `t_i32_void_target(0)` returned 0xfffffffa where wasmtime
+        returns 93, and `t_i32_unreachable` and `t_i64_void_target` were wrong
+        on most inputs. The v0.91 record RQ-91-O2FLOAT said RV32 was not
+        affected; its evidence was byte identity of RV32 output, which shows
+        that fix did not touch RV32, not that RV32 was correct.
+
+        THE DEFECT, two halves in crates/synth-backend-riscv/src/selector.rs.
+        A `br` carried the whole operand-stack delta above its target's entry
+        height, because the RV32 selector never received the decoder's
+        blocktype table: a `br 1` to a VOID block from inside an if, with a
+        value on the stack, made that value the block's result, and the
+        `i32.sub` after the block read it in place of the value beneath. The
+        same over-count hit `br_if` to a void block or to a loop. And only
+        `return` ended the reachable region (#882): after `br`, `br_table`
+        and `unreachable` the dead tail was lowered as if live, so an
+        else-less if's `end` handed the dead then-arm's leftovers to the code
+        after the if, and dead code that popped below the arm's entry height
+        was declined as a stack underflow (`refuse_below`) or tripped the
+        #343 arm-arity check (`ctl_i32_arity_held`).
+
+        A THIRD DEFECT on the same join, found while measuring this one and
+        also silent on main: an if/else whose then-arm falls through and that
+        is also the target of a value-carrying branch. The then-arm reached
+        the join with its value in its own register, the branch in another,
+        and the join read the branch's (x=1 returns 99, wasmtime 94).
+
+        THE FIX. `select_with_block_arity` threads
+        `CompileConfig::current_func_block_arity` into the selector, and a
+        branch carries exactly its target's declared arity (block and if:
+        results; loop: params). `unreachable` and `br_table`, and `br` when
+        the target's arity is known, enter the #882 dead-code walk, whose
+        join now also publishes the values branch edges left in a block's
+        canonical registers. For the third defect, a branch from the else arm
+        moves its value into the then-arm's result registers, and a branch
+        from inside the then arm gets the then-arm's results moved into its
+        registers before the then-arm's `jal`. Hand-built op streams with no
+        blocktype table keep the previous `br` behaviour.
+
+        THE RECONCILIATION THE ARITY EXPOSED. The first value-carrying edge
+        into a frame donates its operand's register as the frame's result
+        register, and after a `br_if` that operand is still live on the
+        not-taken path. While every edge carried the whole stack delta, a
+        later edge or a fall-through at another stack position was declined
+        (`br edges disagree on result arity (#931)`); with the declared
+        arity it reaches the per-position `mv`, which overwrote the live
+        value. A first revision of this fix (e272a5e7) compiled those shapes
+        and returned wrong values, for example `g3(0)` = 0x42 where wasmtime
+        gives 0x2c. Every edge and join site now reconciles through one
+        parallel move, `move_top_into`. Any live holder of a destination
+        register is first copied to a fresh register and its stack entry is
+        renamed. The `br_if` condition is relocated the same way. A holder
+        below the innermost frame's entry (for an edge) or the join's entry
+        (for a join) is shared with another path into the join, so renaming
+        it on one path would be wrong; that shape is LOUDLY DECLINED
+        instead (`a join's result register holds a value live on another
+        path into the join (#1739)`). Main declined every such shape too.
+        When nothing holds a destination, the emitted moves are exactly the
+        previous ones.
+
+        A FOURTH DEFECT, silent on main and fixed by the same helper: a
+        branch-free multi-value if/else whose else-arm results land in the
+        then-arm's registers permuted. The #343 join moved them one position
+        at a time, so a later move read a register an earlier one had just
+        overwritten: `if (result i32 i32) 1 2 else (30 40 select) 50 end`
+        returns 0x280028 on main at x=0, where wasmtime returns 0x320028
+        (`mv t0,t2; mv t1,t0`). The i64 and mixed i64/i32 twins fail the same
+        way. The #343 join now goes through `move_top_into` too.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
+        `synth compile scripts/repro/if_arm_dead_value_1691.wat --func-name
+        t_i32_void_target --relocatable -b riscv -o x.o` and call the
+        function's `.text` under unicorn RV32 with a0 = 0. If a0 is 93
+        (wasmtime's answer), the defect is refuted.
+
+        MEASURED 2026-11-18 on main 265235dc: LIVE.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-RV32DEADARM
+
+  - id: RQ-91-RV32ISA-REC
+    type: system-arch-component
+    title: "Record: RV32 --target declares an extension set that instruction selection and e_flags obey"
+    status: implemented
+    description: >
+        Before this lane `--target` named an RV32 profile that nothing
+        downstream read. `rv32i`, `rv32imc`, `rv32imac` and `esp32c3` gave
+        byte-identical objects, so `rv32i` shipped `mul`/`remu` (M extension)
+        that an RV32I core cannot execute, and every object claimed RVC in
+        `e_flags` (#1744, found independently by gale on 0.89.0).
+
+        MEASURED FIRST, per extension, on the selector's op set (`RiscVOp`):
+        I (+ Zicsr) is everything but eight ops; M is `mul`/`mulh`/`mulhsu`/
+        `mulhu`/`div`/`divu`/`rem`/`remu`, reached from i32.mul, i32.div_*/
+        rem_*, i64.mul (the limb product) and i64.popcnt (its SWAR collapse
+        multiplies); A is NOTHING: `RiscVOp` has no LR/SC/AMO, every wasm
+        atomic operator is declined before selection (loud skip; a shared
+        memory is refused outright, #1315), and atomic.fence is declined the
+        same way; C is NOTHING: the encoder emits only 32-bit forms; F/D are
+        nothing (floats are declined on RV32).
+
+        THE FIX. `synth_backend_riscv::isa::Rv32Profile` parses the target's
+        extension string (`i`, `im`, `imc`, `imac`, `gc`; `g` = imafd;
+        malformed strings refused) and classifies every `RiscVOp` by an
+        EXHAUSTIVE match with no wildcard. After selection, a function whose
+        EMITTED stream contains an op outside the profile is refused with a
+        diagnostic naming the target, the missing extension, the function and
+        the op (#1744), so a lowering that reaches M indirectly cannot slip
+        past a per-wasm-op list. The refusal is the per-function decline every
+        other RV32 refusal uses: an exported function makes the compile exit
+        non-zero (#952). `e_flags` carry EF_RISCV_RVC iff the profile has C
+        (0 for rv32i/rv32im, 0x1 for rv32imc/esp32c3/rv32imac/rv32gc), set on
+        both the backend's and the CLI's ELF paths. Target names were already
+        parsed (rv32i, rv32im, rv32imc, rv32imac, esp32c3 = rv32imc, riscv32 =
+        rv32imac); they now mean something. `synth riscv-runtime` resolves
+        an RV32 name through the same parser (cold review 12, F2), so it
+        accepts rv32im, esp32c3 and riscv32 too, and prints the profile's own
+        `-march`: rv32imc for the ESP32-C3, where it printed rv32imac before
+        (the C3 has no A extension). `RISCVVariant` gains RV32IM and RV32IMC
+        so the generated startup names the profile.
+
+        WHY REFUSE rather than lower M away under rv32i: refusal is the
+        smallest correct option. A software multiply/divide is a
+        data-dependent loop with its own trap sequence and WCET story, and a
+        libgcc helper call (`__mulsi3`, `__udivsi3`, ...) clobbers every
+        caller-saved register at a site the selector does not treat as a call
+        and needs a runtime library the self-contained image does not link.
+        No known consumer targets an M-less RV32 core; gale's ESP32-C3 is
+        RV32IMC.
+
+        WHAT DOES NOT CHANGE: code. A profile changes only refusal and the
+        RVC bit. rv32imc and rv32imac objects remain byte-identical to each
+        other, now because the decode gate proves no A instruction is
+        emitted, not because the profile was ignored.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-RV32ISA
+
+  - id: RQ-91-RVBITCNT-REC
+    type: system-arch-component
+    title: "Record: RV32 i64.clz/ctz/popcnt write the result's high word"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, filed as #1720 while fixing #1717. On RV32
+        (`-b riscv --target riscv32imac --relocatable`) `i64.clz`, `i64.ctz`
+        and `i64.popcnt` produced the right low word, but returned as an i64
+        the high word was whatever was left in `a1`: clz(4) of
+        `a | 1 << 32` read back 0xc0de00010000001f under a poisoned `a1`,
+        where wasmtime gives 0x1f.
+
+        THE DEFECT. The wasm result type of the three ops is i64, but the RV32
+        selector's `lower_i64_clz`, `lower_i64_ctz` and `lower_i64_popcnt`
+        (crates/synth-backend-riscv/src/selector.rs) pushed an i32-typed
+        value-stack entry. The epilogue moves the stack top into the return
+        registers by the entry's type, so it wrote only `a0`. Any i64 consumer
+        (an add, a store, a local.set, a select, an xor with a pending value)
+        popped the entry as an i64 and the function declined on a type
+        mismatch. The class is every RV32 op that computes an i64 result in
+        one word: the three bit-count ops are its only members that pushed
+        i32. `i64.extend_i32_u` and `i64.extend_i32_s` and the in-place
+        `i64.extend8/16/32_s` already wrote their high word, and `i64.eqz`,
+        the i64 compares and `i32.wrap_i64` are i32 in wasm. Each of these
+        was checked by reading every push site in the selector and is graded
+        by the oracle. The ARM backends are not in the class: their legs of
+        the same oracle pass on main.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
+        peerbugs-style `(func (param $a i32) (result i64) local.get $a
+        i64.extend_i32_u i64.const 0x100000000 i64.or i64.clz)` with `synth
+        compile x.wat -b riscv --target riscv32imac --relocatable
+        --all-exports -o x.o`, and call it under unicorn RV32 with a0 = 4 and
+        a poisoned a1. If a1:a0 equals wasmtime (0x1f), the defect is
+        refuted.
+
+        MEASURED 2026-11-13 on main 34781a8c: LIVE.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-RVBITCNT
+
+  - id: RQ-91-RVDIVPEND-REC
+    type: system-arch-component
+    title: "Record: A value pending below an RV32 i64 div/rem survives the long-division core"
+    status: implemented
+    description: >
+        SILENT MISCOMPILE, filed as #1717 from a cross-backend differential
+        test against wasmtime. `(module (func (export "f") (result i64)
+        i64.const 5 i64.const 7 i64.const 2 i64.div_u i64.add))` compiled
+        `-b riscv --target riscv32imac --relocatable` returned 6 where
+        wasmtime returns 8. ARM is correct on this shape.
+
+        THE DEFECT, two layers of one seam. (1) RV32 lowers all four i64
+        div/rem ops to an inline long-division loop
+        (`emit_i64_udiv_inline`, crates/synth-backend-riscv/src/selector.rs)
+        that runs on a fixed register file, t0..t6 plus s1..s3, without
+        asking the allocator. Every other lowering allocates through
+        `alloc_temp`, which skips registers pinned by live value-stack
+        entries (#226). A value pending BELOW the divide's operands, i32 or
+        i64, that sat in one of those registers was overwritten. #317 had
+        protected the signed path's own sign masks and nothing else. (2)
+        With layer 1 fixed, `copy_div_result` still copied `lo` before `hi`,
+        and the allocator can return the core's `src_hi` register as `lo`,
+        so the remainder's high word was overwritten before it was read.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: compile
+        the module above with `synth compile x.wat -b riscv --target
+        riscv32imac --relocatable --all-exports -o x.o` and call `f` under
+        unicorn (UC_ARCH_RISCV). If a0:a1 equals 8, the defect is refuted.
+
+        MEASURED 2026-11-13 on main 34781a8c: LIVE (returns 6).
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-RVDIVPEND
+
+  - id: RQ-91-SPECDRIFT-REC
+    type: system-arch-component
+    title: "Record: The spec-execution ratchet reds on a corrupted .wast expectation instead of filing it as not representable"
+    status: implemented
+    description: >
+        Carried from the v0.90 cold review (N3, widened in round 2).
+        The required spec-execution ratchet (#1636) uses wasmtime as
+        its oracle, so a .wast expectation that disagrees with
+        wasmtime is filed as `notrep:state-skew` and lowers the
+        executed count without a red. Round 2 showed it for a wrong
+        assert_return value, an assert_return rewritten as
+        assert_trap, and the reverse. The ratchet is potent against
+        compiler drift and blind to suite drift.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        copy the 257 top-level .wast files of tests/spec-testsuite
+        (pinned at 34536735) into two directories; in one, change line
+        37 of i32.wast from `(assert_return (invoke "add" (i32.const
+        1) (i32.const 1)) (i32.const 2))` to `(i32.const 3))`; run
+        `SYNTH=./target/debug/synth python3
+        scripts/repro/spec_exec_1636_differential.py --suite-dir DIR
+        --only i32.wast` on each. A red on the corrupted copy refutes
+        it.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. Clean copy: rc
+        0, RESULT PASS, 374 executed and 0 not-representable per leg.
+        Corrupted copy: rc 0, RESULT PASS, 373 executed and 1
+        not-representable (`state-skew=1`) per leg, on both cortex-m4
+        and cortex-m7dp. The corruption is visible only as a count
+        that moved by one.
+
+        CITATION: #1636 is where the ratchet was analysed. The number
+        names where it was analysed, not an open scope. It is closed,
+        so `issue-scope: closes` authorises nothing.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-SPECDRIFT
+
+  - id: RQ-91-SUPPORTLEVELS-REC
+    type: system-arch-component
+    title: "Record: Each backend carries a support level, L1 to L3, whose criteria are pinned in claims.yaml"
+    status: implemented
+    description: >
+        THEME: backend support levels, adopted by the maintainer on
+        2026-11-06. Named support levels, not tiers, because T1/T2/T3
+        are already the Rocq proof tiers. L1 verified: Rocq proofs for
+        the covered ops, wasmtime execution differentials in a
+        REQUIRED check, a WCET bound, and an acceptance-ladder rung.
+        L2 execution-tested: CI-gated wasmtime differentials, and
+        every unsupported shape declines loudly. L3 experimental:
+        builds and has tests, no correctness claim. Initial placement:
+        L1 Cortex-M Thumb-2; L2 RV32, AArch64 and Cortex-R5
+        --relocatable; L3 self-contained Cortex-R5, which fails L2's
+        loud-decline rule (RQ-91-R5DATAINIT), and x86-64. x86-64 is a
+        maintainer-relayed request from Christof (cpetig); it has no
+        synth issue, and it starts at L3 and is promoted through the
+        same gate as every backend. SHOULD, not MUST: it makes the
+        public claims honest but changes no emitted code.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        `git grep -n -i -E 'support[ _-]level' -- docs claims.yaml
+        README.md artifacts scripts`; `ls crates | grep -i x86`; `git
+        grep -c -i -E 'x86[_-]64' -- 'crates/*/src'`; and the section
+        headings of docs/status/FEATURE_MATRIX.md.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. 0 support-level
+        hits in docs, claims.yaml, README.md, artifacts or scripts; no
+        x86 crate; 0 x86-64 mentions in any crate's src.
+        FEATURE_MATRIX.md's sections are Legend, Backends, WebAssembly
+        Operation Coverage, Mechanized Proofs & Verification, CLI,
+        Testing and Honest Summary, with no level table.
+
+        CITATION: #1286 is where citing the acceptance ladder rather
+        than copying it was analysed; it is closed, so `issue-scope:
+        closes` authorises nothing. The number names where it was
+        analysed, not an open scope. The x86-64 request has no issue:
+        it was relayed by the maintainer from a conversation with
+        Christof, and nothing is posted to his threads and no issue is
+        filed in his name without the maintainer's word.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-SUPPORTLEVELS
+
+  - id: RQ-91-TARGETRECORD-REC
+    type: system-arch-component
+    title: "Record: The target record: synth's half of North Star O1 as one schema-valid north-star-input.O1.json, every number executed in the run"
+    status: implemented
+    description: >
+        Bet B of the v0.92 plan, thin. pulseengine.eu publishes the North Star
+        and consumes one input file per objective per release (seam
+        pulseengine.eu#393; schema `data/north-star/input.schema.json`,
+        schema_version 1; asset name pulseengine.eu#394). CONSUMER:
+        pulseengine.eu#396, `tools/north-star-measure`, which reads the latest
+        release's file per product and counts by `pass`. This lane makes
+        synth's half of objective O1 derivable by one command instead of
+        typed. The rule it is held to: a consumer reading `pass: true` must
+        not be misled (REVIEW_17).
+
+        WHAT IS BUILT. `target-record`, a Rust binary in crates/synth-oracle
+        (feature `exec`), writes `north-star-input.O1.json` for cortex-m4 and
+        cortex-m7dp, the two rows Bet B names. Per target, four facts with ids
+        `<target>/<field>`, NEVER summed: `reach`, `execution_match`, `wcet`
+        and `hardware_run`. Every fact carries `ran`, `pass`,
+        `control_failed_as_expected`, `evidence` and a `detail` with `target`,
+        `field`, `value`, `executed_vectors`, `oracle`, `pass_means` (for the
+        three executed fields) and `fail_reasons`.
+
+        - reach: every top-level .wast of the spec testsuite submodule at its
+          pinned gitlink (257 files), compiled with `--all-exports`; a file
+          counts when synth exits 0 with every export compiled (the compile
+          census's `ok` bucket). `value.fraction` is the number. `pass` is a
+          REGRESSION GATE: compiled >= the floor measured at this lane's
+          commit (16 and 26), on the pinned corpus, with no panic and no
+          timeout. It is NOT a reach threshold, and the fact's `oracle` and
+          `pass_means` and the record's `not_measured` all say so, beside the
+          number. No external reach target exists; whether reach should
+          carry a `pass` at all is a question for the seam issue. The corpus
+          must be a git checkout at the pinned gitlink: a plain directory
+          (commit unknown) fails. Each compile is killed after 120 s and
+          counted; a hang fails the fact. The corpus was chosen by the
+          project, not by a consumer, and the record says so.
+        - execution_match: the PROBE SET (`synth_oracle::probes`, 21
+          call-free, memory-free integer probes x 144 vector pairs = 3024
+          vectors), named in `value.scope` and at the start of `oracle`, not
+          only in a side field. It is compiled to the probe module's
+          self-contained image; `synth_oracle::image` maps its PT_LOAD
+          segments at their linked addresses, boots it through its own
+          Reset_Handler to its `blx r0`, and ASSERTS the boot contract
+          against the ELF: R11 = `__linear_memory_base`'s address, R10 = its
+          size, SP = the vector table's initial SP, and R0 a function symbol
+          with the Thumb bit. A broken contract is a boot failure: the fact
+          then reads ran=false with zero executed vectors and the reason.
+          Exports run on the TARGET's unicorn model (Cortex-M4, id 9;
+          Cortex-M7, id 10), set before mapping and read back; every case is
+          judged against kiln by the existing verdict matrix. Floor: 3024
+          executed. Zero executed is ran=false.
+          BET C MUST NOT REUSE THIS NAME FOR A DIFFERENT POPULATION. The plan's
+          Bet C measures cortex-m4 `execution_match` on the spec suite (floor
+          11,634). That leg must publish under a distinct id or field (for
+          example `cortex-m4/execution_match_spec`), so two populations never
+          share one id.
+        - wcet: the `--emit-wcet` sidecar of the probe compile. Each bound is
+          cross-checked against the worst executed call of its function over
+          the 144 vector pairs, PRICED IN CYCLES by `synth_oracle::cycles`:
+          Cortex-M4 TRM table 3-1 worst case, P = 3, the Cortex-M3 figure where
+          slower, divide 12, independent of synth's own table. The pricing
+          counts the `IT` and condition-failed instructions unicorn's code hook
+          does not report, and an unmodelled control transfer is an error,
+          never 1 cycle. A bound below the priced cost fails, and a bound with
+          no priced call fails. A bounded-function floor applies: cortex-m4
+          >= 20 of the 22 functions. Cortex-M7 has no sound cycle model, so its
+          fact has no floor, reads ran=true pass=false, and its value is null:
+          a decline is never rendered as a number.
+        - hardware_run: always ran=false. synth runs no silicon; the rungs
+          jess and gale run are filled in by pulseengine.eu.
+
+        NEGATIVE CONTROLS, inside every run, each able to fail its fact: an
+        empty corpus directory must give reach ran=false; kiln running
+        i32.sub for the compiled i32.add must give exactly 120 of 144
+        disagreements, and an undefined encoding planted at `add`'s entry in
+        a fresh boot must be ILLEGAL (execution); `add`'s bound replaced by
+        one cycle below its priced cost must fail the cycle cross-check
+        (wcet). A fact whose control did not turn red cannot pass, and a fact
+        with no control says "no negative control exists for this fact",
+        never that one was planted.
+
+        CHECKED BEFORE ANYTHING IS WRITTEN. (1) The vendored consumer schema
+        (crates/synth-oracle/schema/, byte-identical to pulseengine.eu
+        origin/main 87fc5b0, git blob b2f12f79, sha256 pinned by a unit
+        test), interpreted keyword by keyword; an unimplemented keyword is an
+        error, and a date-time with an out-of-range field is rejected, not
+        only a wrong shape. (2) Completeness, which the schema cannot
+        express: the facts array is non-empty, every requested target carries
+        exactly the four fields, no other fact and no duplicate id, and
+        `ran: false` never pairs with `pass: true`. `--targets` writes a
+        subset only together with `--partial`, which the workflow does not
+        pass. (3) The asset name: `north-star-input.<objective>.json`,
+        refused otherwise, before the run and again against the record's own
+        `objective` field.
+
+        VERSION. On a release tag the record carries the tag's version; on
+        any other commit it carries the git description as build metadata
+        (`0.90.0+53-g1a2b914186c5`, `-dirty` for a modified tree), never the
+        last tag's version alone. `--version` overrides it, for the release
+        job.
+
+        CI. .github/workflows/target-record.yml (its own file; ci.yml is at
+        its size ceiling) runs on main, on release tags, on a monthly
+        schedule (one per North Star layer) and on dispatch, not on every
+        pull request: the pool is contended, and the binary's end-to-end
+        tests already run on every PR inside oracle-kiln.yml. Its checkout has
+        `fetch-depth: 0` for the version. It requires
+        cortex-m4/execution_match, cortex-m7dp/execution_match and
+        cortex-m4/wcet to pass. It pins the 8 facts, the RECORD line, both
+        execution and both wcet lines, and BOTH hardware_run lines by exact
+        grep, then uploads the file as the `north-star-input.O1` artifact.
+        oracle-kiln.yml's exact per-binary test counts moved with the new
+        tests: lib 8 -> 20, tests/target_record.rs 3, and the binary's own
+        unit test 1.
+
+        RELEASE ATTACHMENT, DESCRIBED ONLY. release.yml is an owner-gated
+        pipeline and is not edited here. The wiring it would need: (1) a job
+        `target-record` on the tag ref, steps as in target-record.yml,
+        uploading `north-star-input.O1.json` with actions/upload-artifact;
+        (2) `needs: [build-binaries, target-record]` on the release job;
+        (3) in "Flatten release assets", one line,
+        `find artifacts -type f -name 'north-star-input.O1.json' -exec cp {}
+        release-assets/ \;`, so the file is present when "Generate SHA256
+        checksums" runs, its digest enters SHA256SUMS.txt, and the existing
+        keyless cosign signature and build-provenance attestation cover it.
+        `wsc verify-chain` is NOT used as a gate anywhere (sigil#395: it
+        passes a one-bit-flipped component).
+
+        WHAT THE PLAN ASKED FOR AND THIS DOES DIFFERENTLY. The plan's Bet B
+        describes an assembler that reads the JSON other oracles emit, and
+        names "duplicating oracle logic" as a way the bet is wrong.
+        `image.rs` is a Rust re-implementation of
+        spec_exec_1636_differential.py's `Image`. The reason: the required
+        spec-suite-execution oracle emits no JSON and runs the permissive
+        "max" core, so the record executes its own leg on the target model.
+        That is an owner decision to make knowingly, recorded here.
+
+        CITATION: #1741 is the support-level issue this record reports on. It
+        stays open.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-TARGETRECORD
+
+  - id: RQ-91-TRIPWIREEXPR-REC
+    type: system-arch-component
+    title: "Record: The ci_pool_tripwire resolves an expression runs-on, so the self-hosted checks see every required job"
+    status: proposed
+    description: >
+        Carried. pool_of() treats a `runs-on:` that is a `${{ ... &&
+        ... || fromJSON('["self-hosted",...]') }}` expression as an
+        opaque string. The check that refuses a REQUIRED job on the
+        self-hosted pool that needs apt or sudo (no_new_privs) matches
+        only `self-hosted`, so it cannot see a required job whose
+        runs-on is such an expression, even though that job runs
+        self-hosted on every non-fork PR.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        import scripts/ci_pool_tripwire.py, load every workflow with
+        load_workflows(), and for each name in REQUIRED_CONTEXTS print
+        pool_of(job['runs-on']), counting values that start with
+        `${{`.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. 5 of the 10
+        required contexts resolve to an unresolved expression: Format,
+        Clippy, Claim Check, Version Pin Sweep and Rivet Validation.
+        The other 5 (Test, Z3 Verification, Bazel Build & Proofs, Kani
+        Verification, spec-suite execution) are ubuntu-latest. The CI
+        log prints the same split as `10 required contexts (pinned), 5
+        on ubuntu-latest, 5 elsewhere`.
+
+        CITATION: #1636 is where the matter was analysed. The number
+        names where it was analysed, not an open scope. It is closed,
+        so `issue-scope: closes` authorises nothing; the record
+        answers the residual it names, not the issue.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
+        NOT DELIVERED, carried; still LIVE. pool_of() is unchanged; over
+        load_workflows(), 5 of the 10 REQUIRED_CONTEXTS resolve to an
+        unresolved `${{ ... }}` expression (Format, Clippy, Claim Check,
+        Version Pin Sweep, Rivet Validation) and 5 to ubuntu-24.04 (the
+        GitHub-hosted label moved from ubuntu-latest in PR #1753). The Claim
+        Check log of ci.yml run 44885852550 on 53dee34d prints `10 required
+        contexts (pinned), 5 on ubuntu-24.04, 5 elsewhere`.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-TRIPWIREEXPR
+
+  - id: RQ-91-TRIPWIREPROT-REC
+    type: system-arch-component
+    title: "Record: The ci_pool_tripwire drift cross-check runs on the runner, or its absence there is a red"
+    status: proposed
+    description: >
+        Carried. ci_pool_tripwire.py cross-checks its pinned required
+        contexts against branch protection by calling `gh api
+        .../branches/main/protection/required_status_checks/contexts`.
+        On the CI runner that read is unavailable (no gh, or a token
+        that cannot read protection), the function returns None, and
+        the check prints UNAVAILABLE and passes. So in CI the drift
+        cross-check is vacuous: it has only ever bitten when run
+        locally.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact.
+        A refutation is a legitimate outcome, reported with numbers:
+        fetch the Claim Check job log of the latest ci.yml run on main
+        (`gh run list --workflow ci.yml --branch main --limit 1`, then
+        `gh api --allow-escape-sequences
+        repos/pulseengine/synth/actions/jobs/ID/logs`) and grep
+        `ci-pool:`. A line reading `pinned required contexts match
+        branch protection` refutes it.
+
+        MEASURED 2026-11-08 on main 2945628c (the v0.90.0 tag commit),
+        synth 0.90.0 debug build from this tree: LIVE. Run 42422979955
+        on 2945628c, Claim Check job 128555197210: `ci-pool: live
+        required-context list UNAVAILABLE (no gh, no network, or no
+        token) — the pinned contract above still ran; only the drift
+        cross-check is skipped`, then `ci-pool: 0 failure(s)`.
+
+        CITATION: #1636 is where the matter was analysed. The number
+        names where it was analysed, not an open scope. It is closed,
+        so `issue-scope: closes` authorises nothing; the record
+        answers the residual it names, not the issue.
+
+        RE-MEASURED AT RELEASE PREP, 2026-11-21T13:05Z, on main 0f0d082f:
+        NOT DELIVERED, carried; still LIVE. The newest ci.yml run on main,
+        44889661244 on 0f0d082f, was queued, so the newest completed one was
+        read: run 44885852550 on 53dee34d, Claim Check job 136790929792
+        (success) prints `ci-pool: live required-context list UNAVAILABLE (no
+        gh, no network, or no token) — the pinned contract above still ran;
+        only the drift cross-check is skipped`, then `ci-pool: 0 failure(s)`.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-TRIPWIREPROT
+
+  - id: RQ-91-WRONGCODECENSUS-REC
+    type: system-arch-component
+    title: "Record: A re-runnable census of the open wrong-code issues, each row with an executed or read-off status"
+    status: implemented
+    description: >
+        BET A, STEP 1 of the v0.92 plan ("wrong code, with a number"): the
+        week-one census. Homed in v0.91 because the release that carries the
+        local lane stack is undecided; it can be re-homed.
+
+        WHAT WAS COUNTED. All 88 issues open at the population snapshot
+        (2026-11-20T00:34:42Z, `gh issue list --repo pulseengine/synth
+        --state open --limit 300`, highest #1755), and the 9 issues filed
+        after it that were open at the re-measurement on 2026-11-27 (#1758,
+        #1761, #1762, #1763, #1769, #1785, #1786, #1789, #1798), were read in
+        full, not by title, and each was put in exactly one class: wrong-code
+        (exit 0 and the output is wrong: a value, a call binding, a spurious
+        trap, an instruction the declared target cannot execute, or an export
+        silently dropped from the object), loud decline or missing feature,
+        machinery/docs/tooling, unclear (no defined right answer: #1207 is an
+        invalid module, #1450 a return convention no contract states), or no
+        output (#1769, a compile that allocates without bound). 40 of the 97
+        are wrong-code (35 at the snapshot, 5 filed since: #1758, #1761,
+        #1762, #1763, #1789). An issue closed since the snapshot keeps its
+        row, which still asserts its status. The population is a typed list,
+        because a test may not reach the network; a new issue needs a row,
+        and the oracle-kiln workflow reds when an open issue titled as wrong
+        code is not in the census (run locally on 2026-11-27: rc 0, and rc 1
+        with the #1789 row removed).
+
+        WHAT WAS MEASURED. Each wrong-code issue's own repro was run on main
+        cc36ff38 (first measured on 16700da6). The result is LIVE-WRONG,
+        FIXED, NOW-DECLINES or CANNOT-REPRO. The census is the Rust test
+        crates/synth-oracle/tests/wrong_code_census.rs. Thirty-four rows are
+        measured in the test: 25 run the issue's repro on kiln and on unicorn,
+        3 (#1745, #1747, #1763) run on a unicorn arm64 runner against kiln,
+        and 6 read the property the issue names (a binding, an ISA extension
+        and e_flags, dropped export symbols, a refusal's named diagnostic, a
+        library encoding). Every measured row asserts its status exactly,
+        both ways, and a result it cannot decide reds as RE-MEASURE, never as
+        FIXED. Six rows (#1568, #1604, #1661, #1672, #1676, #1684) need linear
+        memory and a link step; they cite the CI-wired scripts/repro oracle,
+        which the test does NOT re-run: it checks the oracle is wired and
+        still pins the row's result (the exact --expect line, the named
+        refusal, or the executed-comparison floor). The markdown table in
+        docs/status/WRONG_CODE_CENSUS.md is generated from the rows and
+        checked byte-for-byte without the engines, in the workspace Test job.
+
+        HARNESS. The exec rows use main's synth-oracle as it is. An ARM call
+        whose module has imports or a memory, or whose export carries a
+        relocation, runs on the hosted emulator (synth_oracle::run_hosted, one
+        fresh image per call, memory 0 at 0x20010000): each import call is
+        linked to a stub by its field name, kiln and the stub get the same
+        host function, the stub clobbers R0-R3 and R12, and a call agrees only
+        when values AND host-call traces are equal. Every other call runs on
+        synth_oracle::run_case. The lane's earlier EmuConfig::stubs linker is
+        not carried: main's hosted emulator replaced it. exec_paths_can_red
+        shows run_case on ARM and RV32, hosted with an internal call, and
+        hosted with an import (a value mismatch and a trace-only mismatch)
+        each measuring LIVE-WRONG on a compiled body that differs from the
+        reference's. The controls test still shows #1696, #1699, #1754 and
+        #1755 agreeing on the paths their issues name as correct.
+
+        RESULT on cc36ff38: LIVE-WRONG 0, FIXED 32, NOW-DECLINES 8,
+        CANNOT-REPRO 0; LIVE-WRONG on cortex-m4 with default flags 0. On
+        16700da6 it was LIVE-WRONG 8 (#1696, #1699, #1744, #1745, #1746,
+        #1752, #1754, #1755), FIXED 21, NOW-DECLINES 6 over 35 rows. Moved:
+        #1696, #1699, #1745, #1746, #1754, #1755 to FIXED and #1752 to
+        NOW-DECLINES by 0213a5a0 (#1767); #1744 to NOW-DECLINES by 0efe82af
+        (#1792). Added FIXED: #1758 by 0213a5a0 (#1767); #1761, #1762, #1763
+        by c2544ec9 (#1780); #1789 by 7aea43d1 (#1791). The plan's kill
+        threshold (more than a quarter of the rows no-oracle or
+        not-reproduced) is not reached: 0 of 40.
+
+        CLOSURE CANDIDATES. The FIXED and NOW-DECLINES rows whose issue is
+        still open are fixed on main, because closure is release-based.
+        Nothing was closed and nothing was posted. #1691's reporter
+        attachment must be re-run before it is closed on this row.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact:
+        `SYNTH=./target/debug/synth cargo test -p synth-oracle --features exec
+        --test wrong_code_census -- --nocapture`. A failing test, or a summary
+        line other than `WRONG-CODE CENSUS: 34 rows measured: 0 LIVE-WRONG, 30
+        FIXED, 4 NOW-DECLINES; 6 rows cited`, refutes it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-WRONGCODECENSUS
+
+  - id: RQ-91-X86ALU-REC
+    type: system-arch-component
+    title: "Record: `-b x86_64` lowers straight-line i32/i64 integer code in leaf functions; locals, control flow, calls, division and memory are still refused by name"
+    status: implemented
+    description: >
+        Lane X2 of the x86-64 backend plan (VCR-X86-001), on top of the X1
+        skeleton (RQ-91-X86SKEL). `synth compile m.wat -b x86_64
+        [--relocatable]` now lowers LEAF functions of STRAIGHT-LINE integer
+        code with at most six i32/i64 parameters and at most one i32/i64
+        result: `local.get` of a parameter, `i32.const`/`i64.const`, and for
+        both widths add, sub, mul, and, or, xor, shl, shr_s, shr_u, rotl,
+        rotr, the ten compares and `eqz`; `i32.extend8_s/16_s`,
+        `i64.extend8_s/16_s/32_s`, `i64.extend_i32_s/u`, `i32.wrap_i64`;
+        `select`, `drop`, `nop`, `return`. The derived op surface
+        (artifacts/x86_64-op-surface.json) goes from 3 to 59 of 198 probed
+        op shapes.
+
+        WHICH INSTRUCTION AN OP BECOMES IS A TABLE (crates/
+        synth-backend-x86_64/src/rules.rs, 52 rows: the wasm op, its operand
+        type, and one of eight lowering shapes). The selector holds one
+        routine per shape and reads the table; it has no per-op arm for these
+        ops. The plan asks for that form so a model can later be generated
+        from the shipped table. NO PROOF IS CLAIMED: x86-64 has no Rocq model
+        (VCR-X86-001 costs 2 and 3) and stays at support level L3.
+
+        THE CONTRACT THE SELECTOR KEEPS. Parameters stay in `rdi, rsi, rdx,
+        rcx, r8, r9` and are read-only; temporaries are `rax, r10, r11`; a
+        function that needs a FOURTH temporary at once is REFUSED, never
+        spilled. The limit counts temporaries in use, not stack depth: a
+        parameter on the stack takes none (six parameters deep compiles), and
+        the `rcx` save around a shift takes one (a stack of depth three whose
+        shift must save `rcx` is refused).
+        Every i32 op uses the 32-bit operand size, and bits 63:32 of an i32
+        value are unspecified wherever it lives: `i32.wrap_i64` therefore
+        emits nothing, and `i64.extend_i32_u` re-zeroes with a 32-bit `mov`.
+        A compare always materialises 0 or 1 (`cmp; setCC; movzbl`); no value
+        is kept in EFLAGS across a wasm op. A variable shift needs its count
+        in `cl`: with at most three parameters `rcx` is free and is written;
+        with four or more it holds parameter 3, which is used in place when
+        it is the count and otherwise saved to a temporary (all 64 bits) and
+        restored after the shift. That save and restore is the only write to
+        an argument register. Nothing writes `rbx, rbp, rsp, r12-r15`, and
+        there is still no store at all.
+
+        WHAT IS STILL REFUSED, BY NAME, WITH NO OBJECT WRITTEN: `local.set`,
+        `local.tee` and non-parameter locals (frames are lane X3); `block`,
+        `loop`, `if`, `br*`, `unreachable` (X5); `call` (X6); globals,
+        memory, tables; every float op and float or reference signature; and
+        DIVISION AND REMAINDER, deliberately: x86 `div`/`idiv` raise #DE on a
+        zero divisor and on INT_MIN / -1, where wasm traps on the first and
+        `rem_s` returns 0 on the second, so a bare `idiv` would be a wrong
+        trap. They wait for explicit guards that stop on `ud2` (X4), as do
+        `clz`/`ctz`/`popcnt`, whose one-instruction encodings are above the
+        baseline ISA level.
+
+        THIS IS LANE X2, NOT THE WIDER "i32 CORE". The lane brief offered an
+        i32 core with locals, control flow and direct calls as the fallback
+        when the plan names no next step. The plan (X86_PLAN.md section 1.3
+        and lane X2) does name it: the i32 AND i64 straight-line ALU. Locals
+        are X3, control flow X5 (after the shared control-frame extraction
+        S1, which the plan says must not be written as a copy of AArch64's),
+        calls X6. None of those is in this lane.
+
+        PLAN ITEMS OF LANE X2 NOT DELIVERED, and why (cold review F5).
+        (1) `scripts/repro/x86_64_alu_differential.py` and
+        `x86_64_decline_matrix.py`, the plan's wasmtime scripts: not written.
+        The lane rules in force allow no new Python oracle; the execution
+        oracle is Rust, against kiln (the X1 choice), and the decline matrix
+        is tests/decline_skeleton.rs plus the CLI test. Nothing compares
+        x86-64 output with wasmtime. (2) The `x86_ops_declined` measure: not
+        added. No document substitutes it and it equals `x86_ops_probed`
+        minus `x86_ops_lowered` (198 - 59 = 139), so it would be an unread
+        second copy; that is a choice of this lane, not a plan change anyone
+        approved. (3) The parity leg's red-first control "for an unledgered
+        one-sided gap": not built. The x86 leg of cross_backend_op_parity.rs
+        is a surface DERIVATION with a freshness test; it compares x86-64
+        with no other backend and has no gap ledger, so there is nothing yet
+        for such a control to guard. A later lane that wants x86-64 inside the
+        parity comparison has to add both.
+
+        THE EXECUTION ORACLE'S x86-64 RUNNER is now its own function
+        (crates/synth-oracle/src/emulate/x86_64.rs), after the AArch64 runner
+        of #1745, and is stricter than the X1 path it replaces: besides the
+        poisoned upper halves, unused argument registers and `rax/r10/r11`,
+        it poisons the whole stack mapping and the arithmetic flags (CF, PF,
+        AF, ZF, SF, OF set at entry), and on return it checks, besides
+        `rbx/rbp/r12-r15` in all 64 bits and `rsp`, that the direction flag
+        is clear and that no byte of the caller's frame was written. The
+        shared ARM/RV32 runner loses its x86 arms and is otherwise as on
+        main.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: with a
+        synth built from this branch, `SYNTH=<that binary> cargo test -p
+        synth-oracle --features exec --test x86_64_alu_kiln_oracle --
+        --nocapture` must print the five `ORACLE x86_64-alu` lines (10362,
+        9420, 9526, 8660 and 7411 cases) and pass 10 tests; with SYNTH naming
+        a binary built from the stack base 4dd56c1d the same command must
+        fail all 10, every op group reported as not compiling. (As first
+        committed, a95fdf5d, this paragraph quoted 6379 for the last line
+        where that tree printed 6417: cold review F2.) `cargo test -p
+        synth-backend-x86_64 -- --nocapture` must print `E1: 11969 forms
+        byte-equal to` (when llvm-mc is present) and `E2: 11969 forms decode`.
+
+        CITATION: #1741 is the architecture-support issue this lane is one
+        step of. It stays open: x86-64 is at L3, and locals, division,
+        control flow, calls, globals and memory remain.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-X86ALU
+
+  - id: RQ-91-X86CTRL-REC
+    type: system-arch-component
+    title: "Record: `-b x86_64` lowers structured control flow — block, loop, if/else, br, br_if, br_table of at most 16 targets, unreachable as ud2 — with rel32 branches only, on the control-frame bookkeeping it shares with AArch64"
+    status: implemented
+    description: >
+        Lane X5 of the x86-64 backend plan (VCR-X86-001), on lanes X3-X4
+        (RQ-91-X86FRAME) and lane S1 (RQ-91-LOWERCORE).
+
+        WHAT IS LOWERED. `block`, `loop`, `if`/`else`, `br`, `br_if`,
+        `br_table` with at most 16 targets besides the default (one compare
+        and one branch per target; no jump table), `unreachable` as a bare
+        `ud2`, `return` from any depth, and a `br` to the function body
+        itself (a return). Block types of zero or one i32/i64 result; a
+        label carries at most one value, on every kind of edge, including
+        `br_table`. Code after an unconditional transfer is skipped, never
+        lowered, so dead code that pops below its frame's entry height (the
+        "below entry height" shapes) cannot reach the selector.
+
+        THE SHARED PART. The frame record, the label-arity rule (a branch to a
+        loop carries the loop's parameters, to a block or if its results),
+        the blocktype ordinal, the dead-code skip and the join rule are
+        `synth_core::lower` (RQ-91-LOWERCORE), the same code the AArch64
+        selector uses. The x86-64 selector only emits.
+
+        HOW A JOIN GETS ONE REGISTER STATE. When a block, loop or if opens,
+        every value on the operand stack is stored to the HOME slot of its
+        depth and its register freed. A value a label carries goes to the
+        home slot of the label's entry height on every edge into it. So at
+        every label all six temporaries are free and no spill slot is live,
+        whichever edge arrived. A taken `br_if` or `br_table` entry copies its
+        value on the taken path only. Home slots sit in the frame below the
+        spill slots; a body that uses them is lowered twice, the first pass
+        counting spill slots, and the two passes are checked to agree. A
+        function without control flow is encoded exactly as before.
+
+        BRANCHES are always `jmp rel32` (`E9`) or `jCC rel32` (`0F 8x`):
+        no short form, no relaxation. Each is recorded as an instruction
+        index and resolved once the body is complete, from the encoder's own
+        lengths; a branch's length does not depend on its displacement.
+
+        REFUSED BY NAME: a block type with parameters or with more than one
+        result (the shared rule's decline), a float block result (module
+        level), and a `br_table` past 16 targets.
+
+        QUALITY, STATED: correct-first. Every frame entry stores the whole
+        operand stack to memory and a join reads its value back. No
+        performance claim is made.
+
+        DEVIATIONS FROM THE PLAN. The plan names a Python oracle,
+        `x86_64_ctrlflow_differential.py`, against wasmtime; this lane's
+        oracle is Rust, in crates/synth-oracle, against kiln, as the lane
+        rules require. The plan refuses value-carrying `br_table` targets
+        (the AArch64 residual); this lane lowers them.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: with a
+        synth built from this branch, `SYNTH=<that binary> cargo test -p
+        synth-oracle --features exec --test x86_64_ctrlflow_kiln_oracle --
+        --nocapture` must print the seven `ORACLE x86_64-ctrl` lines (295,
+        550, 129, 170, 50 with 27 traps, 133, and 1600 random cases with 120
+        traps) and pass 11 tests; with SYNTH naming a binary built from
+        57d4aed8 the same command must fail 10 of 11 (the float declines pass
+        on both). `cargo test -p synth-backend-x86_64 -- --nocapture` must
+        print `E1: 24316 forms byte-equal to` and `E1 functions: 4
+        functions, 18 branches byte-equal` when llvm-mc is present.
+
+        CITATION: #1741 is the architecture-support issue this lane is one
+        step of. It stays open: x86-64 is at L3, and calls, globals and
+        memory remain.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-X86CTRL
+
+  - id: RQ-91-X86FRAME-REC
+    type: system-arch-component
+    title: "Record: `-b x86_64` gives every function a frame: parameters are homed, locals are lowered, a deep operand stack spills, and div/rem and the bit counts are lowered with wasm's traps as guarded `ud2`"
+    status: implemented
+    description: >
+        Lanes X3 and X4 of the x86-64 backend plan (VCR-X86-001), on top of
+        lane X2 (RQ-91-X86ALU). The plan's suggested second id, X86DIV, is
+        folded into this artifact: the two lanes edit the same selector and
+        were built and measured together.
+
+        LANE X3, THE FRAME. Every function now opens with `pushq %rbp; movq
+        %rsp, %rbp; subq $N, %rsp` and closes every return path with `movq
+        %rbp, %rsp; popq %rbp; retq`. `N` is 8 bytes per local and per spill
+        slot, rounded up to 16. EVERY PARAMETER IS HOMED to its slot in the
+        prologue (the plan's choice, section 1.2: it frees the argument
+        registers and removes the parameter-aliasing class by construction),
+        and every declared local's slot is zeroed there, all 8 bytes.
+        `local.get` loads a copy; `local.set` and `local.tee` store. Lane
+        X2's register-resident parameters, its three temporaries and its
+        `rcx` save and restore around a shift are gone: the temporaries are
+        `rsi, rdi, r8, r9, r10, r11`, and `rax, rcx, rdx` are never allocated
+        (they are the fixed operands of shifts, divides and the result).
+        WHEN THE SIX TEMPORARIES RUN OUT, the deepest register-held value on
+        the operand stack is stored to a spill slot and loaded back when it
+        is popped; lane X2 refused such a function. The only callee-saved
+        registers written are `rbp` and `rsp`, by the five frame
+        instructions; `rbx` and `r12-r15` are never written, and nothing is
+        stored below `rsp` (the red zone is not used).
+
+        TWO DEVIATIONS FROM THE PLAN, both this lane's and both stated.
+        (1) SPILLING REPLACES A REFUSAL: X86_PLAN.md section 1.2 says "a
+        stack deeper than the pool declines loudly in v1". This lane spills
+        instead, on the coordinator's brief for X3 ("a value stack deeper
+        than 3 temporaries spills to the frame instead of being refused").
+        It is more reach than the plan asked for, and it is what the spill
+        probes and the random trees of the oracle exist to check. (2) KILN
+        REPLACES WASMTIME: the plan names scripts/repro/
+        x86_64_locals_differential.py and x86_64_divrem_differential.py
+        against wasmtime. This lane has no Python oracle: its execution
+        oracle is Rust, in crates/synth-oracle, with kiln as the reference,
+        as lane X1 (RQ-91-X86SKEL) and lane X2 already did and as the lane
+        rules now require of every new oracle.
+
+        A FRAME ABOVE ONE PAGE (4096 bytes: 512 locals and spill slots) IS
+        REFUSED BY NAME. A larger frame could step over a guard page without
+        touching it, and no stack probe is emitted. This limit is this
+        lane's decision, not the plan's; the plan is silent on it.
+
+        LANE X4, DIVISION AND BIT COUNTS. x86 `div`/`idiv` raise #DE on a
+        zero divisor and on INT_MIN / -1. Neither is ever executed with such
+        operands: a zero divisor branches to a `ud2`; `div_s` branches to a
+        second `ud2` when the divisor is -1 and the dividend INT_MIN;
+        `rem_s` by -1 divides 0 instead of the dividend, so the remainder is
+        0 for every dividend and `idiv` cannot overflow. Branches are forward
+        `jCC rel32` over a fixed run of instructions whose length is read
+        from the encoder; there is no label and no size estimate. `clz` and
+        `ctz` are `bsr`/`bsf` with a `cmov` supplying the answer for a zero
+        input; `popcnt` is the baseline shift-and-mask sum with one multiply.
+        NO `lzcnt`, `tzcnt` OR `popcnt` ENCODING IS EMITTED (the plan bans
+        them: on a CPU without LZCNT, `F3 0F BD` runs as `bsr` and gives a
+        different answer without faulting); the iced-x86 feature gate checks
+        that on every emitted instruction. Each of these is a SEQUENCE in the
+        instruction stream, never one atomic instruction. The rule table
+        (rules.rs) grows from 52 to 66 rows; the derived op surface from 59
+        to 75 of 198.
+
+        QUALITY, STATED: the code is correct-first. Every `local.get` is a
+        load and every result is moved to `rax`; `popcnt` shifts by `cl`
+        after loading the count, because the encoder has no shift-by-
+        immediate form yet. No performance claim is made.
+
+        THE EXECUTION ORACLE'S RUNNER GAINS TWO CHECKS (the cold review of
+        lane X2, finding F6, tightened by the cold review of this lane, N1
+        and N2): every store is compared with the LIVE `rsp`. A store below
+        `rsp - 8` makes the run ILLEGAL: that is the selector's own rule,
+        stricter than the ABI's 128-byte red zone, and the 8 bytes are a
+        `push`'s. A store into the function's own frame while `rsp` is not
+        16-byte aligned is ILLEGAL too. Both report the address of the store
+        instruction. A function with a frame writes far below its entry `rsp`
+        legitimately, so neither can be judged from memory after the
+        return.
+
+        NOT IN THIS LANE: `unreachable` and every control-flow op (lane X5),
+        so the plan's "parameter written on one path only" probe has no
+        program to be written as yet; calls, globals, memory, floats.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: with a
+        synth built from this branch, `SYNTH=<that binary> cargo test -p
+        synth-oracle --features exec --test x86_64_frame_div_kiln_oracle --
+        --nocapture` must print the six `ORACLE x86_64-frame` lines (5736,
+        5112, 7806, 1763 and 1292 cases; 460 + 388 divide-by-zero and 11 + 8
+        overflow traps; 2400 random-tree cases with 1064 traps) and pass 18
+        tests; with SYNTH naming a binary built from lane X2 (3ad771f1) the
+        same command must fail all 18. `cargo
+        test -p synth-backend-x86_64 -- --nocapture` must print `E1: 24308
+        forms byte-equal to` (when llvm-mc is present) and `E2: 24308 forms
+        decode`.
+
+        CITATION: #1741 is the architecture-support issue this lane is one
+        step of. It stays open: x86-64 is at L3, and control flow, calls,
+        globals and memory remain.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-X86FRAME
+
+  - id: RQ-91-X86OBJPLAN-REC
+    type: system-arch-component
+    title: "Record: The relocatable object plan and ELF64 RELA writer are shared, with the addend taken from each instruction site"
+    status: implemented
+    description: >
+        Lane X1a of the x86-64 backend plan (R1 in its reuse table). The
+        container-independent object plan (ObjectPlan, PlannedSymbol,
+        PlannedReloc, plan_object, defined_symbol_names) and the ELF64 ET_REL
+        writer lived in crates/synth-backend-aarch64/src/elf.rs. A second 64-bit
+        backend would have had to copy them. They now live in
+        crates/synth-core/src/object_plan.rs, and the AArch64 elf.rs is a wrapper
+        that supplies what is A64: e_machine 183, the 4-byte .text alignment and
+        the relocation-type map. The Mach-O writer still consumes the same plan.
+
+        THE ADDEND IS PER INSTRUCTION, NOT PER KIND. The plan proposed a machine
+        descriptor carrying "relocation type and addend per RelocKind". The cold
+        review measured that this is wrong on x86-64: R_X86_64_PC32 needs -4
+        under `movq cell(%rip), %rax`, -5 under `cmpl $7, glob(%rip)` and -8
+        under `movl $7, glob(%rip)`. So CodeRelocation carries an `addend`,
+        stated where the instruction is encoded (CodeRelocation::site), the plan
+        copies it into PlannedReloc::addend, and the ELF writer writes that
+        value to r_addend. The machine descriptor (ElfMachine) has no addend
+        field. Every AArch64 site states 0. The REL-container writers (ARM ELF32)
+        and the RV32 builder cannot carry it and their sites set 0. The
+        Mach-O writer cannot express an addend (no ARM64_RELOC_ADDEND pair), so
+        it now asserts the addend is 0 instead of dropping it, and so do the
+        ARM ELF32 writer and the RV32 writer (CodeRelocation::assert_no_addend);
+        each assert has a should_panic test.
+
+        No x86 code is in this lane.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: build
+        synth (--features riscv) at main 265235dc and at this branch in separate
+        target directories, then compile every .wat/.wasm/.wast under
+        scripts/repro and tests with both binaries, in these four invocations
+        exactly (each one names the backend; without `-b aarch64` the
+        cortex-a53 target is refused on every input and the comparison is
+        vacuous):
+        `synth compile IN -o OUT -b aarch64`;
+        `synth compile IN -o OUT -b aarch64 --all-exports`;
+        `synth compile IN -o OUT -b aarch64 --target cortex-a53 --relocatable --all-exports`;
+        `synth compile IN -o OUT -b aarch64 --target cortex-a53 --relocatable --all-exports --object-format macho`.
+        Compare exit code, object bytes, sidecar bytes and stderr. Any
+        difference refutes it. Also `cargo test -p synth-core --lib
+        object_plan`.
+
+        WHAT THE SHARED API DOES NOT YET EXPRESS, for the later x86-64 lanes:
+        a symbol visibility (`st_other` is always 0, so a HIDDEN memory symbol
+        cannot be planned), an undefined DATA symbol (every undefined external
+        is planned as a GLOBAL function), and a `.note.GNU-stack` section (the
+        writer's section set is fixed). Each is a change to the plan or the
+        writer that re-opens this byte-identity check; none is built here.
+
+        CITATION: #1741 is the architecture-support issue this lane is one step
+        of. It stays open: the x86-64 backend itself is later lanes.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-X86OBJPLAN
+
+  - id: RQ-91-X86SKEL-REC
+    type: system-arch-component
+    title: "Record: `-b x86_64` compiles leaf i32 functions into a SysV ELF64 ET_REL, and refuses everything else by name except `nop`, which the decoder drops"
+    status: implemented
+    description: >
+        Lane X1b of the x86-64 backend plan (VCR-X86-001, approved by the
+        maintainer on 2026-11-18). A new crate, crates/synth-backend-x86_64,
+        structured after synth-backend-aarch64: inst.rs (one instruction
+        variant per emitted form, and its AT&T printer), encoder.rs (one
+        encoding function per form, LLVM's canonical choice), selector.rs and
+        backend.rs. `synth compile m.wat -b x86_64 [--relocatable]` lowers
+        LEAF functions built from `local.get` of a parameter, `i32.add`,
+        `return` and the final `end`, with at most six i32 parameters and at
+        most one i32 result, under SysV AMD64: parameters stay in edi, esi,
+        edx, ecx, r8d, r9d (32-bit operand size, so the undefined upper half
+        of an argument register is never read), temporaries are eax, r10d and
+        r11d, the result is in eax, and nothing writes rbx, rbp, rsp or
+        r12-r15 or stores below rsp. The object is written by the SHARED
+        object plan (synth_core::object_plan, lane X1a) with e_machine 62,
+        a 16-byte .text alignment and a new `.note.GNU-stack` section, which
+        the shared writer appends last and only for a machine that asks
+        (ElfMachine::gnu_stack_note; AArch64 does not, so its bytes do not
+        move).
+
+        EVERYTHING ELSE IS REFUSED BY NAME, with no object written: an
+        unlowered op names itself (SelectError::Unsupported carries the
+        WasmOp), and at module level any non-i32 parameter or result (read
+        exactly from the module with wasmparser, because the decoded module
+        cannot tell an externref from an i32 and a reference identity would
+        otherwise be lowered as a 32-bit move), imports, memory, tables,
+        globals, start, element, data and tag sections, more than six
+        parameters, multi-value results and code after `return`. The CLI
+        dispatches `-b x86_64` to its own narrow path (synth-cli
+        src/x86_64_cli.rs) BEFORE the ARM/RV32/AArch64 pipeline, and every
+        flag that path does not accept is refused by name, so none of them
+        is a silent no-op on x86-64; the other backends never reach it.
+
+        THE ONE EXCEPTION, stated rather than hidden (REVIEW_13 F4): the
+        shared decoder drops `nop` (`is_intentionally_ignored`) before the
+        selector sees it, so a body containing `nop` compiles, as nothing.
+        That is correct code, but the op-surface artifact probes `select()`
+        and lists `nop` as declined; the artifact describes the selector, not
+        the shipped path, and decline_skeleton.rs pins that `nop` compiles.
+        (Since lane X2, RQ-91-X86ALU, the selector accepts `nop` itself and
+        the artifact lists it as lowered; this paragraph describes lane X1.)
+
+        AN EXPORT NAMED LIKE ITS OWN LABEL (REVIEW_13 F3): an export called
+        exactly `func_N` on function N was deduplicated against that
+        function's LOCAL `func_N` label, so the export vanished from the
+        object with exit 0 and the embedder's link failed later. It is now
+        refused by name. AArch64 has the same dedup today (the pattern was
+        ported from it) and still drops such an export; that is not changed
+        here. An export `func_M` on a DIFFERENT function N stays accepted, as
+        a GLOBAL alias of N beside M's LOCAL label (tested).
+
+        PINS AND WHAT THEY DO NOT SAY (REVIEW_13 F1, F5): the selector's
+        lines are pinned `track` (the maintainer's decision: track until L2,
+        then down), which asserts no direction; `x86_ops_lowered` is an `up`
+        floor (the plan's addition) that stops the lowered set shrinking.
+        The two are INDEPENDENT: the selector can grow while the lowered set
+        stands still, and the ledger then shows both diffs without failing.
+        The plan's third pin, `x86_selector_wildcard_arms_code`, is added as
+        a `down` ceiling at its live value 1, not the plan's 0: the one `_ =>`
+        is the both-parameters case of the i32.add operand match; the
+        catch-all over WasmOp is `other => Err(Unsupported(..))`, which
+        declines by name and which the pattern does not count.
+
+        MEMORY BASE: no memory is lowered in this lane and a memory is
+        refused. The maintainer decided the base is a LINKER-PLACED memory
+        symbol addressed RIP-relative, one instance per object; the hook is
+        documented in backend.rs with the two plan gaps lane X8 must fill
+        (a hidden visibility and an object-defined memory section).
+
+        ORACLES, all in Rust. Encoder E1 (tests/encoding_llvm_mc.rs): all
+        513 forms the encoder can emit (movl and addl over 16x16 registers,
+        retq) byte-equal to `llvm-mc --triple=x86_64 -show-encoding`, with a
+        513 floor and a REX.B-dropped control that must disagree on exactly
+        the 256 high-destination forms; skipped loudly when llvm-mc is absent
+        unless SYNTH_REQUIRE_LLVM_MC=1 (set in the new x86_64-oracle workflow).
+        Encoder E2/E3 (tests/encoding_iced.rs, in the required Test check, no
+        tool needed): iced-x86 decodes the .text of every emitted probe object
+        and every encoder form back to the requested AT&T text and length, and
+        every decoded instruction's CPUID features lie inside x86-64-v1
+        (lzcnt, popcnt and tzcnt are refused by feature, from iced's table).
+        Execution (crates/synth-oracle, tests/x86_64_kiln_oracle.rs, run by
+        the oracle-kiln workflow): the harness gained an x86-64 mode, unicorn
+        x86-64 with the CPU model PINNED to QEMU64 and read back, SysV
+        arguments with POISONED upper halves, rax/r10/r11 poisoned,
+        rbx/rbp/r12-r15 seeded in all 64 bits and checked, rsp checked
+        balanced, and a trap only on `ud2` (0F 0B) at the stop RIP, inside
+        the function.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact: with a
+        synth built from this branch, `synth compile add.wat -b x86_64
+        --relocatable -o add.o` on `(module (func (export "add") (param i32
+        i32) (result i32) local.get 0 local.get 1 i32.add))` must exit 0 and
+        `llvm-objdump -d add.o` must show `movl %edi, %eax; addl %esi, %eax;
+        retq` in an elf64-x86-64 object with a .note.GNU-stack section; then
+        `SYNTH=<that binary> cargo test -p synth-oracle --features exec --test
+        x86_64_kiln_oracle` (all pass, 877 cases agree; 9 tests in this lane,
+        10 since RQ-91-X86ALU added one, 11 since RQ-91-X86FRAME added the
+        runner's red-zone test) and `cargo test -p
+        synth-backend-x86_64` (E1 runs if llvm-mc is present). On the stack
+        base the same compile exits 1 with "Unknown backend 'x86_64'".
+
+        CITATION: #1741 is the architecture-support issue this lane is one
+        step of. It stays open: x86-64 is at L3 and the later lanes (ALU,
+        frame, division, control flow, calls, globals, memory) remain.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-91-X86SKEL

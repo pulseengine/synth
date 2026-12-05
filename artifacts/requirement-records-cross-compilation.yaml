@@ -1,0 +1,19 @@
+# Narrative records split from the requirements in artifacts/cross-compilation.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: XC-002-REC
+    type: system-arch-component
+    title: "Record: Bazel-hermetic kiln-builtins stub build"
+    status: draft
+    description: >
+      The kiln-builtins-stub.a shall be buildable via Bazel as a
+      hermetic target using the ARM cross-compilation toolchain from
+      the Bazel toolchain registry. The Bazel rule shall produce a
+      static archive (.a) containing the stub symbols for the configured
+      ARM target triple. This enables CI to build and link firmware.elf
+      without requiring a locally installed arm-none-eabi-gcc.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: XC-002

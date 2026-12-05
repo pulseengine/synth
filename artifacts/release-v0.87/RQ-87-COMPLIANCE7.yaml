@@ -5,11 +5,7 @@ artifacts:
     status: proposed
     title: "The compliance backlog decision is reported at its source rather than re-measured"
     description: >
-        Blocked outside this repository: a scope decision.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Re-read the issue state at the
-        source.
+      The compliance backlog decision shall be reported from a re-read of its source issue's state, with no local re-measurement.
     tags:
       - feature-loop
       - process

@@ -5,14 +5,7 @@ artifacts:
     status: proposed
     title: "The remaining falcon skip is float register pressure, not a raisable constant"
     description: >
-        The remaining skip is float REGISTER PRESSURE, not a raisable constant — both
-        terminal recovery rungs are spent. Either a lowering ships or the pressure is
-        re-measured at this release's binary.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers: Re-run the reporter's own command at
-        a version-matched binary; if the skip count has moved from one of seventeen, the
-        lane's premise changed.
+      `synth compile` shall lower every export of the reporter's optimized falcon module, with zero skipped functions, under the reporter's own command line.
     tags:
       - feature-loop
       - process

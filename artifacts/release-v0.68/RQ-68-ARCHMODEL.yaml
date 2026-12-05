@@ -3,20 +3,7 @@ artifacts:
     type: system-req
     title: "Feature-loop steps 1-2 (spar AADL -> WIT) — carried an EIGHTH time on an external blocker, re-verified at cut"
     description: >
-      spar#445 (spar accepts property associations from UNDECLARED property sets
-      silently, rc=0) was OPEN at the v0.67 cut, checked 2026-09-16, last updated
-      2026-09-03. Generating WIT from an AADL model that spar will silently
-      mis-validate would manufacture the unearned confidence this programme exists to
-      prevent.
-
-      v0.67's cold review noted that artifacts for this N/A exist only from v0.63
-      onward (five files); recurrences one and two predate the artifact, so the
-      ordinal rests on prose in RQ-63-ARCHMODEL. The count is carried as the chain of
-      `carried-from:` links, which is re-derivable, and not as a remembered number.
-
-      The obligation is to re-check spar#445 AT CUT TIME and record the observed state
-      and date. If it has closed, the deferral ends and the AADL -> WIT path is
-      exercised for real.
+      The release cut shall record the observed state of spar#445 and the UTC date it was checked in this artifact's `verified-by` field.
     status: proposed
     release: v0.68
     tags:

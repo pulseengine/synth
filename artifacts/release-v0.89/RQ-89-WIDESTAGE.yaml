@@ -5,22 +5,7 @@ artifacts:
     status: implemented
     title: "The vfp-wide-file rung stages float call arguments from the right register into the staging area"
     description: >
-        SILENT MISCOMPILE, a v0.89 regression of a loud refusal: on ARM Thumb-2 a
-        function that reaches the vfp-wide-file recovery rung and makes a call
-        with staged float arguments compiles rc=0 and is wrong. Staging slot n
-        is stored from register s(n mod 16) instead of the wide-file register,
-        and staging slots 16 and up overlap live frame slots. It is the second
-        site of the S16..S31 to S0..S15 wrap that PR #1585 fixed in the register
-        pool (#1439). v0.88.0 refuses the same shape.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: Compile a
-        function with more than 16 simultaneously live f32 values and a call
-        whose float arguments are computed into S16..S31 on the current binary,
-        confirm from SYNTH_RECOVERY_STATS that it is produced by vfp-wide-file,
-        and execute it against wasmtime; if every row agrees, the defect is gone.
-        CITATION: #1593 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      On the vfp-wide-file rung, synth shall stage float call arguments from the wide-file register into slots inside the staging area, as `scripts/repro/vfp_wide_stage_1593_differential.py` executes against wasmtime.
     tags:
       - feature-loop
       - bug

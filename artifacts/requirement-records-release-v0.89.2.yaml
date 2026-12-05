@@ -1,0 +1,103 @@
+# Narrative records split from the requirements in artifacts/release-v0.89.2.
+# Each record keeps the original description verbatim; the requirement it is
+# allocated from now states one testable "shall". See docs/requirement-records.md.
+artifacts:
+  - id: RQ-89-ARCHMODEL10-REC
+    type: system-arch-component
+    title: "Record: The architecture model step of the feature loop is filed for the v0.89.2 patch, not inherited from v0.89.1"
+    status: proposed
+    description: >
+        The feature loop's architecture steps (spar AADL model and the WIT
+        derived from it) have been marked not applicable release after release;
+        a recurring not-applicable is a backlog item, not an exemption. The
+        release tooling reads a patch as its own release (RQ-89-PATCHVER), so
+        v0.89.1's filing (RQ-89-ARCHMODEL9) does not discharge v0.89.2's slot,
+        and this record re-files it for this patch.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: Run the
+        recurring-filing check and loop_conformance_check.py v0.89.2; if either
+        finds a current filing or the step performed, the lane is satisfied.
+        CITATION: #1136 is where the matter was analysed. The number names where
+        it was analysed, not an open scope.
+
+        RE-MEASURED AT PATCH PREP, 2026-11-05: FILED, NOT PERFORMED. The
+        patch's compiler changes (RQ-89-R0CLOBBER, RQ-89-EST1206) correct a
+        post-selection rewrite and a branch-size estimator, and add a
+        compile-time branch-landing check inside the existing ARM backend;
+        they add no component, interface or connection an architecture model
+        would carry. No spar AADL model and no derived WIT was produced in
+        v0.89.2. The step's blocker, spar#445 (undeclared property sets are
+        accepted silently), is OPEN; `gh -R pulseengine/spar issue view 445`
+        reports it last updated 2026-09-03. #1136 is OPEN; `gh issue view 1136`
+        reports it last updated 2026-09-22. Awaited: spar#445 upstream, or a
+        maintainer decision to model without it.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-ARCHMODEL10
+
+  - id: RQ-89-EST1206-REC
+    type: system-arch-component
+    title: "Record: The optimized path's branch-size estimator agrees with the encoder on every operand class, and every estimator-resolved branch landing is validated at compile time"
+    status: implemented
+    description: >
+        #1206: on the default optimized Thumb-2 path (self-contained
+        cortex-m3/m4/m4f/m7/m7dp/m55, every Thumb-2 Cortex-M profile --target
+        accepts), a do-while `br_if` back-edge landed 6 bytes
+        short whenever the loop condition's SetCond was allocated to R8. The
+        branch landed after the loop's increment, so any loop needing a second
+        iteration hung, and the compile exited 0 with no warning. ir_to_arm
+        resolves branch displacements by summing estimate_arm_byte_size, a
+        hand-written copy of the encoder's size rules; it sized `SetCond
+        { rd: R8 }` at 6 bytes against the encoder's 10 (`ite; mov.w; mov.w`)
+        and `cmp r8, #0` at 2 against 4 (`cmp.w`).
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: on the
+        v0.89.1 binary, run scripts/repro/optloop_backedge_1206_differential.py
+        (do-while loops on the self-contained default image, cortex-m3/m4/m4f/
+        m7/m7dp/m55, against wasmtime) and report how many runs hang or differ.
+        CITATION: #1206 is where the matter was analysed. The cortex-r5 (A32)
+        bytes this change moves are wrong before and after it. The cause is
+        the optimized path's numeric BOffset/BCondOffset (a Thumb halfword
+        displacement the A32 encoder reads as a word count), which is the
+        offset-unit mismatch #1641 names; open PR #1644 (Refs #1639 #1641)
+        retargets these numeric branches. PR #1646 judged it distinct from
+        #1639 and did not file it, but #1641 already tracked the mechanism.
+        This record delivers neither #1639 nor #1641. The numbers name where each matter was
+        analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-EST1206
+
+  - id: RQ-89-R0CLOBBER-REC
+    type: system-arch-component
+    title: "Record: The const-CSE hoist never parks a constant in a register that is live past its straight-line segment"
+    status: implemented
+    description: >
+        #1635's reporter (cpetig) compiled a Rust sret function (param 0 = the
+        out-pointer, in r0) with --target cortex-m7 --relocatable --all-exports
+        --embedder-data-init --embedder-global-init on 0.88.0 and 0.89.0. r0 is
+        read only after a forward block join, and the emitted code wrote
+        `movw r0, #0` before it, so the trailing i32.store pair landed at
+        linear-memory 0/4 instead of the caller's slot. Silent wrong code: the
+        compile exited 0.
+
+        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
+        refutation is a legitimate outcome, reported with numbers: compile the
+        reporter's bump.wasm (from the issue's bump.zip) on v0.89.0 with the
+        command above, disassemble `func_0`, and execute it under unicorn
+        against wasmtime with a non-zero out pointer, comparing linear memory;
+        then repeat with SYNTH_CONST_CSE=0.
+        CITATION: #1635 is where the matter was analysed. #663 (param liveness
+        across loop back-edges) was the reporter's hypothesis and is NOT the
+        mechanism; it is not reopened by this record. #1639 is where the
+        ARM-state (cortex-r5) branch defect that keeps A32 out of the oracle
+        was analysed; this record does not close it. The numbers name where
+        each matter was analysed, not an open scope.
+    tags: [requirement-record]
+    links:
+      - type: allocated-from
+        target: RQ-89-R0CLOBBER

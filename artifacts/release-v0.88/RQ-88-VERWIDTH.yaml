@@ -5,22 +5,7 @@ artifacts:
     status: implemented
     title: "The static-data addressing validator spans each relocation at its proven access width, not a blanket 8 bytes"
     description: >
-        VCR-VER-003 spanned every static-data relocation as a possible 8-byte
-        access. gale's meld-fused gust:os composite carries a 1-byte load8_u /
-        store8 constructor guard at linmem 0xe0c, in a 1-byte segment declared
-        after the segment that follows it at 0xe10. Span bytes +4..+7 fell in that
-        neighbour, so the validator refused a correct image. The fix takes each
-        relocation's width from the instruction that uses it, and keeps the
-        conservative maximum only where the width is genuinely unknown.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a refutation is a
-        legitimate outcome, reported with numbers:
-        Reproduce the reporter's shape hermetically, a 1-byte segment immediately
-        followed in linear memory by a segment declared earlier, accessed with
-        load8_u / store8 at its byte, and show it is refused at the pre-fix binary.
-        Then show that a 1-byte access cannot read further than its byte, or report
-        the measurement that shows it can.
-        CITATION: #1563 carries the reporter's measurement. The number names where the matter was analysed, not an open scope.
+      The VCR-VER-003 static-data addressing validator shall span each relocation at the access width of the instruction that uses it.
     tags:
       - feature-loop
       - bug

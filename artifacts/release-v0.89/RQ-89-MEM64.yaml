@@ -5,18 +5,7 @@ artifacts:
     status: implemented
     title: "memory64 modules are refused loudly rather than accepted and silently wrong"
     description: >
-        memory64 modules are accepted and silently wrong on both selectors: data
-        segments with i64 offsets are dropped. Supporting memory64 is not
-        required; accepting it silently is not acceptable. A loud refusal is a
-        correct outcome.
-
-        REFUTING COMMAND, to be RUN BEFORE building on this artifact — a
-        refutation is a legitimate outcome, reported with numbers: Compile a
-        memory64 module with an active i64-offset data segment; if synth refuses
-        it with a diagnostic naming memory64, or executes it correctly against
-        wasmtime, the defect is gone.
-        CITATION: #1209 is where the matter was analysed. The number names where
-        it was analysed, not an open scope.
+      synth shall refuse a module with a memory64 memory with a diagnostic naming memory64, as `crates/synth-cli/tests/refuses_memory64_1209.rs` checks.
     tags:
       - feature-loop
       - bug
