@@ -59,8 +59,22 @@ artifacts:
         that is another argument's destination is read before it is written.
         An i64 among AAPCS-VFP float arguments takes the same core walk.
 
-        RESIDUAL, still a loud decline: an i64 argument of `call_indirect`
-        (no per-type width table reaches the selector). Separately, and not
+        An i64 argument of `call_indirect` takes the same plan: the CLI
+        plumbs the per-TYPE declared widths (`type_params_i64`, keyed by type
+        index) through `CompileConfig`, and the callee reached through the
+        table homes its params from the same type's mask (the decoder copies
+        `func_params_i64[f]` from `type_params_i64[type of f]`, and the table
+        guard admits only a callee of that type). Executed by
+        `i64_call_indirect_args_hosted_1785` (105 steps, 3 --relocatable legs,
+        the hosted harness writing the funcref table at R11) and
+        `i64_call_indirect_args_self_contained_1785` (35 steps).
+
+        RESIDUAL, still a loud decline: a `call_indirect` whose type also has
+        an f32/f64 param (indirect AAPCS-VFP marshalling is not implemented,
+        so its arguments stay declared narrow and the i64 is refused, #929,
+        or the float op declines first on a target without the unit); the
+        multi-module `.wast` merge, which carries no per-type table and
+        declines every `call_indirect`. Separately, and not
         caused by the caller: a call-free callee with an i64 param in a
         register and i64 arithmetic in its body can still be refused by its
         own prologue (#518/#837, the pair-exhaustion retry).

@@ -218,7 +218,9 @@ jobs:
           # (Refs #1254): +1, the `value` memory-image unit test. RQ-91-X86SKEL
           # / X86ALU / X86FRAME (Refs #1741): +3, the x86-64 trap judge and
           # runner units (31 measured on the tree restacked onto d8fc1b3f).
-          grep -qE '^test result: ok\. 31 passed; 0 failed' "$log"
+          # Refs #1785 (call_indirect): +1, the `value` funcref-table-image
+          # unit test the hosted harness's table step rests on.
+          grep -qE '^test result: ok\. 32 passed; 0 failed' "$log"
           grep -qE '^test result: ok\. 3 passed; 0 failed' "$log"
           grep -qE '^test result: ok\. 1 passed; 0 failed' "$log"
           # Refs #1754 (tests/select_home_alias_1754.rs): select must not
@@ -261,8 +263,10 @@ jobs:
           # embedder_runs_start_oracle, aarch64_bulk_memory_kiln_oracle,
           # aarch64_data_segments_kiln_oracle), and one matching line satisfies
           # `grep -q`. Pin how many result lines carry each count.
+          # Refs #1785 (call_indirect): i64_call_args_1785 now reports 5, so
+          # eight report 3.
           test "$(grep -cE '^test result: ok\. 13 passed; 0 failed' "$itlog")" = 2
-          test "$(grep -cE '^test result: ok\. 3 passed; 0 failed' "$itlog")" = 9
+          test "$(grep -cE '^test result: ok\. 3 passed; 0 failed' "$itlog")" = 8
           # No kiln state crosses reference runs (memory, globals, tables).
           grep -qx 'test memory_does_not_cross_calls ... ok' "$log"
           grep -qx 'test globals_do_not_cross_calls ... ok' "$log"
@@ -303,12 +307,13 @@ jobs:
           # same functions; every call relocation of every ARM and RV32
           # object read back from the relocation and symbol tables; AArch64
           # must REFUSE the four fixtures with an import call and bind the
-          # fifth. The only test binary that reports 5 passed.
+          # fifth. One of the two test binaries that report 5 passed (the
+          # other is i64_call_args_1785, below).
           grep -qx 'ORACLE wast-merge-1761 execution: 98 steps agree across 14 objects, 48 host calls matched' "$log"
           grep -qx 'ORACLE wast-merge-1761 structure: 47 call sites bound to their own module across 20 objects' "$log"
           grep -qx 'ORACLE wast-merge-1761 a64: 4 fixtures with an import call refused, 1 call site bound in the fixture without one' "$log"
           grep -qx 'ORACLE wast-merge-1761 control: 28 steps agree and 5 import call sites are bound on single-module input' "$log"
-          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 1
+          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 2
           # RQ-91-M0I32 (#1301): the ARMv6-M i32 lowering on the Cortex-M0 model.
           # The two shapes pinned wrong for #1754 are accepted probes since the
           # fix (RQ-92-WDGTHIN: 0 of 216 vectors wrong each), inside these counts.
@@ -343,11 +348,17 @@ jobs:
           # cortex-m4. Third test: an i64 operand live across a call is not
           # reloaded over the call's i64 result (call.wast `fac`, found by the
           # spec-execution oracle once it compiled; the i32-argument twin
-          # `mulcall` was a silent miscompile on d6fff037). Its result line is
-          # a sixth "3 passed".
+          # `mulcall` was a silent miscompile on d6fff037). Fourth and fifth
+          # tests: the same layout through `call_indirect` (7 signatures, the
+          # per-type width table), on the three --relocatable legs with the
+          # harness writing the funcref table at R11, and as the
+          # self-contained --cortex-m image dispatching through its flash
+          # table. Its result line is the second "5 passed".
           grep -qx 'ORACLE i64-call-args-1785 hosted: 400 steps agree across 4 legs x 10 signatures, 200 host calls matched' "$log"
           grep -qx 'ORACLE i64-call-args-1785 self-contained: 50 steps agree across 10 signatures' "$log"
           grep -qx 'ORACLE i64-call-args-1785 live-across-call: 40 steps agree across 4 legs' "$log"
+          grep -qx 'ORACLE i64-call-args-1785 call_indirect hosted: 105 steps agree across 3 legs x 7 signatures' "$log"
+          grep -qx 'ORACLE i64-call-args-1785 call_indirect self-contained: 35 steps agree across 7 signatures' "$log"
           # P3-BUILTINS I0, Refs #1046 / #1786 (tests/embedder_runs_start_oracle.rs):
           # `--embedder-runs-start` defines the start function as
           # `__synth_start`; the hosted harness calls it once (the embedder's
@@ -356,7 +367,7 @@ jobs:
           # host-linked default-flags steps on cortex-m4, cortex-m3 and
           # cortex-m7dp. Two potency tests: the object without the symbol is
           # refused, and the symbol pointed at another function disagrees.
-          # Its result line is a seventh "3 passed".
+          # Its result line is a sixth "3 passed".
           grep -qE '(^|\.\.\. )ORACLE embedder-runs-start: 21 steps agree with kiln across 3 targets$' "$log"
           # RQ-91-RV32ISA: 4 profiles with M x 14 probes + rv32i x 7 base
           # probes, x 100 vectors; rv32i refuses the 7 M probes.
@@ -413,7 +424,7 @@ jobs:
           # forward-only copy (b.hi patched to nop) disagrees on exactly the 4
           # overlapping d > s probes, and a reference that writes one byte
           # before trapping disagrees on all 13 trapping bulk steps. Its
-          # result line is the eighth "3 passed" above.
+          # result line is the seventh "3 passed" above.
           grep -qE '(^|\.\.\. )ORACLE aarch64-kiln bulk-memory: 124 steps agree across 35 probes, 15 traps$' "$log"
           grep -qx 'test forward_only_copy_is_caught ... ok' "$log"
           grep -qx 'test a_write_before_the_trap_is_caught ... ok' "$log"
@@ -428,7 +439,7 @@ jobs:
           # skipping the initializer disagrees on all 5 probes, and a
           # reference with the segments in reversed order (first-wins)
           # disagrees on exactly the 2 probes whose overlaps differ. Its
-          # result line is the ninth "3 passed" above.
+          # result line is the eighth "3 passed" above.
           grep -qE '(^|\.\.\. )ORACLE aarch64-kiln data-segments: 8615 steps agree across 5 probes, each after __synth_init_memory on zeroed memory$' "$log"
           grep -qx 'test skipping_the_copy_is_caught ... ok' "$log"
           grep -qx 'test first_wins_is_caught ... ok' "$log"

@@ -5102,7 +5102,10 @@ fn compile_all_exports(
         all_func_ret_f64,  // GI-FPU-002 phase 2 (#719/#369): per-function returns-f64
         all_type_ret_f32,  // GI-FPU-002 phase 2 (#719/#369): per-type returns-f32 (call_indirect)
         all_type_ret_f64,  // GI-FPU-002 phase 2 (#719/#369): per-type returns-f64 (call_indirect)
-        all_wsc_facts,     // VCR-PERF-002 Phase 1 (#494): loom wsc.facts premises
+        all_type_params_i64, // #1785: per-type declared param widths (call_indirect arg marshalling)
+        all_type_params_f32, // #1785: per-type f32-param mask (an f32/f64 indirect type stays narrow)
+        all_type_params_f64, // #1785: per-type f64-param mask
+        all_wsc_facts,       // VCR-PERF-002 Phase 1 (#494): loom wsc.facts premises
         all_extra_memory_segments, // #406: (mem_idx>0, offset, bytes) init segments on non-default memories
         multi_memory_decline,      // #406: decode-level reason multi-memory must decline (if any)
         default_memory_nonconst_data, // #851: memory-0 segment with a non-const offset (legacy-dropped at decode)
@@ -5409,6 +5412,11 @@ fn compile_all_exports(
             Vec::new(), // GI-FPU-002 phase 2: WAST fixture suite is i32-only — no f64 returns
             Vec::new(), // GI-FPU-002 phase 2: WAST fixture suite is i32-only — no f32-ret types
             Vec::new(), // GI-FPU-002 phase 2: WAST fixture suite is i32-only — no f64-ret types
+            // #1785: no per-type widths on the merge — the merge declines every
+            // call_indirect anyway (default guards, below).
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
             Vec::new(), // #494: facts are a loom-emitted-.wasm channel; WAST fixtures carry none
             Vec::new(), // #406: non-default-memory data segments are single-module .wasm only
             None,       // #406: the WAST fixture suite is single-memory — no decline reason
@@ -5880,6 +5888,9 @@ fn compile_all_exports(
             module.func_ret_f64,
             module.type_ret_f32,
             module.type_ret_f64,
+            module.type_params_i64, // #1785
+            module.type_params_f32, // #1785
+            module.type_params_f64, // #1785
             module.wsc_facts,
             // VCR-MEM-002 phase 1 (#406): active const-offset data segments on
             // memories > 0 (previously silently dropped) + the decode-level
@@ -6404,6 +6415,12 @@ fn compile_all_exports(
         func_ret_f64: all_func_ret_f64.clone(),
         type_ret_f32: all_type_ret_f32.clone(),
         type_ret_f64: all_type_ret_f64.clone(),
+        // #1785: per-type declared param widths — a call_indirect lays its i64
+        // arguments out by them, exactly as a direct call uses
+        // `func_params_i64`.
+        type_params_i64: all_type_params_i64.clone(),
+        type_params_f32: all_type_params_f32.clone(),
+        type_params_f64: all_type_params_f64.clone(),
         // #543 Phase 1: threaded but not yet consumed (inert plumbing). The
         // Phase-2 back-off (const-CSE + #468 base-CSE decline inside these ranges)
         // lives on the optimized path this config feeds. See VCR-DMA-001.

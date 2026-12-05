@@ -1447,7 +1447,7 @@ claims:
         glob: ['scripts/spec_compile_census.py']
         expect: 1
       - kind: count-eq                       # function-level pin (file buckets miss in-file float moves)
-        pattern: 'SKIPPED_FUNCTION_PINS = \{"arm_m4f": 1482, "arm_m7dp": 1387\}'
+        pattern: 'SKIPPED_FUNCTION_PINS = \{"arm_m4f": 1481, "arm_m7dp": 1386\}'
         glob: ['scripts/spec_compile_census.py']
         expect: 1
       - kind: count-min                      # the job runs the census (all legs by default)
@@ -2203,9 +2203,29 @@ claims:
         # I64ARGS (#1785, #929): 21422 -> 21521 (+99), waived below; chained
         # after M0I32's, re-derived on the tree rebased onto #1790.
         # CALL10 (#1791, Refs #1785): 21521 -> 21566, waived below.
-        value: 21566
+        # CALLINDIRECT-I64 (Refs #1785): 21566 -> 21620, waived below.
+        value: 21620
         baseline: 17897
         waivers:
+          - to: 21620
+            reason: >-
+              CALLINDIRECT-I64 (Refs #1785, #929): 21566 -> 21620 (+54). The
+              indirect half of #1785: a call_indirect's i64 argument is
+              marshalled instead of refused. No second lowering is added: the
+              call_indirect arm now calls the SAME call_arg_marshal /
+              pop_call_args / call_nsaa_bytes plan as the direct call, with the
+              widths taken from the static type. What grows is the per-TYPE
+              width tables (three fields, their setter and initialisers) and
+              indirect_call_arg_widths, which reads them and keeps a type with
+              any f32/f64 param all-narrow (indirect AAPCS-VFP is not
+              marshalled, so those stay declined by name), plus the #929
+              message naming that case. No wildcard arm added. Gated by
+              execution: crates/synth-oracle/tests/i64_call_args_1785.rs
+              (i64_call_indirect_args_hosted_1785, 105 steps on 3
+              --relocatable legs; i64_call_indirect_args_self_contained_1785,
+              35 steps; every module refused with #929 on main c0bd12a3).
+              Byte identity on every module without an i64-argument
+              call_indirect.
           - to: 21566
             reason: >-
               CALL10 (Refs #1785; regression found after #1791 merged):
@@ -3794,7 +3814,10 @@ claims:
         # No waiver.
         # CALL10 (#1791): 32680 -> 32725, +45 code (waived on
         # selector_lines_code), no test-module change. No waiver.
-        value: 32725
+        # CALLINDIRECT-I64 (Refs #1785): 32725 -> 32820, +54 code (waived on
+        # selector_lines_code) and +41 test module (the
+        # `call_indirect_i64_arg_from_type_table_1785` unit test). No waiver.
+        value: 32820
       # RQ-58-WILDCARD's real denominator, and THE directed wildcard pin. 62
       # absorbing arms are in the lowering code; the other 43 of the plan's 105
       # are assertion helpers in the test module, where a `_ =>` is not a
