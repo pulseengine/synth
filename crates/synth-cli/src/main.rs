@@ -2655,6 +2655,12 @@ fn compile_command(
             synth_core::refuse_component_encoding(&wasm_bytes)?;
             // #1207: an invalid module is refused before loom reads it.
             synth_core::validate_core_module(&wasm_bytes)?;
+            // P3-BUILTINS I4 (#1786): this path compiles one function into an
+            // image; the edge exports and the section have no place in it.
+            refuse_async_edges_section(
+                &wasm_bytes,
+                "the single-function path (--func-index / --func-name)",
+            )?;
 
             // Run Loom WASM optimizer if --loom is enabled
             let wasm_bytes = maybe_run_loom(loom, wasm_bytes)?;
@@ -4593,6 +4599,24 @@ fn refuse_dropped_start_function(start_function: Option<u32>) -> Result<()> {
     Ok(())
 }
 
+/// P3-BUILTINS I4 (#1786): refuse a module carrying meld's
+/// `pulseengine:async-edges` section on an output that cannot carry it, so the
+/// edges a runtime needs are never dropped silently. `output` names the path.
+fn refuse_async_edges_section(wasm: &[u8], output: &str) -> Result<()> {
+    if synth_core::async_edges::find_section(wasm)
+        .map_err(anyhow::Error::msg)?
+        .is_some()
+    {
+        anyhow::bail!(
+            "the module carries meld's `pulseengine:async-edges` section, which only the \
+             whole-module ARM relocatable object carries (docs/embedder-abi-relocatable-arm.md); \
+             {output} cannot, so refusing rather than dropping the edges a runtime needs. \
+             Compile the module with --relocatable (#1786)"
+        );
+    }
+    Ok(())
+}
+
 /// The symbol `--embedder-runs-start` defines for the start function. Under
 /// the reserved `__synth_` prefix, so no export can take it (#1746).
 const EMBEDDER_START_SYMBOL: &str = "__synth_start";
@@ -5239,6 +5263,11 @@ fn compile_all_exports(
     // It is a closure root like `accepted_start_function`, but no startup
     // calls it: it is defined as the GLOBAL `__synth_start` instead.
     let mut embedder_start_function: Option<u32> = None;
+    // P3-BUILTINS I4 (#1786): meld's `pulseengine:async-edges` section — the
+    // payload exactly as the input carries it, and its strict parse. Set by
+    // the single-module decode below; only the ARM relocatable writer
+    // carries it, and every other output refuses a module that has one.
+    let mut async_edges_section: Option<(Vec<u8>, synth_core::async_edges::AsyncEdges)> = None;
     // RQ-91-IMPGLOBAL: slot widths of the module's imported globals (set by
     // the single-module decode below; empty on the .wast merge).
     let mut imported_global_widths: Vec<u32> = Vec::new();
@@ -5344,6 +5373,15 @@ fn compile_all_exports(
             // passed over while an object is still written.
             synth_core::validate_core_module(wasm_bytes)
                 .with_context(|| format!("module {idx} of the .wast"))?;
+            // P3-BUILTINS I4 (#1786): the merge compiles several modules into
+            // one object; an edge section names one module's imports and
+            // exports, so it has no single meaning in the merged object.
+            refuse_async_edges_section(
+                wasm_bytes,
+                &format!(
+                    "module {idx} of a multi-module .wast (the merged object has no single module)"
+                ),
+            )?;
             // Run Loom optimizer on each module if --loom is enabled
             let wasm_bytes = maybe_run_loom(loom, wasm_bytes.clone())?;
             if loom {
@@ -5630,6 +5668,30 @@ fn compile_all_exports(
         // read it.
         synth_core::validate_core_module(&wasm_bytes)?;
 
+        // P3-BUILTINS I4 (#1786): read meld's `pulseengine:async-edges`
+        // section from the bytes the user gave, BEFORE loom or the #418 arena
+        // bind rewrite the module (neither is obliged to keep a custom
+        // section, and a dropped one must not read as an absent one). It is
+        // parsed strictly here and checked against the decoded module below.
+        if let Some(raw) =
+            synth_core::async_edges::find_section(&wasm_bytes).map_err(anyhow::Error::msg)?
+        {
+            if backend.name() != "arm" {
+                anyhow::bail!(
+                    "{}: the module carries meld's `pulseengine:async-edges` section, \
+                     and only the ARM relocatable object carries it (as \
+                     `.rodata.pulseengine.async_edges` with link-time edge pointers, \
+                     docs/embedder-abi-relocatable-arm.md); the '{}' backend's object \
+                     has no place for it, so refusing rather than dropping the edges \
+                     a runtime needs (#1786)",
+                    path.display(),
+                    backend.name()
+                );
+            }
+            let parsed = synth_core::async_edges::parse(&raw).map_err(anyhow::Error::msg)?;
+            async_edges_section = Some((raw, parsed));
+        }
+
         // Run Loom optimizer if --loom is enabled
         let wasm_bytes = maybe_run_loom(loom, wasm_bytes)?;
 
@@ -5713,6 +5775,35 @@ fn compile_all_exports(
             &host_link_roots,
         );
         let relocatable = relocatable || import_call_host_link;
+        // P3-BUILTINS I4 (#1786): every import and export the section names
+        // must be this module's, and only a relocatable object carries it.
+        if let Some((_, edges)) = &async_edges_section {
+            edges
+                .check_against(&synth_core::async_edges::ModuleFacts::of(&module))
+                .map_err(anyhow::Error::msg)?;
+            // RQ-89-RELOCSINGLE (#1565): `--relocatable -n` compiles ONE root,
+            // so the edge exports would be missing from the object.
+            if single_root.is_some() {
+                anyhow::bail!(
+                    "the module carries meld's `pulseengine:async-edges` section, which \
+                     only the whole-module ARM relocatable object carries \
+                     (docs/embedder-abi-relocatable-arm.md); the single-function path \
+                     (--func-index / --func-name) compiles one root and would drop the \
+                     edge exports, so refusing. Compile the module without \
+                     --func-index/--func-name (#1786)"
+                );
+            }
+            if !relocatable {
+                anyhow::bail!(
+                    "the module carries meld's `pulseengine:async-edges` section, which \
+                     only the ARM relocatable object carries (an embedder's runtime \
+                     reads it at `__synth_async_edges`, docs/embedder-abi-relocatable-arm.md); \
+                     this compile builds a self-contained image that no runtime reads it \
+                     from, so refusing rather than dropping it. Compile with \
+                     --relocatable (#1786)"
+                );
+            }
+        }
         // RQ-66-BOTHWRONG (#1209): unconditional, independent of the
         // start-function decision below — memory64 is refused on every
         // compile mode this path serves.
@@ -8005,6 +8096,11 @@ fn compile_all_exports(
                 .collect::<Vec<_>>(),
             &all_extra_memory_segments,
             mpu_layout,
+            // P3-BUILTINS I4 (#1786): meld's async-edges section, carried
+            // verbatim with link-time edge pointers. `None` ⇒ byte-identical.
+            async_edges_section
+                .as_ref()
+                .map(|(raw, parsed)| (raw.as_slice(), parsed)),
         )?
     } else if cortex_m {
         refuse_local_export_on_image(&local_exports, "a self-contained Cortex-M image")?;
@@ -8771,6 +8867,10 @@ fn build_relocatable_elf(
     // RQ-91-MPUENFORCE (#1145): `--mpu-layout` pads each `.synth.wasm_mem_k`
     // to a PMSAv7-legal extent. `None` ⇒ byte-identical.
     mpu_layout: Option<synth_core::memory_facts::MpuLayout>,
+    // P3-BUILTINS I4 (#1786): meld's `pulseengine:async-edges` payload exactly
+    // as the input carried it, and its strict parse. `None` ⇒ no section, no
+    // symbol, no relocation added ⇒ byte-identical.
+    async_edges: Option<(&[u8], &synth_core::async_edges::AsyncEdges)>,
 ) -> Result<Vec<u8>> {
     // RQ-91-X86OBJPLAN: R_ARM_* REL keeps the addend in the instruction word.
     funcs
@@ -9953,6 +10053,110 @@ fn build_relocatable_elf(
             sym_count += 1;
             sym_indices.insert(format!("__synth_mem_base_{mem_idx}"), sym_count);
         }
+    }
+
+    // P3-BUILTINS I4 (#1786): meld's `pulseengine:async-edges` section, for a
+    // runtime on the device (kiln-builtins, kiln-async) that has no wasm to
+    // read it from. Two ALLOC read-only sections, appended only when the
+    // input carries the section, so every other object is byte-identical:
+    //
+    //   .rodata.pulseengine.async_edges     the payload, byte for byte as meld
+    //                                       wrote it (synth defines no format)
+    //     __synth_async_edges               GLOBAL OBJECT at its start
+    //     __synth_async_edges_size          SHN_ABS, st_value = payload length
+    //   .rodata.pulseengine.async_edge_fns  per edge, in section order, three
+    //                                       words [start, callback, return]
+    //     __synth_async_edge_fns            GLOBAL OBJECT at its start
+    //
+    // Each word is an R_ARM_ABS32 against the export's own STT_FUNC symbol, so
+    // the linker writes the function's address with the Thumb bit set on a
+    // Thumb target: bare metal has no name lookup, and the runtime indexes
+    // edge i by position. The pointer table is derived mechanically from the
+    // parsed section (same order, same names), not from a second list.
+    //
+    // Defined here, before the RQ-91-NAMECOLL check below, so an import field
+    // spelled like one of these symbols is refused as a collision.
+    if let Some((raw, edges)) = async_edges {
+        // Every export name this object DEFINES as a function symbol. An edge
+        // export missing from it was declined (e.g. under
+        // --allow-skipped-exports): an edge without its code is not carryable.
+        let defined_exports: std::collections::HashSet<&str> = funcs
+            .iter()
+            .filter(|f| f.exported)
+            .flat_map(|f| {
+                std::iter::once(f.name.as_str()).chain(f.export_aliases.iter().map(String::as_str))
+            })
+            .collect();
+        for (i, edge) in edges.edges.iter().enumerate() {
+            for (role, name) in ["start", "callback", "return"].iter().zip(edge.exports()) {
+                if !defined_exports.contains(name) {
+                    anyhow::bail!(
+                        "`pulseengine:async-edges` edge[{i}].{role} names the export \
+                         `{name}`, which this object does not define (the function was \
+                         not compiled; see the skip diagnostics above). An edge without \
+                         its code is not carryable, whatever --allow-skipped-exports \
+                         says, so refusing (#1786)"
+                    );
+                }
+            }
+        }
+        /// `st_shndx` for an absolute (link-invariant) symbol value.
+        const SHN_ABS: u16 = 0xfff1;
+        let edges_shndx = elf_builder.next_section_index();
+        elf_builder.add_section(
+            Section::new(".rodata.pulseengine.async_edges", ElfSectionType::ProgBits)
+                .with_flags(SectionFlags::ALLOC)
+                .with_align(4)
+                .with_data(raw.to_vec()),
+        );
+        let fns_bytes = 12 * edges.edges.len() as u32;
+        let fns_shndx = elf_builder.next_section_index();
+        elf_builder.add_section(
+            Section::new(
+                ".rodata.pulseengine.async_edge_fns",
+                ElfSectionType::ProgBits,
+            )
+            .with_flags(SectionFlags::ALLOC)
+            .with_align(4)
+            // REL: the addend (0) sits in the word the linker patches.
+            .with_data(vec![0; fns_bytes as usize]),
+        );
+        for sym in [
+            Symbol::new("__synth_async_edges")
+                .with_value(0)
+                .with_size(raw.len() as u32)
+                .with_binding(SymbolBinding::Global)
+                .with_type(SymbolType::Object)
+                .with_section(edges_shndx),
+            Symbol::new("__synth_async_edges_size")
+                .with_value(raw.len() as u32)
+                .with_binding(SymbolBinding::Global)
+                .with_type(SymbolType::NoType)
+                .with_section(SHN_ABS),
+            Symbol::new("__synth_async_edge_fns")
+                .with_value(0)
+                .with_size(fns_bytes)
+                .with_binding(SymbolBinding::Global)
+                .with_type(SymbolType::Object)
+                .with_section(fns_shndx),
+        ] {
+            let name = sym.name.clone();
+            elf_builder.add_symbol(sym);
+            sym_count += 1;
+            sym_indices.insert(name, sym_count);
+        }
+        let relocs: Vec<Relocation> = edges
+            .edges
+            .iter()
+            .flat_map(|e| e.exports())
+            .enumerate()
+            .map(|(k, name)| Relocation {
+                offset: 4 * k as u32,
+                symbol_index: sym_indices[name],
+                reloc_type: ArmRelocationType::Abs32,
+            })
+            .collect();
+        elf_builder.add_section_relocations(".rodata.pulseengine.async_edge_fns", relocs);
     }
 
     // The import's `func_{index}` label -> its wasm `(module, field)`.
@@ -13399,6 +13603,7 @@ mod tests {
             &[], // #406: single-memory — no extra regions
             &[],
             None, // RQ-91-MPUENFORCE: no --mpu-layout
+            None, // P3-BUILTINS I4: no async-edges section
         )
         .expect("#345: native-pointer zero-linmem object builds");
 
@@ -13520,6 +13725,7 @@ mod tests {
             &[], // #406: single-memory — no extra regions
             &[],
             None, // RQ-91-MPUENFORCE: no --mpu-layout
+            None, // P3-BUILTINS I4: no async-edges section
         )
         .expect("#345: native-pointer literal-pool object builds");
 
@@ -13627,6 +13833,7 @@ mod tests {
             &[], // #406: single-memory — no extra regions
             &[],
             None, // RQ-91-MPUENFORCE: no --mpu-layout
+            None, // P3-BUILTINS I4: no async-edges section
         )
         .expect("#354: mixed-case object builds");
 
@@ -14164,6 +14371,7 @@ mod tests {
             &[],
             &[],
             &[],
+            None,
             None,
         );
     }

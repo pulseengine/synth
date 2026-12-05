@@ -72,6 +72,8 @@ jobs:
         run: |
           cargo test -p synth-core --lib async_intrinsics
           cargo test -p synth-cli --features riscv --test async_intrinsics_gate
+          cargo test -p synth-core --lib async_edges
+          cargo test -p synth-cli --features riscv --test async_edges_1786
 
   clippy:
     name: Clippy
