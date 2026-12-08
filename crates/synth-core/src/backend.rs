@@ -1118,6 +1118,17 @@ pub struct CompiledFunction {
     /// read off the SAME final stream `wcet_intermediate` is read from.
     /// `None` on backends that emit no ArmInstruction stream.
     pub stack_frame: Option<crate::stack_depth::StackFrame>,
+    /// #1831 (AAELF32 "Mapping symbols"): the byte ranges `[start, end)` of
+    /// `code` that are DATA, not instructions — the pooled words of every
+    /// literal pool and literal island, recorded by the encode loop at the
+    /// moment it writes them (never re-derived from the bytes). Every byte
+    /// outside these ranges is in the function's own ISA state, including the
+    /// never-executed alignment halfword before a pool (as GNU `as` places it). The ARM ELF writers turn this into `$d` /
+    /// `$t` / `$a` mapping symbols so a disassembler separates code from data;
+    /// it is never serialized into `.text`, so the emitted bytes are
+    /// unchanged. Sorted, non-overlapping. Empty for a function with no
+    /// inline data and on backends that emit none (RISC-V, AArch64).
+    pub data_ranges: Vec<std::ops::Range<u32>>,
 }
 
 /// Result of compiling a full module
