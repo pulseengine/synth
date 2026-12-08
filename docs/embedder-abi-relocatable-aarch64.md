@@ -83,11 +83,13 @@ Stated so the claim cannot outrun its instrument:
 |---|---|---|---|---|
 | **x28** | Linear-memory (memory 0) base address | Embedder, before any export runs | Embedder | (b) chosen |
 | x0–x7 / v0–v7 | AAPCS64 argument and result registers | — | — | (a) fixed (AAPCS64) |
+| x0–x8 | In a function that makes no call: also homes of its integer locals (v0.92) — clobbered, as AAPCS64 allows | synth | synth | (a) fixed |
 | x9–x15 | synth's value-stack temps — clobbered freely | synth | synth | (a) fixed |
 | v16–v23 | synth's FP value-stack temps — clobbered freely | synth | synth | (a) fixed |
 | x16, x17 (IP0/IP1) | `call_indirect` dispatch and `memory.copy`/`memory.fill` scratch — clobbered | synth | synth | (a) fixed |
 | x18 | Platform register — **never touched** by emitted code | — | — | (a) fixed |
-| x19–x27, v8–v15 | Callee-saved — **never touched** by emitted code | — | — | (a) fixed (AAPCS64) |
+| x19–x27 | Callee-saved — homes of integer locals since v0.92: **saved by the prologue and restored on every exit** of a function that uses one, otherwise untouched | synth | synth | (a) fixed (AAPCS64) |
+| v8–v15 | Callee-saved — **never touched** by emitted code | — | — | (a) fixed (AAPCS64) |
 | x29, x30 | Frame pointer / link register — saved by every non-leaf prologue | synth | — | (a) fixed (AAPCS64) |
 | SP | AAPCS64 stack, 16-byte aligned at every call | Embedder (entry SP) | Embedder | (b) chosen |
 
@@ -113,8 +115,25 @@ is why this object needs one precondition where the Cortex-M one needs three.
 - **The temp universe is x9–x15 and v16–v23.** `const TEMPS: [Reg; 7] = [9,
   10, 11, 12, 13, 14, 15];` (`selector.rs:151`), `const FTEMPS: [FReg; 8] =
   [16, …, 23];` (`:155`). Nothing outside those, the argument registers, IP0/
-  IP1 and the frame registers is ever a destination — which is what makes
-  x19–x27 and v8–v15 "never touched" rather than "saved and restored".
+  IP1, the frame registers and (v0.92) the local homes below is ever a
+  destination — which is what makes v8–v15 "never touched" rather than
+  "saved and restored".
+- **Integer locals live in registers (RQ-92-A64REGLOCAL, v0.92).** The plan
+  is made once per function in `crates/synth-backend-aarch64/src/homes.rs`
+  (`plan_homes`). A function that makes no call may use the argument
+  registers no integer parameter arrives in, and x8, at no cost; any function
+  may use `CALLEE_SAVED` (`x19..=x27`), each of which the prologue saves in
+  the frame and every exit restores (`emit_saves` in `selector.rs`). A
+  trapping exit (`brk #0`, or a page fault under `--embedder-protects`)
+  restores nothing: the embedder abandons the call. **An embedder that turns
+  a trap into a return to its own caller must restore x19–x27 and SP
+  itself.** `sigsetjmp`/`siglongjmp` around the export call does; resuming
+  at a saved return address without restoring them does not. Before v0.92
+  emitted code never wrote these registers, so any way of abandoning the
+  call left them intact. `x28` is not in the pool. Setting `SYNTH_A64_FRAME_LOCALS` in the
+  compiler's environment keeps every local in a frame slot; the object is
+  then byte-identical to the one emitted before register homes existed
+  (measured over the repo's fixtures in the change that added them).
 - **IP0/IP1 are clobbered by `call_indirect`, `memory.copy` and
   `memory.fill`.** The dispatcher materializes the funcref-table slot address
   in `x16` and reads the class id into `x17` (`selector.rs:2646-2656`,

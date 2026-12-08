@@ -23,7 +23,7 @@ artifacts:
       verification-track: execution
       issue-scope: closes
       effect: behaviour
-      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE proven-safe aarch64: probe carries 8 guard traps in 316 B"
+      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE proven-safe aarch64: probe carries 8 guard traps in 292 B"
       landed: >
         PR #1850 (a6ac1d3f) and PR #1851 (39049c6a) - #901 - DELIVERED.
         #1850: proven-safe pc and fact-spec `value_id` are raw wasmparser
@@ -42,7 +42,9 @@ artifacts:
         guarded object, 33 out-of-bounds accesses at unlisted sites trap where
         kiln traps, a stale module_sha256 elides nothing, and the probe sizes
         (RV32 352 -> 252 B with 5 sites, 192 B with all 8 = `--safety-bounds
-        none`; AArch64 316 -> 236 B, 188 B). Red first per the PR bodies:
+        none`; AArch64 316 -> 236 B, 188 B, measured before
+        RQ-92-A64REGLOCAL; with its register homes the same probe is 292 ->
+        212 B, 164 B, and the pin moved with it). Red first per the PR bodies:
         crates/synth-cli/tests/proven_safe_raw_pc_nop.rs and
         fact_spec_raw_value_id_nop.rs fail on the unfixed tree, and four
         env-gated mutants of #1851 each turn one oracle leg red.

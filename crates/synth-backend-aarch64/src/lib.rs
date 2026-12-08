@@ -46,6 +46,7 @@ pub mod backend;
 pub mod data_init;
 pub mod elf;
 pub mod encoder;
+mod homes;
 pub mod macho;
 pub mod selector;
 pub mod substrate;

@@ -191,6 +191,8 @@ fn a64_module_ctx() -> synth_backend_aarch64::selector::ModuleCtx {
         type_arg_counts: vec![0, 1],
         type_result_counts: vec![0, 1],
         type_ret_float: vec![false, false],
+        // The shipped configuration (RQ-92-A64REGLOCAL).
+        reg_locals: true,
     }
 }
 

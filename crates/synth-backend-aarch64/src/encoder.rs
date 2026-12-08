@@ -1073,9 +1073,118 @@ pub fn emit(buf: &mut Vec<u8>, word: u32) {
     buf.extend_from_slice(&word.to_le_bytes());
 }
 
+/// `stp xt, xt2, [xn, #imm]` — 64-bit store-pair, signed offset (`imm` is a
+/// BYTE offset, a multiple of 8 in `-512..=504`). RQ-92-A64REGLOCAL: saves a
+/// pair of callee-saved register homes in the frame. Clang ground truth:
+/// `stp x19, x20, [sp, #16]` = 0xA90153F3.
+pub fn stp_x(rt: Reg, rt2: Reg, rn: Reg, imm: u32) -> u32 {
+    debug_assert!(imm.is_multiple_of(8), "stp offset must be 8-byte aligned");
+    debug_assert!(imm / 8 < 64, "stp offset out of signed-imm7 range");
+    0xA900_0000 | ((imm / 8) << 15) | ((rt2 as u32) << 10) | ((rn as u32) << 5) | (rt as u32)
+}
+
+/// `ldp xt, xt2, [xn, #imm]` — the matching load-pair. Clang ground truth:
+/// `ldp x19, x20, [sp, #16]` = 0xA94153F3.
+pub fn ldp_x(rt: Reg, rt2: Reg, rn: Reg, imm: u32) -> u32 {
+    debug_assert!(imm.is_multiple_of(8), "ldp offset must be 8-byte aligned");
+    debug_assert!(imm / 8 < 64, "ldp offset out of signed-imm7 range");
+    0xA940_0000 | ((imm / 8) << 15) | ((rt2 as u32) << 10) | ((rn as u32) << 5) | (rt as u32)
+}
+
+/// RQ-92-A64REGLOCAL: if `word` is a single instruction whose ONLY use of
+/// bits `[4:0]` is its destination register and that register is `old`,
+/// return the same instruction writing `new` instead; otherwise `None`.
+///
+/// Recognized, by encoding class (Arm ARM C4.1):
+/// - data processing, register (`op0 = x101`): add/sub, logical, shifts,
+///   multiply/divide, `clz`/`rbit`, `csel`/`cset`. Conditional compare is in
+///   this class and is REFUSED: its bits `[4:0]` are flags, not a register.
+/// - load register, unsigned immediate (integer `ldr`/`ldrb`/`ldrh`/`ldrs*`):
+///   bits `[4:0]` are `Rt`, the loaded register. Stores are refused (`Rt` is
+///   a source there), as are the SIMD&FP forms.
+/// - `movz`/`movn` (a one-instruction constant). `movk` is refused: it reads
+///   its destination.
+///
+/// The caller must know `old` is dead after `word` (the selector's popped
+/// temp); this function only proves the rewrite keeps the instruction's
+/// sources.
+pub fn retarget_rd(word: u32, old: Reg, new: Reg) -> Option<u32> {
+    if new > 30 || old > 30 || (word & 0x1F) != old as u32 {
+        return None;
+    }
+    let data_reg = (word >> 25) & 0x7 == 0b101;
+    let cond_compare = (word >> 21) & 0xFF == 0b1101_0010;
+    // The add/sub-with-carry row (28:21 = 11010000) also holds RMIF and
+    // SETF8/SETF16, whose bits [4:0] are a flag mask or a fixed pattern.
+    // ADC/SBC themselves have bits [15:10] all zero.
+    let carry_row_not_adc = (word >> 21) & 0xFF == 0b1101_0000 && (word >> 10) & 0x3F != 0;
+    // size(31:30) 111(29:27) V(26)=0 01(25:24) opc(23:22) — opc 00 is a store,
+    // and size 11 with opc 10 is PRFM, whose bits [4:0] are the prefetch op.
+    let prfm = (word >> 30) == 0b11 && (word >> 22) & 0x3 == 0b10;
+    let int_load_uimm = (word >> 24) & 0x3F == 0b11_1001 && (word >> 22) & 0x3 != 0 && !prfm;
+    // sf(31) opc(30:29) 100101(28:23) — opc 00 movn, 10 movz, 11 movk.
+    let move_wide = (word >> 23) & 0x3F == 0b10_0101;
+    let movz_movn = move_wide && matches!((word >> 29) & 0x3, 0b00 | 0b10);
+    if (data_reg && !cond_compare && !carry_row_not_adc) || int_load_uimm || movz_movn {
+        Some((word & !0x1F) | new as u32)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // RQ-92-A64REGLOCAL. Ground truth from `clang -arch arm64` (Apple clang,
+    // 2026-12-08), disassembled with llvm-objdump.
+    #[test]
+    fn stp_ldp_pair_forms_match_clang() {
+        assert_eq!(stp_x(19, 20, SP, 16), 0xA901_53F3);
+        assert_eq!(ldp_x(19, 20, SP, 16), 0xA941_53F3);
+        assert_eq!(stp_x(21, 22, SP, 496), 0xA91F_5BF5);
+        assert_eq!(ldp_x(27, 19, SP, 0), 0xA940_4FFB);
+    }
+
+    #[test]
+    fn retarget_rd_rewrites_only_a_pure_destination() {
+        // add w9, w9, w10 -> add w19, w9, w10 (sources kept)
+        assert_eq!(retarget_rd(add(9, 9, 10), 9, 19), Some(0x0B0A_0133));
+        // ldrb w10, [x10] -> ldrb w19, [x10]
+        assert_eq!(retarget_rd(0x3940_014A, 10, 19), Some(0x3940_0153));
+        // ldrsw x9, [x9, #8] -> ldrsw x19, [x9, #8]
+        assert_eq!(retarget_rd(0xB980_0929, 9, 19), Some(0xB980_0933));
+        // cset w9, lo -> cset w19, lo
+        assert_eq!(retarget_rd(cset(9, Cond::Lo), 9, 19), Some(0x1A9F_27F3));
+        // mov w9, #4 (movz) -> mov w19, #4
+        assert_eq!(retarget_rd(movz(9, 4), 9, 19), Some(0x5280_0093));
+        // udiv / clz
+        assert_eq!(retarget_rd(0x1ACA_0929, 9, 19), Some(0x1ACA_0933));
+        assert_eq!(retarget_rd(0x5AC0_1129, 9, 19), Some(0x5AC0_1133));
+        // mov x9, x19 (orr) -> mov x20, x19
+        assert_eq!(
+            retarget_rd(mov_reg64(9, 19), 9, 20),
+            Some(mov_reg64(20, 19))
+        );
+        // REFUSED: the word does not write `old`.
+        assert_eq!(retarget_rd(add(10, 9, 10), 9, 19), None);
+        // REFUSED: a store's Rt is a source (str w9, [x10]).
+        assert_eq!(retarget_rd(0xB900_0149, 9, 19), None);
+        // REFUSED: ccmp w9, w10, #9, eq — bits [4:0] are flags.
+        assert_eq!(retarget_rd(0x7A4A_0129, 9, 19), None);
+        // REFUSED: movk reads its destination.
+        assert_eq!(retarget_rd(movk(9, 1, 1), 9, 19), None);
+        // REFUSED: a branch, a compare-and-branch, an FP load.
+        assert_eq!(retarget_rd(cbnz(9, 2), 9, 19), None);
+        assert_eq!(retarget_rd(ldr_d(9, 10, 0), 9, 19), None);
+        // REFUSED: prfm pldl1keep, [x10] (bits [4:0] = prefetch op 0 = "x0"),
+        // setf8 w9 (fixed 0b01101 = "x13"), rmif x9, #1, #9 (flag mask).
+        assert_eq!(retarget_rd(0xF980_0140, 0, 19), None);
+        assert_eq!(retarget_rd(0x3A00_092D, 13, 19), None);
+        assert_eq!(retarget_rd(0xBA00_8529, 9, 19), None);
+        // REFUSED: SP/ZR as either register.
+        assert_eq!(retarget_rd(add(9, 9, 10), 9, 31), None);
+    }
 
     // Ground truth from `clang -target aarch64-linux-gnu` (see the #538 build log).
     #[test]
