@@ -314,7 +314,7 @@ jobs:
           grep -qx 'ORACLE wast-merge-1761 structure: 47 call sites bound to their own module across 20 objects' "$log"
           grep -qx 'ORACLE wast-merge-1761 a64: 4 fixtures with an import call refused, 1 call site bound in the fixture without one' "$log"
           grep -qx 'ORACLE wast-merge-1761 control: 28 steps agree and 5 import call sites are bound on single-module input' "$log"
-          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 2
+          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 3
           # RQ-91-M0I32 (#1301): the ARMv6-M i32 lowering on the Cortex-M0 model.
           # The two shapes pinned wrong for #1754 are accepted probes since the
           # fix (RQ-92-WDGTHIN: 0 of 216 vectors wrong each), inside these counts.
@@ -463,7 +463,7 @@ jobs:
           # ends at the last byte of EMBEDDER_WINDOW_BYTES; the default object
           # minus its guards is the flag object word for word. Potency: a 32-bit
           # offset add and a sign-extending base add are each caught. Its result
-          # line is the second "5 passed" above.
+          # line is the third "5 passed" above.
           grep -qE '(^|\.\.\. )ORACLE aarch64-kiln embedder-protects: 22 in-bounds steps agree on the embedder-protects object, memory compared after each$' "$log"
           grep -qE '(^|\.\.\. )ORACLE aarch64-kiln embedder-protects: 22 in-bounds steps agree on the default object, memory compared after each$' "$log"
           grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: 10 OOB accesses fault at x28 \+ zext\(addr\) \+ offset with nothing written; the default object traps on all 10 \(kiln agrees\)$' "$log"
