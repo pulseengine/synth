@@ -147,6 +147,15 @@ impl WasmMemory {
         self.initial_pages.saturating_mul(self.page_bytes())
     }
 
+    /// #1826: the initial size in bytes, EXACT. [`Self::initial_bytes`]
+    /// saturates, so a 65536-page (4 GiB) memory reads as 4294967295 — one
+    /// byte short, and one page short once divided back into pages. A backend
+    /// that bakes memory 0's size into its code (AArch64) reads this instead.
+    /// The product of two u32 values cannot overflow a u64.
+    pub fn initial_bytes_u64(&self) -> u64 {
+        u64::from(self.initial_pages) * u64::from(self.page_bytes())
+    }
+
     /// Get maximum size in bytes (or initial if not specified).
     ///
     /// TWIN with [`Self::initial_bytes`] — see the note there.
@@ -3420,6 +3429,20 @@ mod tests {
         let m = mem(70000, Some(70000), None);
         assert_eq!(m.initial_bytes(), u32::MAX);
         assert_eq!(m.max_bytes(), u32::MAX);
+    }
+
+    #[test]
+    fn initial_bytes_u64_is_exact_where_initial_bytes_saturates_1826() {
+        // 65536 pages is legal wasm (the full 4 GiB): the u32 reading is one
+        // byte short, the u64 one is the memory's size.
+        let m = mem(65536, None, None);
+        assert_eq!(m.initial_bytes(), u32::MAX);
+        assert_eq!(m.initial_bytes_u64(), 1u64 << 32);
+        // Below the saturation point the two agree.
+        let m = mem(65535, None, None);
+        assert_eq!(m.initial_bytes_u64(), u64::from(m.initial_bytes()));
+        let m = mem(20000, None, Some(0));
+        assert_eq!(m.initial_bytes_u64(), 20000);
     }
 
     #[test]

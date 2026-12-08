@@ -2119,23 +2119,13 @@ fn check_embedder_protects_request(
 /// leave bytes past its end but inside the last page readable and writable,
 /// where wasm traps. Refused by name instead of silently widening the memory.
 ///
-/// Reachable today through ONE shape: a 65536-page (4 GiB) memory 0, whose
-/// size synth's 32-bit `linear_memory_bytes` saturates to `u32::MAX` (the
-/// default path then bounds it one byte short and reports `memory.size` as
-/// 65535). `(pagesize 1)` itself is refused on aarch64 before this point
+/// Unreachable today: `(pagesize 1)` is refused on aarch64 before this point
 /// (#1339); the rule is checked here so that lifting that refusal cannot
-/// silently widen what this flag accepts.
-fn check_embedder_protects_memory(memory0_bytes: u32) -> Result<()> {
-    if memory0_bytes == u32::MAX {
-        anyhow::bail!(
-            "--embedder-protects: memory 0 declares 65536 pages (4 GiB), which \
-             synth's 32-bit memory size saturates to 4294967295 bytes, so the size \
-             it would bake into memory.size and the bulk-op range checks is not the \
-             memory's, and page protection cannot end the accessible region one \
-             byte short of a page. Declare at most 65535 pages, or drop \
-             --embedder-protects. Refusing (#1811)"
-        );
-    }
+/// silently widen what this flag accepts. `memory0_bytes` is the EXACT size
+/// (#1826): a 65536-page (4 GiB) memory 0 is 2^32 bytes, a whole number of
+/// pages, and is accepted. (Before #1826 the size arrived as a saturated u32,
+/// 4294967295, and that memory was refused here.)
+fn check_embedder_protects_memory(memory0_bytes: u64) -> Result<()> {
     if !memory0_bytes.is_multiple_of(65536) {
         anyhow::bail!(
             "--embedder-protects: memory 0 is {memory0_bytes} bytes, not a whole \
@@ -2200,7 +2190,7 @@ fn maybe_emit_safety_manifest(
     elf_path: &std::path::Path,
     target_spec: &TargetSpec,
     safety_bounds: SafetyBounds,
-    linear_memory_bytes: u32,
+    linear_memory_bytes: u64,
     // RQ-68-MPUHONEST (#1284): `--embedder-mpu` was passed.
     embedder_mpu: bool,
     // RQ-92-EMBEDPROT (#1811): `Some(window)` under `--embedder-protects`.
@@ -2774,6 +2764,9 @@ fn compile_command(
     // the config; the aarch64 software bounds check needs the real limit (a 0
     // limit would make every access an always-trap for a `(memory 1)` module).
     let mut single_func_linear_memory_bytes: u32 = 0;
+    // #1826: the same size EXACT (a 65536-page memory is 2^32 bytes, which
+    // the u32 above saturates); read on the aarch64 path only.
+    let mut single_func_memory0_bytes: u64 = 0;
     let mut current_func_block_arity: Vec<(u8, u8)> = Vec::new(); // #509: value-carrying branches
     let mut current_func_declared_i64_locals: Vec<bool> = Vec::new(); // #1214: declared local widths
     let mut current_func_declared_float_locals: Vec<u8> = Vec::new(); // #1594: declared f32/f64 locals
@@ -2901,15 +2894,18 @@ fn compile_command(
             // imported-only module as 0 bytes. ARM keeps the defined-list
             // reading: this path's Cortex-M image reserves one page whatever
             // the module says, and its only other reader is the mask gate.
-            single_func_linear_memory_bytes = if backend_name == "arm" {
+            let single_func_memory0 = if backend_name == "arm" {
                 module.memories.first()
             } else {
                 // `DecodedModule::memory0`, spelled on the fields: `module` is
                 // already partially moved here.
                 module.imported_memories.first().or(module.memories.first())
-            }
-            .map(|m| m.initial_bytes())
-            .unwrap_or(0);
+            };
+            single_func_linear_memory_bytes =
+                single_func_memory0.map(|m| m.initial_bytes()).unwrap_or(0);
+            single_func_memory0_bytes = single_func_memory0
+                .map(|m| m.initial_bytes_u64())
+                .unwrap_or(0);
             let module_func_params_i64 = module.func_params_i64;
             let module_func_arg_counts = module.func_arg_counts;
             // #1450: the selected function's own result count.
@@ -3192,6 +3188,8 @@ fn compile_command(
         // anchors are `--all-exports` and don't come through here) and is the
         // #953 contract everywhere else: 0 means zero bytes, never "unset".
         linear_memory_bytes: single_func_linear_memory_bytes,
+        // #1826: read by the AArch64 backend only.
+        memory0_bytes: Some(single_func_memory0_bytes),
         ..CompileConfig::default()
     };
 
@@ -3216,7 +3214,7 @@ fn compile_command(
             &single_func_data_segments,
             single_func_offset_unverified.as_deref(),
             single_func_extra_mem_data,
-            single_func_linear_memory_bytes,
+            single_func_memory0_bytes, // #1826
         )?;
         // #1017 (the #871 sibling guard, ported): this single-function wrapper
         // carries NO relocation plumbing — `build_aarch64_elf` places the body
@@ -3347,7 +3345,12 @@ fn compile_command(
         &output,
         target_spec,
         safety_bounds,
-        single_func_linear_memory_bytes,
+        // #1826: the exact size on aarch64; the u32 elsewhere, unchanged.
+        if backend_name == "aarch64" {
+            single_func_memory0_bytes
+        } else {
+            u64::from(single_func_linear_memory_bytes)
+        },
         // The single-function path refuses `mpu` up front.
         false,
         // ... and `--embedder-protects` (#1811).
@@ -6765,13 +6768,17 @@ fn compile_all_exports(
     // from the import's minimum would wrap a legal larger memory. The
     // self-contained image itself is sized from `memory0_decl` where it is
     // built, below.
-    let memory0_baked_bytes: u32 = if backend.name() == "arm" {
+    let memory0_baked = if backend.name() == "arm" {
         all_memories.first()
     } else {
         memory0_decl.as_ref()
-    }
-    .map(|m| m.initial_bytes())
-    .unwrap_or(0);
+    };
+    let memory0_baked_bytes: u32 = memory0_baked.map(|m| m.initial_bytes()).unwrap_or(0);
+    // #1826: the same memory's size EXACT. `memory0_baked_bytes` saturates a
+    // 65536-page memory to 4294967295; AArch64 reads this instead (through
+    // `CompileConfig::memory0_bytes`, its data-segment plan, its embedder
+    // check and its manifest). ARM and RV32 keep the u32, byte for byte.
+    let memory0_exact_bytes: u64 = memory0_baked.map(|m| m.initial_bytes_u64()).unwrap_or(0);
     // Set where the self-contained ARM image is built; that image is the
     // instantiator and reserves the import's declared minimum.
     let mut memory0_reserved_bytes: u32 = memory0_baked_bytes;
@@ -6780,7 +6787,7 @@ fn compile_all_exports(
     // one memory never reaches here on aarch64: the #406 gate above refuses
     // it, flag or no flag.)
     if embedder_protects {
-        check_embedder_protects_memory(memory0_baked_bytes)?;
+        check_embedder_protects_memory(memory0_exact_bytes)?;
     }
 
     // Build compile config from CLI flags
@@ -6806,6 +6813,8 @@ fn compile_all_exports(
         // become __synth_wasm_data-relative across the whole linear memory.
         native_pointer_abi,
         linear_memory_bytes: memory0_baked_bytes,
+        // #1826: read by the AArch64 backend only.
+        memory0_bytes: Some(memory0_exact_bytes),
         // #1580: memory 0's data regions — the same list the mixed split
         // retargets static-data relocs into.
         npa_data_regions: all_data_segments
@@ -8054,7 +8063,7 @@ fn compile_all_exports(
             &all_data_segments,
             default_memory_data_offset_unverified.as_deref(),
             !all_extra_memory_segments.is_empty(),
-            memory0_baked_bytes,
+            memory0_exact_bytes, // #1826
         )?;
         export_name_refusal?; // #1746
         // #546: the AArch64 backend emits its own EM_AARCH64 ELF64 (ET_REL)
@@ -8354,6 +8363,14 @@ fn compile_all_exports(
     // Phase 1: emit safety-manifest.json next to the ELF when any
     // safety knob is active.
     let linear_mem_bytes = memory0_reserved_bytes; // RQ-89-IMPSIZE (#1584)
+    // #1826: AArch64 records the exact size its code is sized for (a
+    // 65536-page memory is 4294967296 bytes, which no u32 holds); ARM and
+    // RV32 keep recording the u32 they bake, digit for digit.
+    let linear_mem_bytes: u64 = if backend.name() == "aarch64" {
+        memory0_exact_bytes
+    } else {
+        u64::from(linear_mem_bytes)
+    };
     // RQ-92-EMBEDPROT (#1811): the window the embedder must reserve, taken
     // from the selector that forms every address (never restated here).
     let embedder_window_bytes =
@@ -12359,7 +12376,8 @@ fn plan_aarch64_data_init(
     segments: &[(u32, Vec<u8>)],
     offset_unverified: Option<&str>,
     has_extra_memory_segments: bool,
-    memory0_bytes: u32,
+    // #1826: exact (a 65536-page memory is 2^32 bytes).
+    memory0_bytes: u64,
 ) -> Result<Option<synth_backend_aarch64::elf::ElfFunction>> {
     if segments.is_empty() {
         return Ok(None);
@@ -12373,7 +12391,7 @@ fn plan_aarch64_data_init(
              memory 0; multi-memory is not lowered on this backend (#851)"
         );
     }
-    synth_backend_aarch64::data_init::plan(segments, u64::from(memory0_bytes))
+    synth_backend_aarch64::data_init::plan(segments, memory0_bytes)
         .map_err(|e| anyhow::anyhow!("aarch64: {e}"))
 }
 

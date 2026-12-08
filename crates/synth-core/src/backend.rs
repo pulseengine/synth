@@ -200,6 +200,15 @@ pub struct CompileConfig {
     /// → `[R11=0 + addr]`.
     pub linear_memory_bytes: u32,
 
+    /// #1826: memory 0's initial size in bytes, EXACT, for a backend that
+    /// bakes it into the code. `linear_memory_bytes` is a u32 and saturates a
+    /// 65536-page (4 GiB) memory to 4294967295, one byte short. Read ONLY by
+    /// the AArch64 backend (its `memory.size`/`memory.grow` constant, the
+    /// per-access bound and the bulk-op range checks); every other backend
+    /// ignores it. `None` (the default) means "not supplied": the AArch64
+    /// backend then uses `linear_memory_bytes`, as before.
+    pub memory0_bytes: Option<u64>,
+
     /// #1580: memory 0's active data segments as `(offset, length)`, in
     /// declaration order — the regions the mixed split gives their own
     /// `__synth_wasm_seg_K` symbol. Under `native_pointer_abi` the selector
@@ -721,6 +730,9 @@ impl Default for CompileConfig {
             linmem_base: OPTIMIZED_LINMEM_BASE,
             native_pointer_abi: false,
             linear_memory_bytes: 0,
+            // #1826: not supplied ⇒ the AArch64 backend reads
+            // `linear_memory_bytes`; every other backend never reads it.
+            memory0_bytes: None,
             npa_data_regions: Vec::new(),
             // #406: empty ⇒ no multi-memory context ⇒ multi-memory ops decline
             // loudly; memory-0 lowering never reads it.

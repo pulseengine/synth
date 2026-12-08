@@ -13,7 +13,7 @@
 //! | the flag + `--safety-bounds X` / `--bounds-check`      | refuse                                    |
 //! | the flag + `--proven-safe`                             | refuse                                    |
 //! | the flag on `--func-index` / `--func-name`             | refuse                                    |
-//! | memory 0 of 65536 pages (size saturates)               | refuse (window rule)                      |
+//! | memory 0 of 65536 pages (4 GiB, #1826)                 | accept; manifest records 4294967296 bytes |
 //! | two memories                                           | refuse (the #406 multi-memory gate)       |
 //! | the flag + `--local-export NAME` (#1726)               | accept; both records side by side         |
 //!
@@ -285,20 +285,21 @@ fn refused_with_proven_safe_and_on_the_single_function_path_1811() {
 }
 
 #[test]
-fn refused_where_the_window_rule_cannot_cover_the_module_1811() {
-    // 65536 pages: synth's 32-bit size saturates one byte short of 4 GiB, so
-    // neither the baked size nor a page-granular region matches the memory.
-    // The default path accepts this module (that shortfall is its own defect,
-    // not this flag's); the flag refuses it.
-    let four_gib = r#"(module (memory 65536)
-      (func (export "ld") (param i32) (result i32) (i32.load (local.get 0))))"#;
-    assert_refused(
+fn the_window_rule_at_the_4_gib_edge_1811() {
+    // #1826: 65536 pages (4 GiB) is 2^32 bytes, a whole number of pages,
+    // and synth now carries it exactly, so the flag accepts it and the
+    // manifest records the exact size. (It was refused while the size
+    // arrived saturated to 4294967295.) Its execution evidence is
+    // `crates/synth-oracle/tests/aarch64_memory_4gib_1826_oracle.rs`.
+    let (_, out) = bytes(
         "four_gib",
-        four_gib,
+        r#"(module (memory 65536)
+          (func (export "ld") (param i32) (result i32) (i32.load (local.get 0))))"#,
         &["-b", "aarch64", "--embedder-protects"],
-        &["65536 pages", "saturates", "#1811"],
     );
-    // The largest memory the rule covers is accepted.
+    let m = std::fs::read_to_string(sidecar(&out, ".safety-manifest.json")).unwrap();
+    assert!(m.contains("\"linear_memory_bytes\": 4294967296"), "{m}");
+    // One page less is accepted too, as before.
     let (_, out) = bytes(
         "max_pages",
         r#"(module (memory 65535)
