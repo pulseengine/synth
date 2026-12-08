@@ -5,7 +5,7 @@ edition = "2024"
 [lib]
 crate-type = ["staticlib"]
 [dependencies]
-monitors-core = { path = "../wasm-embedded/crates/monitors-core" }
+monitors-core = { path = "../sources/wasm-embedded/crates/monitors-core" }
 [workspace]
 [profile.release]
 debug = 2

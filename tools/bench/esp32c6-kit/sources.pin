@@ -1,0 +1,7 @@
+# Pinned source commits of the native reference (sourced by fetch-sources.sh and
+# verify-sources.sh). Changing one changes the reference: re-measure and update the README.
+WASM_EMBEDDED_SHA=81704beb2809ac5371eefe05c74c2582d85168d0
+WOHL_SHA=03770de4a97a9de138da7acda02c4ee39c89e721
+RELAY_SHA=42942f6114bc3ecdaff5db1fccb270ffe787ab22
+# The Rust toolchain the reference is compiled with (needs the rust-src component).
+NATIVE_TOOLCHAIN=nightly-2026-11-25

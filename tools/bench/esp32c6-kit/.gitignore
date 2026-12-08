@@ -1,0 +1,6 @@
+sources/
+nativeref/target/
+*.o
+*.elf
+*.bin
+*.map

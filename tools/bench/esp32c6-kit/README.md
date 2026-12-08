@@ -93,16 +93,16 @@ cargo install espflash@4.7.0 --locked
    `--embedder-data-init` / `--embedder-global-init`: the RV32 object ships its data segments
    (`.wasm_data` records) and its globals (`.data`), and this harness applies them from the
    object (see `docs/embedder-abi-relocatable-riscv.md`).
-2. Build the native reference (the same Rust source, opt-level "s" like the benchmark's own
-   profile; `nativeref/Cargo.toml` expects a wasm-embedded checkout at `../wasm-embedded`
-   relative to `nativeref/`, with its `third_party` sources in place):
+2. Fetch the pinned sources and build the native reference (the same Rust source, opt-level
+   "s" like the benchmark's own profile). See "Reproducing the native reference" below.
    ```sh
-   cargo +nightly build --release --target riscv32imac-unknown-none-elf -Zbuild-std=core,alloc --manifest-path nativeref/Cargo.toml
+   ./fetch-sources.sh
+   ./build-native.sh
    ```
 3. Link the image (`build.sh` renames the four exports first: their wasm names contain `@`,
    which ld.lld reads as symbol versioning):
    ```sh
-   ./build.sh mon-software.o software nativeref/target/riscv32imac-unknown-none-elf/release/libnativeref.a
+   ./build.sh mon-software.o software "$(./build-native.sh)"
    ```
 4. Flash at offset 0 (the direct-boot image IS the whole flash layout; 4 MB flash, about 50 KB
    used):
@@ -114,6 +114,29 @@ cargo install espflash@4.7.0 --locked
    espflash monitor --chip esp32c6 --port "$PORT" --non-interactive
    ```
 
+### Reproducing the native reference
+
+`monitors-core` (cpetig/wasm-embedded) path-depends on `third_party/wohl`, and wohl on
+`../relay`; the benchmark's own setup script links those two checkouts in unpinned. A cargo git
+dependency on wasm-embedded therefore cannot build (its path dependencies point outside the
+repository), so this kit pins all three by commit and checks them:
+
+- `sources.pin` holds the three commit ids and the Rust toolchain
+  (wasm-embedded `81704beb2809ac5371eefe05c74c2582d85168d0`, wohl
+  `03770de4a97a9de138da7acda02c4ee39c89e721`, relay
+  `42942f6114bc3ecdaff5db1fccb270ffe787ab22`, `nightly-2026-11-25` with `rust-src`).
+- `./fetch-sources.sh` checks them out under `sources/` (git-ignored) and creates the two
+  `third_party` links.
+- `./verify-sources.sh` fails unless each checkout is exactly its pinned commit with no modified
+  tracked file. `./build-native.sh` runs it first, then
+  `cargo +nightly-2026-11-25 build --locked --release --target riscv32imac-unknown-none-elf
+  -Zbuild-std=core,alloc` against the committed `nativeref/Cargo.lock`, and prints the path of
+  `libnativeref.a`.
+
+Built that way, the emulated native-only image prints checksum `635c447b` and
+`insns=6498817`. A different toolchain may legitimately move the instruction count (never the
+checksum); a moved pin moves both and needs the README numbers re-measured.
+
 ### Native-only first run (no synth object needed)
 
 For a first board run before a synth RV32 object exists, build the image with the native
@@ -124,7 +147,7 @@ appears, so nothing can read as `ok=0` for a missing engine. The `INFO` line say
 order, and gives the first hardware cycle count.
 
 ```sh
-ENGINES=native ./build.sh nativeref/target/riscv32imac-unknown-none-elf/release/libnativeref.a
+ENGINES=native ./build.sh "$(./build-native.sh)"
 espflash write-bin --chip esp32c6 --port "$PORT" 0x0 bench-native.bin
 espflash monitor --chip esp32c6 --port "$PORT" --non-interactive
 ```
@@ -167,6 +190,22 @@ DONE
 and with `--safety-bounds none`:
 `RESULT name=monitors-temp-synth-none cycles=13038254 insns=13038254 ok=1 checksum=635c447b`.
 
+## Before the first flash: three things to know
+
+- **`write-bin 0x0` replaces the second-stage bootloader.** A stock devkit has an ESP-IDF
+  bootloader at flash offset 0; this image overwrites it. Nothing is permanent (no eFuse is
+  touched): the ROM download mode over the built-in USB Serial/JTAG still answers, and flashing
+  any regular ESP-IDF or esp-hal image restores normal use. If the chip does not enter download
+  mode by itself, hold BOOT (GPIO9 low) while resetting.
+- **A reboot loop means a watchdog is still armed.** If the monitor shows the `INFO` line again
+  and again and never `DONE`, one of the watchdog addresses or keys in `wdt_off` is wrong for
+  this silicon (the ROM arms MWDT0 and the RTC watchdog for flash boot). Treat it as FAIL and
+  report the last line seen before each restart.
+- **The cycle count is taken at the reset clock.** The kit does not start the PLL: the HP core
+  runs from the 40 MHz crystal (TRM 8.2.4.1), not at 160 MHz. Counts are in CPU cycles, so the
+  core's own work is frequency-independent, but every flash-cache miss costs more cycles at
+  160 MHz than at 40 MHz. Report the numbers as "at 40 MHz XTAL".
+
 ## Verified vs unverified
 
 | item | status | source |
@@ -192,7 +231,9 @@ the chip answers; (3) the direct-boot entry assumption is the next suspect.
 - `link.ld`: flash at `0x42000000` (4 MB), HP SRAM at `0x40800000` (first 384 KB; the top is
   left to the ROM).
 - `build.sh`: rename exports, compile, link, objcopy to a raw `.bin`.
-- `nativeref/`: the native reference crate.
+- `nativeref/`: the native reference crate and its `Cargo.lock`.
+- `sources.pin`, `fetch-sources.sh`, `verify-sources.sh`, `build-native.sh`: the pinned
+  sources of the native reference and its locked build.
 - `expected-*.emulation.txt`: what an emulated run printed.
 
 ## Open items
