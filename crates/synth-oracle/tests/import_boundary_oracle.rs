@@ -669,6 +669,7 @@ fn call_reloc(offset: u64, symbol: &str) -> TextReloc {
         symbol: symbol.to_string(),
         target: None,
         undefined: true,
+        abs_value: None,
     }
 }
 

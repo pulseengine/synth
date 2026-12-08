@@ -913,6 +913,7 @@ fn internal_call_clobbers_r2_and_checks_callee_saved() {
             symbol: "leaf".into(),
             target: Some(target),
             undefined: false,
+            abs_value: None,
         }];
         obj.text_relocs = vec![4];
         let mut image = Hosted::link(&obj, &wasm, &Imports::new(), &cfg).unwrap();

@@ -158,6 +158,14 @@ jobs:
           # RQ-91-X86SKEL (Refs #1741): the x86-64 skeleton against kiln
           # (tests/x86_64_kiln_oracle.rs, unicorn pinned to QEMU64), exact.
           grep -qx 'ORACLE x86_64-kiln: 877 cases agree' "$log"
+          # Refs #1830 (tests/multimem_island_guard_1830_oracle.rs): a
+          # literal-pool island never lands inside a bounds guard's skip span.
+          # Two memories under --safety-bounds software, memory 1 placed and
+          # linked through R_ARM_ABS32; the issue's function plus a walk of
+          # the guards across the LDR(literal) window, on cortex-m4, cortex-m3
+          # and cortex-m7dp. EXACT, so a dropped variant or leg reds here.
+          # Its result line is "1 passed" (no exact-count pin reads that).
+          grep -qx 'ORACLE island-1830: 2085 calls agree across 3 legs, 297 UDF traps, 33 islands right before a guard skip' "$log"
           # RQ-91-X86ALU (Refs #1741): the x86-64 straight-line integer core
           # against kiln (tests/x86_64_alu_kiln_oracle.rs), exact: 45,379
           # cases over 57 op groups.
