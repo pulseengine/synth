@@ -3958,9 +3958,26 @@ claims:
       - kind: ratchet
         name: rv32_selector_lines_code
         direction: down
-        value: 6636
+        value: 6753
         baseline: 6242
         waivers:
+          - to: 6753
+            reason: >-
+              rv32-i64-load-narrow: 6636 -> 6753 (+117). Nine loud declines
+              become lowerings: `i64.load8/16/32_{s,u}` (one
+              `lower_i64_load_narrow`: ONE load of the accessed width into the
+              low word, high word `addi hi, zero, 0` or `srai hi, lo, 31`) and
+              `i64.store8/16/32` (one `lower_i64_store_narrow`: the low word's
+              low 1/2/4 bytes). They reuse the same-width i32 access's
+              `emit_bounds_check` (guard sized to the accessed bytes, never 8)
+              and `emit_mem_base` (#1254 offsets past imm12) unchanged. No
+              hand-written arm was replaced by a verified rule, so none could be
+              deleted. Red on c840aef4 and green here in the selector unit
+              tests and crates/synth-oracle/tests/rv32_i64_load_narrow_oracle.rs
+              (kiln vs unicorn, memory byte-compared, all of none/software/mask,
+              offsets 0/2047/2048/4096, last in-bounds and first out-of-bounds
+              address); potency: a guard sized +4 bytes, and a `sh` replaced by
+              `sw`, are each caught.
           - to: 6636
             reason: >-
               VCR-RA-003 RV32 local homes: 6629 -> 6636 (+7). The selector now
