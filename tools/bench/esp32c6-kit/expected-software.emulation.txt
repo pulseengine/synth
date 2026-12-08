@@ -1,0 +1,21 @@
+CALIB mpcer=cycle:0,inst:1,load:5,store:6,jmp:7,branch:8,taken:9 cycle=2006 inst=2006 load=0 store=0 jmp=4 branch=1000 taken=999 expect=inst:2000..2016,branch:1000,taken:999,load:0,store:0,jmp:0..8,cycle:>=inst match=1
+OVERHEAD cycles=20000 insns=20000
+RESULT name=monitors-temp-synth-software cycles=17485401 insns=17485401 ok=1 checksum=635c447b
+RESULT name=monitors-temp-native cycles=6498817 insns=6498817 ok=1 checksum=635c447b
+EVENT name=monitors-temp-synth-software event=LD_HAZARD total=0 ok=1
+EVENT name=monitors-temp-synth-software event=JMP_HAZARD total=0 ok=1
+EVENT name=monitors-temp-synth-software event=LOAD total=2473430 ok=1
+EVENT name=monitors-temp-synth-software event=STORE total=1678165 ok=1
+EVENT name=monitors-temp-synth-software event=JMP_UNCOND total=1166997 ok=1
+EVENT name=monitors-temp-synth-software event=BRANCH total=2144587 ok=1
+EVENT name=monitors-temp-synth-software event=BRANCH_TAKEN total=933600 ok=1
+EVENT name=monitors-temp-synth-software event=INST_COMP total=0 ok=1
+EVENT name=monitors-temp-native event=LD_HAZARD total=0 ok=1
+EVENT name=monitors-temp-native event=JMP_HAZARD total=0 ok=1
+EVENT name=monitors-temp-native event=LOAD total=534926 ok=1
+EVENT name=monitors-temp-native event=STORE total=887486 ok=1
+EVENT name=monitors-temp-native event=JMP_UNCOND total=311139 ok=1
+EVENT name=monitors-temp-native event=BRANCH total=1430511 ok=1
+EVENT name=monitors-temp-native event=BRANCH_TAKEN total=942637 ok=1
+EVENT name=monitors-temp-native event=INST_COMP total=0 ok=1
+DONE
