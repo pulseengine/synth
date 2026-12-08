@@ -29,6 +29,13 @@ name = "target-record"
 required-features = ["exec"]
 
 [[bin]]
+# Checks that every SYNTH_* environment variable read by non-test compiler code
+# is documented in docs/levers.md, and that no documented entry is stale
+# (ci.yml job `lever-docs`). No engines: default feature set.
+name = "lever-docs"
+path = "src/bin/lever-docs.rs"
+
+[[bin]]
 # Rust port of scripts/oracle_wiring_check.py (the Python stays as the
 # equivalence reference). Needs no engines, so NO `required-features`: it
 # builds in the default feature set. Reads the repo root from the CWD.
@@ -47,13 +54,6 @@ path = "src/bin/docs-inventory.rs"
 # No engines, so it builds in the default feature set.
 name = "oracle-matrix"
 path = "src/bin/oracle-matrix.rs"
-
-[[bin]]
-# Checks that every SYNTH_* environment variable read by non-test compiler code
-# is documented in docs/levers.md, and that no documented entry is stale
-# (ci.yml job `lever-docs`). No engines: default feature set.
-name = "lever-docs"
-path = "src/bin/lever-docs.rs"
 
 [[bin]]
 # The equivalence harness for the port above: runs scripts/oracle_wiring_check.py
