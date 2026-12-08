@@ -517,7 +517,7 @@ artifacts:
       `test_issue_closure_check.py` — which runs the TEST, not the CHECK.
 
       THAT REFERENCE USED TO CARRY A LINE NUMBER, and the v0.72 cold review
-      REMOVED it rather than correcting it. It read `ci.yml:514`, which was true
+      REMOVED it rather than correcting it. It read a line number (514) into ci.yml for the step `Issue-closure gate tests (#1250)`, which was true
       at 87fb06d7 and was ALREADY 533 when this artifact landed — RQ-72-CIPOOL
       added 19 lines above it in the SAME release — and is 574 now. A line
       number in an artifact that the same release keeps editing is a number

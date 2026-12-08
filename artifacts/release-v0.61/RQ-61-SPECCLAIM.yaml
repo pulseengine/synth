@@ -48,4 +48,4 @@ artifacts:
         (demonstrated). Both doc rows rewritten to cite the workflow + script;
         claims.yaml binds doc <-> script <-> workflow
         (SYNTH-SPEC-SUITE-CENSUS-README / -MATRIX) and its header comment no
-        longer lists the census as "gated elsewhere". ci.yml:759 note updated.
+        longer lists the census as "gated elsewhere". The note on ci.yml's `Run Renode emulation tests` step (job `bazel`) updated.

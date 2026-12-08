@@ -1247,17 +1247,17 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_globals_851_differential.py | tee globals851.txt
-          grep -Eq '^[1-9][0-9]* checks across [1-9][0-9]* exported' globals851.txt
-          grep -q '^RESULT: PASS' globals851.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_globals_851_differential.py | tee "$RUNNER_TEMP/globals851.txt"
+          grep -Eq '^[1-9][0-9]* checks across [1-9][0-9]* exported' "$RUNNER_TEMP/globals851.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/globals851.txt"
       - name: Run #851 lane L3 CALL_INDIRECT execution oracle (§4.4.8 OOB + null + type traps)
         # Rationale: docs/ci/aarch64-oracle.md#note-10
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_call_indirect_851_differential.py | tee ci851.txt
-          grep -Eq '^[1-9][0-9]* checks \([1-9][0-9]* trap, [1-9][0-9]* value\)' ci851.txt
-          grep -q '^RESULT: PASS' ci851.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_call_indirect_851_differential.py | tee "$RUNNER_TEMP/ci851.txt"
+          grep -Eq '^[1-9][0-9]* checks \([1-9][0-9]* trap, [1-9][0-9]* value\)' "$RUNNER_TEMP/ci851.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/ci851.txt"
       - name: Run RQ-60-A64IMPORT import-dispatch oracle (#1017 — SHN_UNDEF externals, linked + executed)
         # Rationale: docs/ci/aarch64-oracle.md#note-11
         run: |
@@ -1986,6 +1986,34 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/om-target/debug/oracle-matrix" .github/oracle-matrix.yaml --github-output "$GITHUB_OUTPUT"
+
+  ci-line-citations:
+    name: "no ci.yml line-number citations (ci-line-citations)"
+    # Rationale: docs/ci/ci-line-citations.md#note-1
+    runs-on: *fc-light
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Build the checker
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/cl-target" cargo build --locked -p synth-oracle --bin ci-line-citations
+      - name: "Planted control: a page citing a ci.yml line number is refused"
+        run: |
+          set -uo pipefail
+          rc=0
+          "$RUNNER_TEMP/cl-target/debug/ci-line-citations" --paths crates/synth-oracle/tests/fixtures/ci-line-citations/planted.md \
+            > "$RUNNER_TEMP/cl-planted.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/cl-planted.txt"
+          [ "$rc" = 1 ] || { echo "planted citation: exit $rc, want 1"; exit 1; }
+          grep -q '^crates/synth-oracle/tests/fixtures/ci-line-citations/planted.md:[0-9][0-9]*: ci.yml:[0-9][0-9]*$' "$RUNNER_TEMP/cl-planted.txt"
+          grep -q '^ci-line-citations: REFUSED 1 citation' "$RUNNER_TEMP/cl-planted.txt"
+      - name: The tracked tree cites no ci.yml line number
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/cl-target/debug/ci-line-citations" | tee "$RUNNER_TEMP/cl-live.txt"
+          grep -Eq '^ci-line-citations: [1-9][0-9]* file\(s\) scanned, [0-9]+ skipped \(binary or absent\), 0 finding\(s\)$' "$RUNNER_TEMP/cl-live.txt"
 
   oracle-matrix:
     name: "oracle: ${{ matrix.script }}"
