@@ -4088,3 +4088,30 @@ jobs:
           "$PY39" -c 'import sys; assert sys.version_info[:2] == (3, 9), sys.version'
           "$PY39" scripts/check_py_floor.py --self-test
           git ls-files -z '*.py' | xargs -0 -r "$PY39" scripts/check_py_floor.py
+
+  lever-docs:
+    name: "lever-docs: every SYNTH_* lever is documented in docs/levers.md"
+    # Rationale: docs/ci/lever-docs.md#note-1
+    runs-on: *fc-light
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Build the checker
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/ld-target" cargo build --locked -p synth-oracle --bin lever-docs
+      - name: "Planted control: an undocumented lever is refused and named"
+        run: |
+          set -uo pipefail
+          rc=0
+          "$RUNNER_TEMP/ld-target/debug/lever-docs" --root crates/synth-oracle/tests/fixtures/lever-docs \
+            > /tmp/ld-planted.txt 2>&1 || rc=$?
+          cat /tmp/ld-planted.txt
+          [ "$rc" = 1 ] || { echo "planted undocumented lever: exit $rc, want 1"; exit 1; }
+          grep -q '^lever-docs: REFUSED SYNTH_PLANTED_UNDOCUMENTED is read in non-test code' /tmp/ld-planted.txt
+      - name: Every lever read in non-test code is documented, and no entry is stale
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/ld-target/debug/lever-docs" | tee /tmp/ld.txt
+          grep -Eq '^lever-docs: [1-9][0-9]* lever\(s\) read in non-test code, [1-9][0-9]* documented, 0 undocumented, 0 stale$' /tmp/ld.txt

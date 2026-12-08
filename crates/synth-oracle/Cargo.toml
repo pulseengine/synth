@@ -49,6 +49,13 @@ name = "oracle-matrix"
 path = "src/bin/oracle-matrix.rs"
 
 [[bin]]
+# Checks that every SYNTH_* environment variable read by non-test compiler code
+# is documented in docs/levers.md, and that no documented entry is stale
+# (ci.yml job `lever-docs`). No engines: default feature set.
+name = "lever-docs"
+path = "src/bin/lever-docs.rs"
+
+[[bin]]
 # The equivalence harness for the port above: runs scripts/oracle_wiring_check.py
 # (the REFERENCE) and oracle-wiring-check on the real tree and a seeded corpus of
 # mutated trees, and diffs stdout, exit code, --json and the step summary.

@@ -73,6 +73,15 @@ cargo test -p synth-verify --features z3-solver,arm
 bazel build //crates:synth //crates:synth-test
 ```
 
+### Environment levers
+
+The compiler reads a set of `SYNTH_*` environment variables (opt-outs for
+optimisations that ship on, debug and statistics output, solver budgets, test
+seams). Each is documented in [`docs/levers.md`](docs/levers.md), including
+whether it can change the emitted bytes. A PR that makes non-test code read a
+new `SYNTH_*` variable must add its entry there; the CI job `lever-docs` fails
+otherwise (run it locally with `cargo run -p synth-oracle --bin lever-docs`).
+
 ## Pull Request Process
 
 1. Fork the repository
