@@ -64,12 +64,23 @@ extern void calib(uint32_t);
 /* The synth exports, renamed by build.sh (llvm-objcopy --redefine-sym): the wasm export names
  * contain '@' ("wasm-embedded:monitors/monitors@0.1.0#temp"), which ld.lld reads as symbol
  * versioning and truncates, so all four would collide. */
+#ifndef NATIVE_ONLY
 extern uint32_t mon_configure(uint32_t, uint32_t, uint32_t), mon_temp(uint32_t, uint32_t);
 extern uint32_t mon_door(uint32_t, uint32_t), mon_tick(uint32_t);
 #define s_configure mon_configure
 #define s_temp mon_temp
 #define s_door mon_door
 #define s_tick mon_tick
+#define FIRST_ENGINE SYNTH
+#else
+/* ENGINES=native: no synth object is linked. The synth engine is never selected (FIRST_ENGINE),
+ * so these aliases only keep the shared driver compiling; no synth line is printed. */
+#define s_configure empty_fn
+#define s_temp empty_fn
+#define s_door empty_fn
+#define s_tick empty_fn
+#define FIRST_ENGINE NATIVE
+#endif
 extern void nat_reset(void);
 extern uint32_t nat_configure(int32_t, int32_t, int32_t), nat_temp(int32_t, uint32_t), nat_door(uint32_t, uint32_t), nat_tick(uint32_t);
 
@@ -88,6 +99,11 @@ static void synth_reset(void) {
 }
 
 enum { SYNTH = 0, NATIVE = 1, EMPTY = 2 };
+#ifdef NATIVE_ONLY
+#define ENGINES_LABEL "native"
+#else
+#define ENGINES_LABEL "synth,native"
+#endif
 static uint32_t hash;
 static void mix(uint32_t r) { for (int i = 0; i < 4; i++) { hash ^= (r >> (8 * i)) & 0xffu; hash *= 16777619u; } }
 
@@ -122,7 +138,7 @@ static const char *const EVENT[11] = { "CYCLE", "INST", "LD_HAZARD", "JMP_HAZARD
 static void kv(const char *k, uint32_t v) { putch(' '); puts_(k); putch('='); putu(v); }
 int main(void) {
     wdt_off();
-    puts_("\nINFO synth esp32c6 bench v3 expect_checksum="); putx(EXPECT_HASH); puts_("\n");
+    puts_("\nINFO synth esp32c6 bench v3 engines=" ENGINES_LABEL " expect_checksum="); putx(EXPECT_HASH); puts_("\n");
     /* 1. Which mpcer bit counts what.  calib(1000) executes 2000 loop instructions, 1000
      * conditional branches (999 taken), no load and no store.  CALIBBIT prints every single-bit
      * count; the one CALIB line says whether the assumed bit order holds: INST in 2000..2016
@@ -149,7 +165,7 @@ int main(void) {
      * benchmark.  The HP core has ONE counter and no mcycle/minstret (TRM 1.5.1), so the
      * benchmark runs once with CYCLE selected and once with INST; ok=1 only if BOTH runs
      * returned the reference checksum over all 2021 call results. */
-    for (int eng = SYNTH; eng <= NATIVE; eng++) {
+    for (int eng = FIRST_ENGINE; eng <= NATIVE; eng++) {
         uint32_t cyc = (uint32_t)bench(eng, 1u << 0); uint32_t h1 = hash;
         uint32_t ins = (uint32_t)bench(eng, 1u << 1); uint32_t h2 = hash;
         puts_(eng == SYNTH ? "RESULT name=monitors-temp-synth-" SYNTH_BOUNDS : "RESULT name=monitors-temp-native");
@@ -157,7 +173,7 @@ int main(void) {
         puts_(" checksum="); putx(h1); puts_("\n");
     }
     /* 4. The other event classes, for the cycle-model fit (not judged). */
-    for (int eng = SYNTH; eng <= NATIVE; eng++)
+    for (int eng = FIRST_ENGINE; eng <= NATIVE; eng++)
         for (uint32_t b = 2; b < 11; b++) {
             if (b == 4) continue; /* IDLE */
             uint32_t tot = (uint32_t)bench(eng, 1u << b);

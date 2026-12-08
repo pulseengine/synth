@@ -42,7 +42,7 @@ BRANCH_TAKEN and 0 on LOAD/STORE.
 ## Output contract (for `cargo xtask silicon`)
 
 ```
-INFO synth esp32c6 bench v3 expect_checksum=635c447b
+INFO synth esp32c6 bench v3 engines=<synth,native|native> expect_checksum=635c447b
 CALIBBIT bit=<0..10> assumed=<EVENT> count=<n>                    (11 lines, informational)
 CALIB mpcer=cycle:0,inst:1,load:5,store:6,jmp:7,branch:8,taken:9 cycle=<n> inst=<n> load=<n> store=<n> jmp=<n> branch=<n> taken=<n> expect=inst:2000..2016,branch:1000,taken:999,load:0,store:0,jmp:0..8,cycle:>=inst match=<0|1>
 OVERHEAD cycles=<n> insns=<n>
@@ -113,6 +113,24 @@ cargo install espflash@4.7.0 --locked
    ```sh
    espflash monitor --chip esp32c6 --port "$PORT" --non-interactive
    ```
+
+### Native-only first run (no synth object needed)
+
+For a first board run before a synth RV32 object exists, build the image with the native
+reference alone. It links no synth object, and prints `CALIB`, `OVERHEAD`, one
+`RESULT name=monitors-temp-native ...` line, the native `EVENT` lines and `DONE`; no synth line
+appears, so nothing can read as `ok=0` for a missing engine. The `INFO` line says
+`engines=native`. It settles the boot path, the console, the watchdogs and the `mpcer` bit
+order, and gives the first hardware cycle count.
+
+```sh
+ENGINES=native ./build.sh nativeref/target/riscv32imac-unknown-none-elf/release/libnativeref.a
+espflash write-bin --chip esp32c6 --port "$PORT" 0x0 bench-native.bin
+espflash monitor --chip esp32c6 --port "$PORT" --non-interactive
+```
+
+`expected-native.emulation.txt` holds what an emulated run of that image printed (its `cycles`
+is one cycle per instruction, a lower bound, not a prediction).
 
 Alternative flasher: `pipx install esptool==5.7.0`, then
 `esptool --chip esp32c6 --port "$PORT" write-flash 0x0 bench-software.bin`.
