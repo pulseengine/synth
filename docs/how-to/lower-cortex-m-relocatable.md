@@ -24,8 +24,13 @@ segment and one global with a nonzero initializer:
 <a id="compile"></a>
 ## Compile
 
-```console
-$ synth compile counter.wat -t cortex-m7dp --cortex-m --relocatable --embedder-data-init --embedder-global-init -o counter.o
+<!-- snippet:lower-cortex-m-relocatable command -->
+```sh
+synth compile counter.wat -t cortex-m7dp --cortex-m --relocatable --embedder-data-init --embedder-global-init -o counter.o
+```
+
+<!-- snippet:lower-cortex-m-relocatable output -->
+```text
 Compiled 1 functions to counter.o
   Total code size: 24 bytes
   ELF size: 452 bytes
@@ -57,8 +62,13 @@ A relocatable object cannot initialize memory or globals itself. Without the
 flags, synth refuses rather than emit code that would read whatever the target
 memory holds:
 
-```console
-$ synth compile counter.wat -t cortex-m7dp --cortex-m --relocatable -o counter.o
+<!-- snippet:lower-cortex-m-relocatable-refused command -->
+```sh
+synth compile counter.wat -t cortex-m7dp --cortex-m --relocatable -o counter.o
+```
+
+<!-- snippet:lower-cortex-m-relocatable-refused output -->
+```text
 Error: module carries 1 active data segment(s), but the ARM relocatable object does not materialize data segments on this path (no code references a __synth_wasm_data region, so no data section is emitted) — a load from the initialized region would silently read whatever the target memory holds at runtime; refusing (#1041). Compile self-contained (drop --relocatable; the multi-function Cortex-M image ships the segments and copies them at reset, #758), use --native-pointer-abi (the region ships as .data), or pass --embedder-data-init to declare that your embedder populates the segments at instantiation. Relocatable data-segment init in the object itself is a documented follow-on (VCR-REACH-002).
 ```
 
