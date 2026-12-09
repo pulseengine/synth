@@ -3155,8 +3155,9 @@ impl ArmEncoder {
                         )
                     }
                 } else {
-                    // 32-bit Thumb-2 ADDS with immediate
-                    self.encode_thumb32_adds(rd, rn, 0)
+                    // 32-bit Thumb-2 ADDS with immediate. #1828: the immediate
+                    // was dropped here (`#0` whatever the operand said).
+                    self.encode_thumb32_adds(rd, rn, flag_setting_imm(op2)?)
                 }
             }
 
@@ -3207,8 +3208,8 @@ impl ArmEncoder {
                         )
                     }
                 } else {
-                    // 32-bit Thumb-2 SUBS with immediate
-                    self.encode_thumb32_subs(rd, rn, 0)
+                    // 32-bit Thumb-2 SUBS with immediate (#1828, as ADDS above).
+                    self.encode_thumb32_subs(rd, rn, flag_setting_imm(op2)?)
                 }
             }
 
@@ -9315,6 +9316,18 @@ fn try_encode_rotated_imm(val: u32) -> Option<(u32, u32)> {
 /// For ARM32 mode, immediates use the rotated-immediate encoding (imm8 ROR 2*rot4).
 /// Panics if an immediate value cannot be represented. Callers that need large
 /// immediates should use MOVW/MOVT instead of Operand2::Imm.
+/// The immediate of a Thumb-2 `ADDS`/`SUBS` whose operand is not a plain
+/// register. A shifted register has no encoding in those arms: refused, not
+/// encoded as `#0`.
+fn flag_setting_imm(op2: &Operand2) -> Result<u32> {
+    match op2 {
+        Operand2::Imm(imm) => Ok(*imm as u32),
+        other => Err(synth_core::Error::synthesis(format!(
+            "Thumb-2 ADDS/SUBS with operand {other:?} is not encoded here (Reg and Imm are)"
+        ))),
+    }
+}
+
 fn encode_operand2(op2: &Operand2) -> Result<(u32, u32)> {
     match op2 {
         Operand2::Imm(val) => {
@@ -13867,6 +13880,62 @@ mod tests {
                 .encode_thumb32_adds(&Reg::R0, &Reg::R0, 0x80)
                 .is_ok()
         );
+    }
+
+    /// #1828: Thumb-2 `ADDS`/`SUBS` with an immediate operand encode THAT
+    /// immediate. Both arms passed a literal 0 to the encoding helper, so
+    /// every immediate came out as `#0`. Expected bytes are GNU as's
+    /// (`adds.w`/`subs.w`, arm-none-eabi-as 2.x, `.cpu cortex-m4`).
+    #[test]
+    fn thumb2_adds_subs_encode_their_immediate_1828() {
+        let enc = ArmEncoder::new_thumb2();
+        let adds = |rd, rn, imm| ArmOp::Adds {
+            rd,
+            rn,
+            op2: Operand2::Imm(imm),
+        };
+        let subs = |rd, rn, imm| ArmOp::Subs {
+            rd,
+            rn,
+            op2: Operand2::Imm(imm),
+        };
+        // (op, first halfword, second halfword)
+        let cases = [
+            (adds(Reg::R2, Reg::R2, 4), 0xF112u16, 0x0204u16),
+            (subs(Reg::R2, Reg::R2, 4), 0xF1B2, 0x0204),
+            (subs(Reg::R0, Reg::R1, 1), 0xF1B1, 0x0001),
+            (adds(Reg::R0, Reg::R0, 0x100), 0xF510, 0x7080),
+            (subs(Reg::R12, Reg::R8, 0xFF), 0xF1B8, 0x0CFF),
+            (adds(Reg::R3, Reg::R5, 0xFF00), 0xF515, 0x437F),
+            (subs(Reg::R7, Reg::R7, 0), 0xF1B7, 0x0700),
+        ];
+        for (op, hw1, hw2) in cases {
+            let mut want = hw1.to_le_bytes().to_vec();
+            want.extend_from_slice(&hw2.to_le_bytes());
+            assert_eq!(enc.encode(&op).unwrap(), want, "{op:?}");
+        }
+        // Not a modified immediate: refused, as before.
+        assert!(enc.encode(&adds(Reg::R0, Reg::R0, 0x101)).is_err());
+        // A shifted-register operand has no encoding in these arms.
+        let shifted = Operand2::RegShift {
+            rm: Reg::R1,
+            shift: ShiftType::LSL,
+            amount: 2,
+        };
+        for op in [
+            ArmOp::Adds {
+                rd: Reg::R0,
+                rn: Reg::R0,
+                op2: shifted.clone(),
+            },
+            ArmOp::Subs {
+                rd: Reg::R0,
+                rn: Reg::R0,
+                op2: shifted,
+            },
+        ] {
+            assert!(enc.encode(&op).is_err(), "{op:?}");
+        }
     }
 
     /// #257: MLA (multiply-accumulate) encodes as MLS without the bit-4 op flag.
