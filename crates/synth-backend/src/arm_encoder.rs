@@ -6053,6 +6053,8 @@ impl ArmEncoder {
                 if !elide_zero_guard {
                     emit_i64_divisor_zero_trap(&mut bytes);
                 }
+                // Both high words zero -> one UDIV (see the helper).
+                let fast_skip = emit_i64_udiv_fast_path(&mut bytes, false);
 
                 // PUSH {R4-R7} - save scratch registers (NO LR — this is inline code)
                 // 16-bit PUSH: 1011 010 M rrrrrrrr where M=0 (no LR), r=R4-R7 = 0xF0
@@ -6165,6 +6167,7 @@ impl ArmEncoder {
                 // Encoding: 1011 1100 1111 0000 = 0xBCF0
                 bytes.extend_from_slice(&0xBCF0u16.to_le_bytes());
 
+                patch_i64_udiv_fast_skip(&mut bytes, fast_skip)?;
                 emit_i64_fixed_abi_exit(&mut bytes, rdlo, rdhi)?;
                 Ok(bytes)
             }
@@ -6332,6 +6335,8 @@ impl ArmEncoder {
                 if !elide_zero_guard {
                     emit_i64_divisor_zero_trap(&mut bytes);
                 }
+                // Both high words zero -> UDIV + MLS (see the helper).
+                let fast_skip = emit_i64_udiv_fast_path(&mut bytes, true);
 
                 // PUSH {R4-R8} - save scratch registers (NO LR — inline code)
                 bytes.extend_from_slice(&0xE92Du16.to_le_bytes());
@@ -6400,6 +6405,7 @@ impl ArmEncoder {
                 bytes.extend_from_slice(&0xE8BDu16.to_le_bytes());
                 bytes.extend_from_slice(&0x01F0u16.to_le_bytes());
 
+                patch_i64_udiv_fast_skip(&mut bytes, fast_skip)?;
                 emit_i64_fixed_abi_exit(&mut bytes, rdlo, rdhi)?;
                 Ok(bytes)
             }
@@ -9088,6 +9094,58 @@ fn emit_i64_fixed_abi_exit(bytes: &mut Vec<u8>, rdlo: &Reg, rdhi: &Reg) -> Resul
             bytes.extend_from_slice(&(0xBC00u16 | (1u16 << i)).to_le_bytes()); // POP {Ri}
         }
     }
+    Ok(())
+}
+
+/// 32-bit fast path of the UNSIGNED i64 `div_u` / `rem_u` expansions.
+///
+/// Emitted after marshaling (dividend in R0:R1, divisor in R2:R3) and after
+/// the zero-divisor trap. When BOTH high words are zero the operation is a
+/// 32-bit unsigned one: `div_u` is `UDIV R0, R0, R2` and `rem_u` is
+/// `UDIV R12, R0, R2; MLS R0, R12, R2, R0`, the high result word R1 being the
+/// zero it already holds. Any other operand pair falls through to the
+/// unchanged 64-iteration long-division core. On this path the low divisor
+/// word is nonzero: the 64-bit divisor is nonzero (trapped just above, or
+/// certified by the fact-spec pass when that guard is elided) and its high
+/// word is zero. R12 is the expansion's own scratch and the flags are already
+/// expansion-clobbered (`nzcv.rs`).
+///
+/// Returns the byte index of the `B.N` placeholder that skips the slow core;
+/// [`patch_i64_udiv_fast_skip`] resolves it once the core has been emitted.
+/// Every core that reaches this Thumb-2 arm has hardware divide (ARMv7-M and
+/// up); ARMv6-M never reaches it (`armv6m_lower` has no rule for these ops).
+fn emit_i64_udiv_fast_path(bytes: &mut Vec<u8>, remainder: bool) -> usize {
+    bytes.extend_from_slice(&0xEA51u16.to_le_bytes()); // ORRS.W R12, R1, R3
+    bytes.extend_from_slice(&0x0C03u16.to_le_bytes());
+    // BNE.N slow — over the fast block and its trailing B.N.
+    let fast_len: u16 = if remainder { 8 } else { 4 };
+    bytes.extend_from_slice(&(0xD100u16 | (fast_len / 2)).to_le_bytes());
+    if remainder {
+        bytes.extend_from_slice(&0xFBB0u16.to_le_bytes()); // UDIV R12, R0, R2
+        bytes.extend_from_slice(&0xFCF2u16.to_le_bytes());
+        bytes.extend_from_slice(&0xFB0Cu16.to_le_bytes()); // MLS R0, R12, R2, R0
+        bytes.extend_from_slice(&0x0012u16.to_le_bytes());
+    } else {
+        bytes.extend_from_slice(&0xFBB0u16.to_le_bytes()); // UDIV R0, R0, R2
+        bytes.extend_from_slice(&0xF0F2u16.to_le_bytes());
+    }
+    let skip = bytes.len();
+    bytes.extend_from_slice(&0xE000u16.to_le_bytes()); // B.N done (patched)
+    skip
+}
+
+/// Resolve the `B.N` emitted by [`emit_i64_udiv_fast_path`] to the current
+/// end of `bytes` (the first byte after the slow core's POP).
+fn patch_i64_udiv_fast_skip(bytes: &mut [u8], skip: usize) -> Result<()> {
+    // B.N target = address of the branch + 4 + imm11 * 2.
+    let delta = bytes.len() - skip - 4;
+    if !delta.is_multiple_of(2) || delta / 2 > 0x3FF {
+        return Err(synth_core::Error::synthesis(
+            "i64 div/rem expansion: fast-path skip out of B.N range",
+        ));
+    }
+    let enc = 0xE000u16 | (delta / 2) as u16;
+    bytes[skip..skip + 2].copy_from_slice(&enc.to_le_bytes());
     Ok(())
 }
 
