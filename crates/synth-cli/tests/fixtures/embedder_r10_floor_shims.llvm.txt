@@ -1,0 +1,64 @@
+
+embedder_r10_floor_shims.o:	file format elf32-littlearm
+
+Disassembly of section .text:
+
+00000000 <boot_ok>:
+       0: f240 0b00    	movw	r11, #0x0
+       4: f2c2 0b01    	movt	r11, #0x2001
+       8: f44f 3a80    	mov.w	r10, #0x10000
+       c: f04f 5000    	mov.w	r0, #0x20000000
+      10: 4681         	mov	r9, r0
+      12: f7ff fffe    	bl	0x12 <boot_ok+0x12>     @ imm = #-0x4
+      16: e7fe         	b	0x16 <boot_ok+0x16>     @ imm = #-0x4
+
+00000018 <boot_small>:
+      18: f248 0a00    	movw	r10, #0x8000
+      1c: f2c0 0a00    	movt	r10, #0x0
+      20: f8df b008    	ldr.w	r11, [pc, #0x8]         @ 0x2c <boot_small+0x14>
+      24: f7ff fffe    	bl	0x24 <boot_small+0xc>   @ imm = #-0x4
+      28: 4770         	bx	lr
+      2a: 00 00        	.short	0x0000
+      2c: 00 00 01 20  	.word	0x20010000
+
+00000030 <boot_lit>:
+      30: 4803         	ldr	r0, [pc, #0xc]          @ 0x40 <boot_lit+0x10>
+      32: 4682         	mov	r10, r0
+      34: 4803         	ldr	r0, [pc, #0xc]          @ 0x44 <boot_lit+0x14>
+      36: 4683         	mov	r11, r0
+      38: f7ff fffe    	bl	0x38 <boot_lit+0x8>     @ imm = #-0x4
+      3c: 4770         	bx	lr
+      3e: 00 00        	.short	0x0000
+      40: 40 0d 03 00  	.word	0x00030d40
+      44: 00 00 01 20  	.word	0x20010000
+
+00000048 <boot_runtime>:
+      48: 4801         	ldr	r0, [pc, #0x4]          @ 0x50 <boot_runtime+0x8>
+      4a: 6800         	ldr	r0, [r0]
+      4c: 4682         	mov	r10, r0
+      4e: 4770         	bx	lr
+      50: 00 00 00 00  	.word	0x00000000
+
+00000054 <boot_branchy>:
+      54: 2001         	movs	r0, #0x1
+      56: 0400         	lsls	r0, r0, #0x10
+      58: b101         	cbz	r1, 0x5c <boot_branchy+0x8> @ imm = #0x0
+      5a: 2010         	movs	r0, #0x10
+      5c: 4682         	mov	r10, r0
+      5e: 4770         	bx	lr
+
+00000060 <boot_two>:
+      60: f44f 3a80    	mov.w	r10, #0x10000
+      64: f7ff fffe    	bl	0x64 <boot_two+0x4>     @ imm = #-0x4
+      68: f240 1a00    	movw	r10, #0x100
+      6c: f7ff fffe    	bl	0x6c <boot_two+0xc>     @ imm = #-0x4
+      70: 4770         	bx	lr
+
+00000072 <boot_shift>:
+      72: 2001         	movs	r0, #0x1
+      74: 0440         	lsls	r0, r0, #0x11
+      76: 4682         	mov	r10, r0
+      78: 4770         	bx	lr
+
+0000007a <run>:
+      7a: 4770         	bx	lr

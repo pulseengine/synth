@@ -547,14 +547,38 @@ impl TranslationValidator {
         offset: u32,
         access_size: u64,
     ) -> Result<ValidationResult, VerificationError> {
+        self.verify_mem_trap_preservation_assuming(arm_ops, offset, access_size, Reg::R10, 0)
+    }
+
+    /// [`Self::verify_mem_trap_preservation`] against the memory size in
+    /// `size_reg` (R10 for memory 0; any register but R0/R1/R12 for a
+    /// memory k, #1619), UNDER THE ASSUMPTION `size >= size_floor`.
+    ///
+    /// The assumption is the embedder obligation that licenses the bounds
+    /// guard's floor form (`R10 >= declared initial size`,
+    /// docs/embedder-abi-relocatable-arm.md). It enters the VC as a
+    /// hypothesis: the proved statement is
+    /// `size >= size_floor  =>  (wasm_trap <=> arm_trap)`, checked as the
+    /// equivalence of the two conditions each conjoined with the hypothesis.
+    /// `size_floor = 0` assumes nothing (`size >= 0` is true of every
+    /// unsigned size), which is the unconditional VC.
+    pub fn verify_mem_trap_preservation_assuming(
+        &self,
+        arm_ops: &[ArmOp],
+        offset: u32,
+        access_size: u64,
+        size_reg: Reg,
+        size_floor: u32,
+    ) -> Result<ValidationResult, VerificationError> {
         let addr = BV::new_const("input_0", 32);
         let value = BV::new_const("input_1", 32);
         let inputs = vec![addr.clone(), value];
 
         let mut state = ArmState::new_symbolic();
         // The WASM-side bound is THE SAME symbol the ARM guard compares
-        // against: R10 = linear-memory size in bytes (shipped ABI).
-        let mem_bound = state.get_reg(&Reg::R10).clone();
+        // against: the size register (R10 = memory 0's size in bytes in the
+        // shipped ABI).
+        let mem_bound = state.get_reg(&size_reg).clone();
         Self::seed_inputs(&mut state, &inputs)?;
         self.arm_encoder
             .encode_sequence_br(arm_ops, &mut state)
@@ -572,7 +596,14 @@ impl TranslationValidator {
             crate::trap::trap_mem_oob(&addr, &BV::from_u64(static_bytes, 32), &mem_bound)
         };
 
-        Ok(Self::condition_verdict(&wasm_trap, &arm_trap))
+        if size_floor == 0 {
+            return Ok(Self::condition_verdict(&wasm_trap, &arm_trap));
+        }
+        let assumed = mem_bound.bvuge(BV::from_u64(u64::from(size_floor), 32));
+        Ok(Self::condition_verdict(
+            &Bool::and(&[&assumed, &wasm_trap]),
+            &Bool::and(&[&assumed, &arm_trap]),
+        ))
     }
 
     /// `i32.trunc_f32_s/u` trap preservation (VCR-VER-002, #166 / #709):
@@ -1346,10 +1377,24 @@ mod tests {
     /// [R11, addr, #offset]`, pinned by the selector unit tests). The full
     /// selector is not used directly because it homes a bare op's address in
     /// an allocator-chosen register, not the gate's `input_0`.
-    fn shipped_software_bounds_ops(wasm_op: &WasmOp) -> Vec<ArmOp> {
-        use synth_synthesis::instruction_selector::InstructionSelector;
+    ///
+    /// `floor` and `trap` are the guard's two shape parameters. Under
+    /// `GuardTrap::Shared` the sequence is closed the way `select_with_stack`
+    /// closes a function: a return, then the trap pad appended by the
+    /// selector's own `append_oob_trap_pad` — so the UDF the proof reasons
+    /// about is the one the selector places, behind an instruction that
+    /// cannot fall into it.
+    fn shipped_guard_ops(
+        wasm_op: &WasmOp,
+        size: Reg,
+        floor: u32,
+        trap: synth_synthesis::instruction_selector::GuardTrap,
+    ) -> Vec<ArmOp> {
+        use synth_synthesis::instruction_selector::{
+            ArmInstruction, GuardTrap, InstructionSelector,
+        };
         use synth_synthesis::rules::MemAddr;
-        let (offset, size) = match wasm_op {
+        let (offset, width) = match wasm_op {
             WasmOp::I32Load { offset, .. } | WasmOp::I32Store { offset, .. } => (*offset, 4u32),
             WasmOp::I32Load16S { offset, .. }
             | WasmOp::I32Load16U { offset, .. }
@@ -1371,9 +1416,338 @@ mod tests {
             WasmOp::I32Store16 { .. } => ArmOp::Strh { rd: Reg::R1, addr },
             other => panic!("not a guarded i32 access: {other:?}"),
         };
-        let mut ops = InstructionSelector::software_bounds_guard(Reg::R0, offset as i32, size);
+        let mut ops = InstructionSelector::software_bounds_guard(
+            size,
+            Reg::R0,
+            offset as i32,
+            width,
+            floor,
+            trap,
+        );
         ops.push(access);
-        ops
+        if trap == GuardTrap::Inline {
+            return ops;
+        }
+        ops.push(ArmOp::Bx { rm: Reg::LR });
+        let mut stream: Vec<ArmInstruction> = ops
+            .into_iter()
+            .map(|op| ArmInstruction {
+                op,
+                source_line: None,
+            })
+            .collect();
+        InstructionSelector::append_oob_trap_pad(&mut stream).expect("a return precedes the pad");
+        stream.into_iter().map(|i| i.op).collect()
+    }
+
+    /// Memory 0's guard with no size assumption, in the direct selector's
+    /// shared-trap form.
+    fn shipped_software_bounds_ops(wasm_op: &WasmOp) -> Vec<ArmOp> {
+        shipped_guard_ops(
+            wasm_op,
+            Reg::R10,
+            0,
+            synth_synthesis::instruction_selector::GuardTrap::Shared,
+        )
+    }
+
+    /// The access's (memarg offset, width in bytes).
+    fn offset_and_width(wasm_op: &WasmOp) -> (u32, u64) {
+        match wasm_op {
+            WasmOp::I32Load { offset, .. } | WasmOp::I32Store { offset, .. } => (*offset, 4),
+            WasmOp::I32Load16S { offset, .. }
+            | WasmOp::I32Load16U { offset, .. }
+            | WasmOp::I32Store16 { offset, .. } => (*offset, 2),
+            WasmOp::I32Load8S { offset, .. }
+            | WasmOp::I32Load8U { offset, .. }
+            | WasmOp::I32Store8 { offset, .. } => (*offset, 1),
+            other => panic!("not a guarded i32 access: {other:?}"),
+        }
+    }
+
+    /// Every load/store width, with zero, small, materialized (not an
+    /// immediate) and 16-bit-overflowing offsets — the family each guard form
+    /// is proved over.
+    fn guarded_access_family() -> Vec<WasmOp> {
+        let mut v = Vec::new();
+        for offset in [0u32, 4, 0xFC, 0x2000, 0x1_2345] {
+            v.extend([
+                WasmOp::I32Load { offset, align: 2 },
+                WasmOp::I32Load8S { offset, align: 0 },
+                WasmOp::I32Load8U { offset, align: 0 },
+                WasmOp::I32Load16S { offset, align: 1 },
+                WasmOp::I32Load16U { offset, align: 1 },
+                WasmOp::I32Store { offset, align: 2 },
+                WasmOp::I32Store8 { offset, align: 0 },
+                WasmOp::I32Store16 { offset, align: 1 },
+            ]);
+        }
+        v
+    }
+
+    /// FORM A (no size assumption), BOTH trap placements: Verified for every
+    /// width and offset class, i.e. `trap <=> addr + offset + size > R10` for
+    /// every address and every memory size — including memories smaller than
+    /// the access and addresses at the top of the address space.
+    #[test]
+    fn full_form_software_bounds_guard_verifies_for_every_width_and_offset() {
+        use synth_synthesis::instruction_selector::GuardTrap;
+        with_verification_context(|| {
+            let validator = TranslationValidator::new();
+            for trap in [GuardTrap::Shared, GuardTrap::Inline] {
+                for wasm_op in &guarded_access_family() {
+                    let ops = shipped_guard_ops(wasm_op, Reg::R10, 0, trap);
+                    assert!(
+                        ops.iter().any(|op| matches!(op, ArmOp::Adds { .. })),
+                        "floor 0 must select the full form"
+                    );
+                    let result = validator.verify_trap_preservation(wasm_op, &ops).unwrap();
+                    assert_eq!(result, ValidationResult::Verified, "{trap:?} {wasm_op:?}");
+                }
+            }
+        });
+    }
+
+    /// FORM A against a memory-k size register (#1619): the same function,
+    /// the size in R3, proved against R3.
+    #[test]
+    fn full_form_software_bounds_guard_verifies_against_a_memory_k_size_register() {
+        use synth_synthesis::instruction_selector::GuardTrap;
+        with_verification_context(|| {
+            let validator = TranslationValidator::new();
+            for wasm_op in &guarded_access_family() {
+                let (offset, width) = offset_and_width(wasm_op);
+                let ops = shipped_guard_ops(wasm_op, Reg::R3, 0, GuardTrap::Shared);
+                let result = validator
+                    .verify_mem_trap_preservation_assuming(&ops, offset, width, Reg::R3, 0)
+                    .unwrap();
+                assert_eq!(result, ValidationResult::Verified, "{wasm_op:?}");
+                // ... and it is NOT a proof about R10: read against the wrong
+                // register the same ops are Invalid.
+                let wrong = validator
+                    .verify_mem_trap_preservation_assuming(&ops, offset, width, Reg::R10, 0)
+                    .unwrap();
+                assert!(
+                    matches!(wrong, ValidationResult::Invalid { .. }),
+                    "{wasm_op:?}: {wrong:?}"
+                );
+            }
+        });
+    }
+
+    /// FORM B is Verified UNDER THE EMBEDDER OBLIGATION `R10 >= floor`, for
+    /// every access with `k = offset + size <= floor`, both trap placements —
+    /// including `k == floor` exactly (the selector's own boundary).
+    #[test]
+    fn floor_form_software_bounds_guard_verifies_under_the_size_assumption() {
+        use synth_synthesis::instruction_selector::GuardTrap;
+        with_verification_context(|| {
+            let validator = TranslationValidator::new();
+            for trap in [GuardTrap::Shared, GuardTrap::Inline] {
+                for wasm_op in &guarded_access_family() {
+                    let (offset, width) = offset_and_width(wasm_op);
+                    let k = offset + width as u32;
+                    for floor in [k, 0x2_0000, u32::MAX] {
+                        let ops = shipped_guard_ops(wasm_op, Reg::R10, floor, trap);
+                        assert!(
+                            !ops.iter().any(|op| matches!(op, ArmOp::Adds { .. })),
+                            "k <= floor must select the floor form"
+                        );
+                        let result = validator
+                            .verify_mem_trap_preservation_assuming(
+                                &ops,
+                                offset,
+                                width,
+                                Reg::R10,
+                                floor,
+                            )
+                            .unwrap();
+                        assert_eq!(
+                            result,
+                            ValidationResult::Verified,
+                            "{trap:?} floor {floor:#x} {wasm_op:?}"
+                        );
+                    }
+                }
+            }
+        });
+    }
+
+    /// RED CONTROL for form B: WITHOUT the assumption the same ops are
+    /// Invalid, and the counterexample is the case the dropped arm covered —
+    /// a memory smaller than the access (`R10 < k`), where `R10 - k` wraps
+    /// and an out-of-bounds address passes the compare.
+    #[test]
+    fn floor_form_software_bounds_guard_is_invalid_without_the_size_assumption() {
+        use synth_synthesis::instruction_selector::GuardTrap;
+        with_verification_context(|| {
+            let validator = TranslationValidator::new();
+            for trap in [GuardTrap::Shared, GuardTrap::Inline] {
+                for wasm_op in &guarded_access_family() {
+                    let (offset, width) = offset_and_width(wasm_op);
+                    let k = i64::from(offset) + width as i64;
+                    let ops = shipped_guard_ops(wasm_op, Reg::R10, 0x2_0000, trap);
+                    let result = validator.verify_trap_preservation(wasm_op, &ops).unwrap();
+                    match result {
+                        ValidationResult::Invalid { counterexample } => {
+                            let size = counterexample
+                                .iter()
+                                .find(|(n, _)| n == "r10")
+                                .map(|(_, v)| *v)
+                                .expect("counterexample must assign the memory size");
+                            assert!(
+                                size < k,
+                                "{trap:?} {wasm_op:?}: the divergence must be a memory \
+                                 smaller than the access (k = {k:#x}), got R10 = {size:#x}"
+                            );
+                        }
+                        other => panic!(
+                            "{trap:?} {wasm_op:?}: the floor form with no size assumption \
+                             must be Invalid, got {other:?}"
+                        ),
+                    }
+                    // A WEAKER assumption than the selector's condition is not
+                    // enough either: `R10 >= k - 1` still admits `R10 < k`.
+                    let weak = validator
+                        .verify_mem_trap_preservation_assuming(
+                            &ops,
+                            offset,
+                            width,
+                            Reg::R10,
+                            (k - 1) as u32,
+                        )
+                        .unwrap();
+                    if k > 1 {
+                        assert!(
+                            matches!(weak, ValidationResult::Invalid { .. }),
+                            "{trap:?} {wasm_op:?}: floor k-1 must not suffice, got {weak:?}"
+                        );
+                    }
+                }
+            }
+        });
+    }
+
+    /// DELIBERATELY WRONG variants of the shipped guard are Invalid: the gate
+    /// does not accept a guard for looking like one. Each is the shipped op
+    /// list with ONE change.
+    #[test]
+    fn wrong_software_bounds_guard_variants_are_invalid() {
+        use synth_synthesis::instruction_selector::GuardTrap;
+        let wasm_op = WasmOp::I32Load {
+            offset: 4,
+            align: 2,
+        };
+        let shipped = |floor| shipped_guard_ops(&wasm_op, Reg::R10, floor, GuardTrap::Shared);
+        let set_cond = |ops: &mut [ArmOp], nth: usize, to: Condition| {
+            let mut seen = 0;
+            for op in ops.iter_mut() {
+                if let ArmOp::Bcc { cond, .. } = op {
+                    if seen == nth {
+                        *cond = to;
+                    }
+                    seen += 1;
+                }
+            }
+            assert!(seen > nth, "variant must change a branch that exists");
+        };
+        let mut variants: Vec<(&str, Vec<ArmOp>, u32)> = Vec::new();
+
+        // Full form: ADDS ; BCS trap ; CMP ; BHI trap.
+        let mut v = shipped(0);
+        v.remove(1);
+        variants.push(("full: carry check missing", v, 0));
+        let mut v = shipped(0);
+        set_cond(&mut v, 1, Condition::GT);
+        variants.push(("full: signed compare (BGT)", v, 0));
+        let mut v = shipped(0);
+        set_cond(&mut v, 1, Condition::HS);
+        variants.push(("full: off by one (BHS traps the last valid address)", v, 0));
+        let mut v = shipped(0);
+        set_cond(&mut v, 0, Condition::LO);
+        variants.push(("full: carry check inverted", v, 0));
+        let mut v = shipped(0);
+        if let ArmOp::Adds { op2, .. } = &mut v[0] {
+            *op2 = Operand2::Imm(7);
+        }
+        variants.push(("full: k one short (end-inclusive)", v, 0));
+        let mut v = shipped(0);
+        if let ArmOp::Cmp { op2, .. } = &mut v[2] {
+            *op2 = Operand2::Reg(Reg::R11);
+        }
+        variants.push(("full: compared against the base, not the size", v, 0));
+
+        // Floor form: SUB ; CMP ; BHI trap — wrong even UNDER the assumption.
+        let floor = 0x1_0000;
+        let mut v = shipped(floor);
+        set_cond(&mut v, 0, Condition::GT);
+        variants.push(("floor: signed compare (BGT)", v, floor));
+        let mut v = shipped(floor);
+        set_cond(&mut v, 0, Condition::HS);
+        variants.push(("floor: off by one (BHS)", v, floor));
+        let mut v = shipped(floor);
+        if let ArmOp::Sub { op2, .. } = &mut v[0] {
+            *op2 = Operand2::Imm(7);
+        }
+        variants.push(("floor: k one short", v, floor));
+
+        with_verification_context(|| {
+            let validator = TranslationValidator::new();
+            // The unmodified lists are Verified — the variants differ from a
+            // passing proof by the one change named.
+            for floor in [0, floor] {
+                let ok = validator
+                    .verify_mem_trap_preservation_assuming(&shipped(floor), 4, 4, Reg::R10, floor)
+                    .unwrap();
+                assert_eq!(ok, ValidationResult::Verified);
+            }
+            for (name, ops, floor) in &variants {
+                let result = validator
+                    .verify_mem_trap_preservation_assuming(ops, 4, 4, Reg::R10, *floor)
+                    .unwrap();
+                assert!(
+                    matches!(result, ValidationResult::Invalid { .. }),
+                    "{name}: must be Invalid, got {result:?}"
+                );
+            }
+        });
+    }
+
+    /// The pad is part of the proof: a shared-trap guard whose trap label is
+    /// missing, or whose function can fall into the trap, is not Verified.
+    #[test]
+    fn shared_trap_placement_is_part_of_the_proof() {
+        use synth_synthesis::instruction_selector::GuardTrap;
+        let wasm_op = WasmOp::I32Load {
+            offset: 0,
+            align: 2,
+        };
+        with_verification_context(|| {
+            let validator = TranslationValidator::new();
+            let good = shipped_guard_ops(&wasm_op, Reg::R10, 0, GuardTrap::Shared);
+            // [.., access, BX LR, Label, UDF]
+            let n = good.len();
+            assert!(matches!(good[n - 3], ArmOp::Bx { .. }));
+
+            // No return before the pad: every in-bounds access falls into the UDF.
+            let mut falls = good.clone();
+            falls.remove(n - 3);
+            let result = validator
+                .verify_trap_preservation(&wasm_op, &falls)
+                .unwrap();
+            assert!(
+                matches!(result, ValidationResult::Invalid { .. }),
+                "fall-through into the trap must be Invalid, got {result:?}"
+            );
+
+            // No pad at all: the branch has no target — a loud decline.
+            let no_pad = &good[..n - 2];
+            assert!(
+                validator
+                    .verify_trap_preservation(&wasm_op, no_pad)
+                    .is_err()
+            );
+        });
     }
 
     /// RED-FIRST: a load with the bounds guard stripped derives trap = false
@@ -1403,39 +1777,16 @@ mod tests {
         });
     }
 
-    /// A byte load's shipped guard is exact for size 1 / offset 0 (it was the
-    /// ONE class the old ADD-computed guard already got right) and stays
-    /// Verified under the #752 wraparound-safe shape.
-    #[test]
-    fn byte_load_software_bounds_guard_preserves_the_trap() {
-        with_verification_context(|| {
-            let validator = TranslationValidator::new();
-            let result = validator
-                .verify_trap_preservation(
-                    &WasmOp::I32Load8U {
-                        offset: 0,
-                        align: 0,
-                    },
-                    &shipped_software_bounds_ops(&WasmOp::I32Load8U {
-                        offset: 0,
-                        align: 0,
-                    }),
-                )
-                .unwrap();
-            assert_eq!(result, ValidationResult::Verified);
-        });
-    }
-
     /// #752 CLOSED (was the pinned `word_load_software_bounds_guard_wraps_at_
     /// address_top` finding): the old shape computed `addr + (offset+size-1)`
     /// in WRAPPING 32-bit arithmetic, so at `addr >= 0x1_0000_0000 -
     /// (offset+size-1)` the end address wrapped small, the BLO guard passed,
     /// and the access escaped below the linear-memory base — the derived gate
     /// exhibited the dropped-trap counterexample at `addr >= 0xFFFF_FFFD`.
-    /// The shipped guard is now the wraparound-safe SUB-from-bound shape
-    /// (`software_bounds_guard`): this asserts the WHOLE class Verified, i.e.
-    /// the divergence is unsatisfiable for EVERY addr including the top of
-    /// the address space.
+    /// The shipped guard still ADDs the constant to the address, but branches
+    /// on the CARRY before it compares the sum: this asserts the WHOLE class
+    /// Verified, i.e. the divergence is unsatisfiable for EVERY addr
+    /// including the top of the address space.
     #[test]
     fn word_load_software_bounds_guard_survives_the_address_top_752() {
         with_verification_context(|| {
@@ -1460,105 +1811,37 @@ mod tests {
         });
     }
 
-    /// #752: every guarded access width and a non-zero static offset verify —
-    /// the wrap escape was specifically the multi-byte / non-zero-offset
-    /// class, so gate the whole family (loads via the shipped selector).
-    #[test]
-    fn all_load_widths_software_bounds_guard_verify_752() {
-        let cases: Vec<WasmOp> = vec![
-            WasmOp::I32Load {
-                offset: 4,
-                align: 2,
-            },
-            WasmOp::I32Load8S {
-                offset: 3,
-                align: 0,
-            },
-            WasmOp::I32Load8U {
-                offset: 1,
-                align: 0,
-            },
-            WasmOp::I32Load16S {
-                offset: 2,
-                align: 1,
-            },
-            WasmOp::I32Load16U {
-                offset: 0,
-                align: 1,
-            },
-        ];
-        with_verification_context(|| {
-            let validator = TranslationValidator::new();
-            for wasm_op in &cases {
-                let result = validator
-                    .verify_trap_preservation(wasm_op, &shipped_software_bounds_ops(wasm_op))
-                    .unwrap();
-                assert_eq!(result, ValidationResult::Verified, "{wasm_op:?}");
-            }
-        });
-    }
-
-    /// #752: the store guards use the same `software_bounds_guard` prefix —
-    /// all three widths, with non-zero static offsets on the subword forms.
-    #[test]
-    fn store_software_bounds_guard_verifies_752() {
-        let cases: Vec<WasmOp> = vec![
-            WasmOp::I32Store {
-                offset: 0,
-                align: 2,
-            },
-            WasmOp::I32Store8 {
-                offset: 5,
-                align: 0,
-            },
-            WasmOp::I32Store16 {
-                offset: 3,
-                align: 1,
-            },
-        ];
-        with_verification_context(|| {
-            let validator = TranslationValidator::new();
-            for wasm_op in &cases {
-                let result = validator
-                    .verify_trap_preservation(wasm_op, &shipped_software_bounds_ops(wasm_op))
-                    .unwrap();
-                assert_eq!(result, ValidationResult::Verified, "{wasm_op:?}");
-            }
-        });
-    }
-
-    /// #752: a static offset past the SUBW imm12 reach takes the MOVW
-    /// materialization arm of the guard — Verified, i.e. the register-built
-    /// constant is derived with the same exactness as the immediate form.
-    #[test]
-    fn large_offset_software_bounds_guard_verifies_752() {
-        let wasm_op = WasmOp::I32Load {
-            offset: 0x2000,
-            align: 2,
-        };
-        with_verification_context(|| {
-            let validator = TranslationValidator::new();
-            let result = validator
-                .verify_trap_preservation(&wasm_op, &shipped_software_bounds_ops(&wasm_op))
-                .unwrap();
-            assert_eq!(result, ValidationResult::Verified);
-        });
-    }
-
     /// #752: `offset + size > u32::MAX` can never be in bounds — the guard
     /// degenerates to an unconditional UDF and the gate agrees with WASM's
-    /// always-trap on the class.
+    /// always-trap on the class, for both trap placements and under any
+    /// floor (the floor form is never taken: the UDF is decided first).
     #[test]
     fn offset_overflow_software_bounds_guard_always_traps_752() {
-        let wasm_op = WasmOp::I32Load {
-            offset: u32::MAX,
-            align: 2,
-        };
+        use synth_synthesis::instruction_selector::GuardTrap;
         with_verification_context(|| {
             let validator = TranslationValidator::new();
-            let result = validator
-                .verify_trap_preservation(&wasm_op, &shipped_software_bounds_ops(&wasm_op))
-                .unwrap();
+            for offset in [u32::MAX, u32::MAX - 2] {
+                let wasm_op = WasmOp::I32Load { offset, align: 2 };
+                for trap in [GuardTrap::Shared, GuardTrap::Inline] {
+                    for floor in [0, u32::MAX] {
+                        let ops = shipped_guard_ops(&wasm_op, Reg::R10, floor, trap);
+                        assert_eq!(ops[0], ArmOp::Udf { imm: 0 });
+                        let result = validator
+                            .verify_mem_trap_preservation_assuming(&ops, offset, 4, Reg::R10, floor)
+                            .unwrap();
+                        assert_eq!(result, ValidationResult::Verified, "{trap:?} {floor:#x}");
+                    }
+                }
+            }
+            // The largest k that still fits: offset + 4 == u32::MAX is a real
+            // guard (materialized), not the always-trap.
+            let wasm_op = WasmOp::I32Load {
+                offset: u32::MAX - 4,
+                align: 2,
+            };
+            let ops = shipped_guard_ops(&wasm_op, Reg::R10, 0, GuardTrap::Shared);
+            assert!(ops.len() > 2);
+            let result = validator.verify_trap_preservation(&wasm_op, &ops).unwrap();
             assert_eq!(result, ValidationResult::Verified);
         });
     }

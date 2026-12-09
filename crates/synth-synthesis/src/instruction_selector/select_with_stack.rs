@@ -84,6 +84,10 @@ impl InstructionSelector {
         // a panic deep in the selector's pop sequence (see PR #117).
         synth_core::wasm_stack_check::check_no_underflow(wasm_ops)?;
 
+        // This entry point ends every function in an epilogue and appends the
+        // shared out-of-bounds trap behind it (below).
+        self.guard_trap = GuardTrap::Shared;
+
         // `--native-pointer-abi`: which memory-0 values are wasm statics is
         // decided ONCE per module by the provenance pass
         // (`synth_core::npa_multi_memory::Provenance::memory0_plan`,
@@ -3947,8 +3951,11 @@ impl InstructionSelector {
                     }
                     let sym = Self::wasm_data_symbol(*memory);
                     // #1619: under `software`, memory 0's exact access guard
-                    // (`software_bounds_guard_against`) with `base` holding
+                    // (`software_bounds_guard`) with `base` holding
                     // `__synth_mem_size_k`, before `base` becomes the address.
+                    // Full form: `__synth_mem_size_k` IS memory k's declared
+                    // size, so the floor form would be sound, but the selector
+                    // is handed memory k's page COUNT, not its byte size.
                     let width = synth_core::proven_safe::access_width(inner_op).unwrap_or(0);
                     let software = matches!(self.bounds_check, BoundsCheckConfig::Software);
                     let size_sym = Self::mem_size_symbol(*memory);
@@ -3963,11 +3970,13 @@ impl InstructionSelector {
                                 symbol: size_sym.clone(),
                                 addend: 0,
                             }];
-                            g.extend(Self::software_bounds_guard_against(
+                            g.extend(Self::software_bounds_guard(
                                 base,
                                 addr,
                                 offset as i32,
                                 width,
+                                0,
+                                GuardTrap::Shared,
                             ));
                             cf.add_instructions(g.len());
                             out.extend(g.into_iter().map(|op| ArmInstruction {
@@ -9690,6 +9699,9 @@ impl InstructionSelector {
             },
             source_line: None,
         });
+        // The one out-of-line UDF every `--safety-bounds software` guard of
+        // this function branches to, behind the return above.
+        Self::append_oob_trap_pad(&mut instructions)?;
 
         // #581 defensive invariant: no reload of a never-stored spill slot may
         // leave the selector (see `assert_spill_reloads_have_stores`).

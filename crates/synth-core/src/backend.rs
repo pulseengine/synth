@@ -587,6 +587,34 @@ impl CompileConfig {
         }
     }
 
+    /// The lower bound an ARM compile ASSUMES for R10, memory 0's size in
+    /// bytes, when it emits `--safety-bounds software` guards: the guard for
+    /// an access of `k <= floor` bytes omits the "memory smaller than k" arm.
+    ///
+    /// Non-zero only for an ARM `--relocatable` object without
+    /// `--native-pointer-abi`, where it is memory 0's DECLARED initial size
+    /// and `R10 >= declared initial size` is an EMBEDDER OBLIGATION
+    /// (docs/embedder-abi-relocatable-arm.md, recorded in the safety manifest
+    /// as `embedder_r10_min_bytes`, checked by `synth verify-embedder`).
+    /// Everywhere else it is 0 — no assumption, the full guard: a
+    /// self-contained image's R10 is set by synth's own startup, an imported
+    /// memory 0 leaves `linear_memory_bytes` at 0 on ARM, and under the
+    /// native-pointer ABI R10 does not bound the pointers an access uses.
+    ///
+    /// SINGLE SOURCE: the ARM backend hands this to the selector and the CLI
+    /// writes it into the manifest, so the assumption the code was compiled
+    /// under and the obligation the embedder is told are one number.
+    pub fn arm_memory0_size_floor(&self) -> u32 {
+        if self.relocatable
+            && !self.native_pointer_abi
+            && self.effective_safety_bounds() == SafetyBounds::Software
+        {
+            self.linear_memory_bytes
+        } else {
+            0
+        }
+    }
+
     /// The config for compiling `func` of `module`: this config with every
     /// PER-FUNCTION field set for that function (#1745).
     ///

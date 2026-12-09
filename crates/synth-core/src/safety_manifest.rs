@@ -55,6 +55,17 @@ pub struct SafetyManifest {
     /// "embedder-page-protection"` and `"embedder_window_bytes"`. `None` omits
     /// all of it, so every other manifest is byte-identical to before.
     pub embedder_window_bytes: Option<u64>,
+    /// The embedder obligation an ARM `--relocatable --safety-bounds software`
+    /// object was compiled under: R10 (memory 0's size in bytes) is AT LEAST
+    /// this many bytes — memory 0's declared initial size
+    /// (`CompileConfig::arm_memory0_size_floor`). The bounds guard of an
+    /// access no larger than this omits its "memory smaller than the access"
+    /// arm, so an R10 below it turns out-of-bounds accesses into silent
+    /// reads/writes instead of traps. `synth verify-embedder
+    /// --safety-manifest` checks a boot shim against it. `None` (no such
+    /// assumption was compiled in) omits the key, so every other manifest is
+    /// byte-identical to before.
+    pub embedder_r10_min_bytes: Option<u32>,
 }
 
 /// RQ-92-EMBEDPROT (#1811): the `safety_bounds` value a manifest records for
@@ -102,6 +113,9 @@ impl SafetyManifest {
         if let Some(window) = self.embedder_window_bytes {
             out.push_str(",\n  \"memory_protection\": \"embedder-page-protection\"");
             out.push_str(&format!(",\n  \"embedder_window_bytes\": {window}"));
+        }
+        if let Some(floor) = self.embedder_r10_min_bytes {
+            out.push_str(&format!(",\n  \"embedder_r10_min_bytes\": {floor}"));
         }
         out.push_str("\n}\n");
         out
@@ -161,7 +175,32 @@ mod tests {
             linear_memory_bytes: 65536,
             mpu_programming: Some("embedder".to_string()),
             embedder_window_bytes: None,
+            embedder_r10_min_bytes: None,
         }
+    }
+
+    /// The R10 floor is recorded exactly when one was compiled in, and its
+    /// absence leaves the manifest's bytes alone.
+    #[test]
+    fn json_records_the_r10_floor_only_when_assumed() {
+        let base = SafetyManifest {
+            safety_bounds: SafetyBounds::Software,
+            mpu_programming: None,
+            ..sample()
+        };
+        assert!(!base.to_json().contains("embedder_r10_min_bytes"));
+        let floored = SafetyManifest {
+            embedder_r10_min_bytes: Some(65536),
+            ..base.clone()
+        };
+        let json = floored.to_json();
+        assert!(json.ends_with(
+            "\"linear_memory_bytes\": 65536,\n  \"embedder_r10_min_bytes\": 65536\n}\n"
+        ));
+        assert_eq!(
+            json.replace(",\n  \"embedder_r10_min_bytes\": 65536", ""),
+            base.to_json()
+        );
     }
 
     #[test]

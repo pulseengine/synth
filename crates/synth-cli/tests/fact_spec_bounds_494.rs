@@ -15,9 +15,10 @@
 //! 8 software-guarded accesses over a 16 B task-record array):
 //!
 //! - flag OFF + facts present → byte-identical to baseline (no consumer);
-//! - flag ON + proven `slot ∈ [0, 63]` → all EIGHT guard UDFs are GONE and
-//!   `poll` shrinks by 80 B (184 → 104 B — each guard is ADD.w 4 B + CMP
-//!   2 B + BLO 2 B + UDF 2 B), one ADMIT certificate line per site;
+//! - flag ON + proven `slot ∈ [0, 63]` → all EIGHT guards and their shared
+//!   UDF are GONE and `poll` shrinks by 94 B (180 → 86 B — each guard is
+//!   ADDS.W 4 B + BCS 2 B + CMP 2 B + BHI 2 B, plus one 2 B UDF for the
+//!   function), one ADMIT certificate line per site;
 //! - flag ON + a bound admitting OOB (`slot ∈ [0, 8192]`) → Sat, loud
 //!   decline, byte-identical (the guard is restored by the OBLIGATION, not
 //!   by prudence);
@@ -199,7 +200,25 @@ impl Compiled {
     }
 }
 
-const UDF0: u16 = 0xDE00; // the software bounds-guard trap (#377 inline UDF)
+const UDF0: u16 = 0xDE00; // the software bounds-guard trap (one per function)
+
+/// Guards standing in a function's bytes, counted by the instruction each one
+/// opens with on this (self-contained, no R10 floor) build:
+/// `ADDS.W ip, rN, #k`, or `ADDS.W ip, rN, ip` for a materialized `k`.
+fn guards(bytes: &[u8]) -> usize {
+    let hw: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&c| u16::from_le_bytes(c))
+        .collect();
+    hw.windows(2)
+        .filter(|w| {
+            (w[0] & 0xFBF0 == 0xF110 && w[1] & 0x8F00 == 0x0C00)
+                || (w[0] & 0xFFF0 == 0xEB10 && w[1] == 0x0C0C)
+        })
+        .count()
+}
 
 /// Flag OFF is byte-identical to baseline even with facts present.
 #[test]
@@ -215,9 +234,9 @@ fn flag_off_with_facts_is_byte_identical_494() {
 }
 
 /// THE BOUNDS-ELISION GATE (byte evidence): under `slot ∈ [0, 63]` all eight
-/// software bounds guards are certificate-elided — the UDFs vanish and the
-/// function sheds exactly 8 × 16 B of guard code (#390's `guard_bool` class;
-/// the #752 wraparound-safe guard is 16 B).
+/// software bounds guards are certificate-elided — the shared UDF vanishes
+/// and the function sheds exactly 8 × 10 B + 2 B of guard code (#390's
+/// `guard_bool` class).
 #[test]
 fn proven_slot_bound_elides_all_eight_guards_494() {
     let base = fixture_wasm();
@@ -225,15 +244,12 @@ fn proven_slot_bound_elides_all_eight_guards_494() {
     let b = compile(&base, "proven_base", false, true);
     let s = compile(&facts, "proven_spec", true, true);
 
-    // Baseline guard census: eight inline guards, one per access — the #752
-    // wraparound-safe shape carries TWO UDF arms per guard (bound < k, and
-    // addr > bound - k).
-    assert_eq!(
-        b.halfword_count("poll", UDF0),
-        16,
-        "baseline guards present"
-    );
-    assert_eq!(s.halfword_count("poll", UDF0), 0, "all guards elided");
+    // Baseline guard census: eight guards, one per access, counted on the
+    // instruction each opens with, and ONE shared UDF behind the epilogue.
+    assert_eq!(guards(b.func("poll")), 8, "baseline guards present");
+    assert_eq!(b.halfword_count("poll", UDF0), 1, "one shared trap");
+    assert_eq!(guards(s.func("poll")), 0, "all guards elided");
+    assert_eq!(s.halfword_count("poll", UDF0), 0, "and the trap with them");
 
     // The measured byte win — pinned exactly so a regression (or an
     // improvement) shows as a required update, like the size oracle. These are
@@ -257,13 +273,20 @@ fn proven_slot_bound_elides_all_eight_guards_494() {
     // 128 + 4 + 8 = 140. Execution evidence on the new bytes:
     // fact_spec_bounds_494_differential.py (1024-case in-bounds sweep vs
     // wasmtime + retained-trap + decline + RED force-admit legs).
+    //
+    // GUARD RESHAPE RE-PIN: 226 -> 180 guarded, 140 -> 94. The guard is now
+    // `ADDS.W ip, addr, #k; BCS trap; CMP ip, sl; BHI trap` (10 B with 16-bit
+    // branches) and the eight share one 2-byte UDF behind the epilogue, so
+    // the guard component is 8 x 10 + 2 = 82 B where it was 8 x 16 = 128 B.
+    // The specialized build (86) and the two guard-free components (4 + 8)
+    // did not move: 82 + 4 + 8 = 94.
     let (b_len, s_len) = (b.func("poll").len(), s.func("poll").len());
-    assert_eq!(b_len, 226, "baseline poll size drifted");
+    assert_eq!(b_len, 180, "baseline poll size drifted");
     assert_eq!(s_len, 86, "specialized poll size drifted");
     assert_eq!(
         b_len - s_len,
-        140,
-        "128 B guard elision (8 guards x 16 B, #752 SUB.W+CMP+BHS+UDF+CMP+BLS+UDF) \
+        94,
+        "82 B guard elision (8 guards x 10 B, ADDS.W+BCS+CMP+BHI, + the 2 B shared UDF) \
          + 4 B shift-mask elision on the specialized poll (#846, default-on) \
          + 8 B #872 colouring improvement on the guard-free lowering (the \
          unguarded floor moved with it)"
@@ -305,7 +328,8 @@ fn oob_admissible_bound_declines_and_restores_guards_byte_identically_494() {
         s.text, b.text,
         "declined build must be byte-identical to baseline"
     );
-    assert_eq!(s.halfword_count("poll", UDF0), 16, "all guards retained");
+    assert_eq!(guards(s.func("poll")), 8, "all guards retained");
+    assert_eq!(s.halfword_count("poll", UDF0), 1, "and their shared trap");
 }
 
 /// Marks without `--safety-bounds software`: nothing to strip — the

@@ -3129,6 +3129,13 @@ jobs:
       - name: embedder reserved-register conformance gate (RQ-62-VERIFYEMBED, #1132)
         # Rationale: docs/ci/repro-sweep-selector-oracle.md#note-5
         run: python scripts/oracle_run.py scripts/repro/verify_embedder_gate_1132.py
+      - name: verify-embedder R10 floor — a boot shim below the declared initial size is REFUSED
+        # The embedder obligation the ARM `--safety-bounds software` guards
+        # assume (R10 >= declared initial size, manifest key
+        # embedder_r10_min_bytes). The test assembles one shim at a time with
+        # the binutils installed above; SYNTH_REQUIRE_ARM_BINUTILS makes their
+        # absence a failure here, so the negative control cannot skip.
+        run: SYNTH_REQUIRE_ARM_BINUTILS=1 cargo test -p synth-cli --test verify_embedder_r10_floor
       - name: a32 i64 execution differential (#615, cortex-r5)
         run: |
           ./target/debug/synth compile scripts/repro/a32_i64_615.wat --target cortex-r5 --all-exports --relocatable --no-optimize -o /tmp/a615.o

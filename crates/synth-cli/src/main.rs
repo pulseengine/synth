@@ -823,6 +823,17 @@ enum Commands {
         /// whose attributes a single ARMv7-M object retags.
         #[arg(short = 't', long, value_name = "TARGET")]
         target: Option<String>,
+
+        /// The safety manifest synth wrote beside a `--safety-bounds software`
+        /// object in this image (`<object>.safety-manifest.json`).
+        /// Repeatable. When it records `embedder_r10_min_bytes` — the
+        /// object's declared initial memory size, which its bounds guards
+        /// ASSUME R10 is at least — every acknowledged write to R10 must be a
+        /// link-time constant no smaller than that, or the image is refused.
+        /// A value this cannot read (loaded from RAM, computed, still
+        /// relocated in an unlinked object) is refused too, and named.
+        #[arg(long, value_name = "MANIFEST")]
+        safety_manifest: Vec<PathBuf>,
     },
 
     /// List available compilation backends and their status
@@ -1215,8 +1226,14 @@ fn main() -> Result<()> {
             input,
             allow_writer,
             target,
+            safety_manifest,
         } => {
-            verify_embedder::verify_embedder_command(&input, allow_writer, target.as_deref())?;
+            verify_embedder::verify_embedder_command(
+                &input,
+                allow_writer,
+                target.as_deref(),
+                &safety_manifest,
+            )?;
         }
         Commands::Backends => {
             backends_command()?;
@@ -2192,6 +2209,17 @@ fn resolve_safety_bounds(
     Ok(resolved)
 }
 
+/// The R10 floor an ARM compile under `config` assumed for its software
+/// bounds guards — the number the backend handed the selector, read from the
+/// same method so the manifest cannot state another one. 0 off ARM.
+fn arm_r10_floor(backend_name: &str, config: &CompileConfig) -> u32 {
+    if backend_name == "arm" {
+        config.arm_memory0_size_floor()
+    } else {
+        0
+    }
+}
+
 /// Emit the `safety-manifest.json` sidecar when any safety knob is active.
 /// Phase 1 only records bounds + division traps; later phases will extend
 /// the schema. Silently no-ops when `safety_bounds == None` (the default,
@@ -2205,6 +2233,9 @@ fn maybe_emit_safety_manifest(
     embedder_mpu: bool,
     // RQ-92-EMBEDPROT (#1811): `Some(window)` under `--embedder-protects`.
     embedder_window_bytes: Option<u64>,
+    // The R10 floor the ARM bounds guards were compiled under
+    // (`CompileConfig::arm_memory0_size_floor`); 0 = none assumed.
+    r10_floor: u32,
 ) -> Result<()> {
     // RQ-92-EMBEDPROT (#1811): an `--embedder-protects` object compiles with
     // `safety_bounds = none` (no inline guard) but ALWAYS gets a manifest —
@@ -2229,6 +2260,7 @@ fn maybe_emit_safety_manifest(
         mpu_programming: (safety_bounds == SafetyBounds::Mpu && embedder_mpu)
             .then(|| "embedder".to_string()),
         embedder_window_bytes,
+        embedder_r10_min_bytes: (r10_floor > 0).then_some(r10_floor),
     };
     let sidecar = SafetyManifest::sidecar_path(elf_path);
     let json = manifest.to_json();
@@ -3352,6 +3384,7 @@ fn compile_command(
         false,
         // ... and `--embedder-protects` (#1811).
         None,
+        arm_r10_floor(backend.name(), &config),
     )?;
 
     // Emit a CycloneDX SBOM when requested. Only possible when synth compiled
@@ -8365,6 +8398,7 @@ fn compile_all_exports(
         linear_mem_bytes,
         embedder_mpu,
         embedder_window_bytes,
+        arm_r10_floor(backend.name(), &config),
     )?;
 
     // Emit a CycloneDX SBOM when requested.

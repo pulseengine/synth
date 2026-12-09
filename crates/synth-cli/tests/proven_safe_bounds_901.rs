@@ -10,7 +10,7 @@
 //!    baseline. Also covered: a wrong `memory_min_bytes`, a wrong schema, a
 //!    malformed file and a missing file. Every one warns and exits 0.
 //! 2. **ABSENCE MEANS "NOT PROVEN", NEVER "UNSAFE"** — a list covering 5 of
-//!    the 8 sites leaves EXACTLY 3 guards standing (80 B = 5 x 16 B saved),
+//!    the 8 sites leaves EXACTLY 3 guards standing (50 B saved),
 //!    and the 3 survivors are precisely the `$raw`-addressed ones. Proven by
 //!    a partial list, not by an empty one.
 //! 3. **A GENUINE ELISION** — the full 8-site list strips every guard and
@@ -60,21 +60,26 @@ const NOT_PROVEN: &[(u32, &str, u32)] = &[
     (35, "i32.store", 4),
 ];
 
-/// MEASURED guard cost on this fixture (cortex-m4, symtab slices). The #752
-/// wraparound-safe guard is NOT a uniform size — the address form differs per
-/// site — so these are the measured partition costs, not a per-site formula:
+/// MEASURED guard cost on this fixture (cortex-m4, symtab slices). The guard
+/// is NOT a uniform size — its branches to the shared trap are 2 or 4 bytes
+/// by distance — so these are the measured partition costs, not a per-site
+/// formula:
 ///
-///   floor (no --safety-bounds)         probe =  94 B, 0 UDF#0
-///   guarded (all 8 sites)              probe = 232 B, 16 UDF#0  => tax 138 B
-///   5 proven elided                    probe = 152 B, 6 UDF#0   => saved  80 B
-///   3 unproven elided (mirror image)   probe = 182 B, 10 UDF#0  => saved  50 B
+///   floor (no --safety-bounds)         probe =  94 B, 0 guards, 0 UDF#0
+///   guarded (all 8 sites)              probe = 186 B, 8 guards, 1 UDF#0  => tax 92 B
+///   5 proven elided                    probe = 136 B, 3 guards, 1 UDF#0  => saved 50 B
+///   3 unproven elided (mirror image)   probe = 154 B, 5 guards, 1 UDF#0  => saved 32 B
 ///
-/// 80 + 50 = 130 < 138: eliding EVERY guard additionally collapses 8 B of
-/// address materialization that survives while any guard remains. Recorded
-/// because it is the honest number, not the flattering one.
-const TAX_ALL_8: usize = 138;
-const SAVED_PROVEN_5: usize = 80;
-const SAVED_UNPROVEN_3: usize = 50;
+/// (Before the guard's trap moved out of line: 232 B guarded, tax 138 B,
+/// two UDF#0 per guard.)
+///
+/// 50 + 32 = 82 < 92: eliding EVERY guard additionally collapses 8 B of
+/// address materialization that survives while any guard remains, and drops
+/// the 2-byte shared trap. Recorded because it is the honest number, not the
+/// flattering one.
+const TAX_ALL_8: usize = 92;
+const SAVED_PROVEN_5: usize = 50;
+const SAVED_UNPROVEN_3: usize = 32;
 
 const UDF0: u16 = 0xDE00;
 
@@ -153,12 +158,32 @@ struct Compiled {
 }
 
 impl Compiled {
-    fn udf_count(&self) -> usize {
+    fn halfwords(&self) -> Vec<u16> {
         self.probe
             .as_chunks::<2>()
             .0
             .iter()
-            .filter(|&&c| u16::from_le_bytes(c) == UDF0)
+            .map(|&c| u16::from_le_bytes(c))
+            .collect()
+    }
+
+    /// `UDF #0` halfwords: the function's ONE shared out-of-bounds trap while
+    /// any guard stands, none once every guard is elided.
+    fn udf_count(&self) -> usize {
+        self.halfwords().iter().filter(|&&h| h == UDF0).count()
+    }
+
+    /// Guards standing, counted by the instruction each one opens with on
+    /// this (self-contained, no R10 floor) build: `ADDS.W ip, rN, #k`
+    /// (`F110|rN`, `0Cxx` with the imm3 bits) or, for a materialized `k`,
+    /// `ADDS.W ip, rN, ip` (`EB10|rN`, `0C0C`).
+    fn guard_count(&self) -> usize {
+        self.halfwords()
+            .windows(2)
+            .filter(|w| {
+                (w[0] & 0xFBF0 == 0xF110 && w[1] & 0x8F00 == 0x0C00)
+                    || (w[0] & 0xFFF0 == 0xEB10 && w[1] == 0x0C0C)
+            })
             .count()
     }
 }
@@ -280,8 +305,10 @@ fn full_proof_reaches_the_unguarded_floor_901() {
     let doc = safe_accesses(&module_hash(), 65536, &all_sites());
     let elided = compile("all8", true, Some(Some(&doc)));
 
-    assert_eq!(guarded.udf_count(), 16, "8 guards x 2 UDF#0 each");
-    assert_eq!(elided.udf_count(), 0, "every guard must be gone");
+    assert_eq!(guarded.guard_count(), 8, "one guard per access");
+    assert_eq!(guarded.udf_count(), 1, "8 guards share ONE trap");
+    assert_eq!(elided.guard_count(), 0, "every guard must be gone");
+    assert_eq!(elided.udf_count(), 0, "and the trap with them");
     assert_eq!(
         elided.probe, floor.probe,
         "a fully proven function must lower EXACTLY like the unguarded floor"
@@ -312,12 +339,13 @@ fn partial_proof_leaves_exactly_the_unproven_guards_901() {
     let part = compile("part", true, Some(Some(&doc)));
 
     assert_eq!(
-        part.udf_count(),
-        6,
-        "3 unproven sites x 2 UDF#0 must survive; got {} — stderr: {}",
-        part.udf_count(),
+        part.guard_count(),
+        3,
+        "the 3 unproven sites' guards must survive; got {} — stderr: {}",
+        part.guard_count(),
         part.stderr
     );
+    assert_eq!(part.udf_count(), 1, "the survivors keep the shared trap");
     assert_eq!(
         guarded.probe.len() - part.probe.len(),
         SAVED_PROVEN_5,
@@ -329,8 +357,8 @@ fn partial_proof_leaves_exactly_the_unproven_guards_901() {
     let mirror_doc = safe_accesses(&module_hash(), 65536, NOT_PROVEN);
     let mirror = compile("part_mirror", true, Some(Some(&mirror_doc)));
     assert_eq!(
-        mirror.udf_count(),
-        10,
+        mirror.guard_count(),
+        5,
         "5 proven sites' guards must survive"
     );
     assert_eq!(
@@ -338,11 +366,12 @@ fn partial_proof_leaves_exactly_the_unproven_guards_901() {
         SAVED_UNPROVEN_3,
         "exactly the 3 unproven sites' guards may vanish in the mirror build"
     );
-    // The two partitions are disjoint and cover all 8 guards (16 UDF pairs)...
-    assert_eq!(part.udf_count() + mirror.udf_count(), 16);
+    // The two partitions are disjoint and cover all 8 guards...
+    assert_eq!(part.guard_count() + mirror.guard_count(), 8);
     // ...though their byte savings sum to LESS than the whole tax: 8 B of
-    // address materialization only collapses once NO guard remains.
-    assert_eq!(SAVED_PROVEN_5 + SAVED_UNPROVEN_3 + 8, TAX_ALL_8);
+    // address materialization only collapses once NO guard remains, and so
+    // does the 2-byte shared trap.
+    assert_eq!(SAVED_PROVEN_5 + SAVED_UNPROVEN_3 + 8 + 2, TAX_ALL_8);
     assert!(
         part.stderr.contains("op indices [9, 11, 14, 17, 22]"),
         "{}",
@@ -385,7 +414,7 @@ fn stale_hash_elides_nothing_and_is_byte_identical_901() {
         stale.text, guarded.text,
         "a stale analysis must not move a single byte"
     );
-    assert_eq!(stale.udf_count(), 16, "every guard must survive");
+    assert_eq!(stale.guard_count(), 8, "every guard must survive");
     assert!(
         stale.stderr.contains("REFUSED — module_sha256 mismatch"),
         "{}",
@@ -480,7 +509,7 @@ fn byte_offsets_instead_of_operator_indices_elide_nothing_loudly_901() {
     let c = compile("keys", true, Some(Some(&doc)));
 
     assert_eq!(c.text, guarded.text, "a wrong key space must move NO bytes");
-    assert_eq!(c.udf_count(), 16);
+    assert_eq!(c.guard_count(), 8);
     assert!(c.stderr.contains("proven-safe: DROP"), "{}", c.stderr);
     assert!(
         c.stderr.contains("out of range") && c.stderr.contains("OPERATOR index"),
@@ -509,9 +538,9 @@ fn width_skew_drops_only_the_skewed_site_901() {
     let doc = safe_accesses(&module_hash(), 65536, &sites);
     let c = compile("w", true, Some(Some(&doc)));
     assert_eq!(
-        c.udf_count(),
-        8,
-        "4 sound sites elide, the width-skewed one keeps its guard (4 guards x 2 UDF)"
+        c.guard_count(),
+        4,
+        "4 sound sites elide, the width-skewed one keeps its guard"
     );
     assert!(
         c.probe.len() > guarded.probe.len() - SAVED_PROVEN_5,

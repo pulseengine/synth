@@ -46,7 +46,7 @@ function.
 | Register | Meaning | Who sets the register | Who chooses the value | Category |
 |---|---|---|---|---|
 | **R11** (`fp`) | Linear-memory (memory 0) base address | Embedder, before any export runs | Embedder | (b) chosen |
-| **R10** (`sl`) | Linear-memory (memory 0) size **in bytes** | Embedder, before any export runs | Embedder (constrained, see below) | (b) chosen |
+| **R10** (`sl`) | Linear-memory (memory 0) size **in bytes** | Embedder, before any export runs | Embedder (constrained, see below: **at least the module's declared initial size**, an obligation under `--safety-bounds software` — "The R10 floor") | (b) chosen |
 | **R9** (`sb`) | Globals-table base address | Embedder, before any export runs | Embedder | (b) chosen |
 | **R12** (`ip`) | Encoder scratch — clobbered freely by emitted code | synth | synth | (a) fixed |
 | **SP** | AAPCS stack | Embedder (entry SP per AAPCS) | Embedder | (b) chosen |
@@ -104,9 +104,10 @@ cortex-m0` (below) refuses a boot shim that still uses an ARMv7-M encoding.
      `select_with_stack.rs:7282-7295` — "addresses are R11-relative; R10 =
      size in bytes");
   3. every per-access guard under `--safety-bounds software|mask`
-     (`software_bounds_guard`, `instruction_selector.rs:7040`;
-     `mask_effective_address`, `:6931` — mask mode derives `size-1` from R10
-     per access, #651).
+     (`InstructionSelector::software_bounds_guard` and
+     `mask_effective_address`, `instruction_selector.rs` — mask mode derives
+     `size-1` from R10 per access, #651). The software guard has two forms,
+     and one of them ASSUMES a lower bound on R10: see "The R10 floor" below.
   `memory.grow` **never writes R10**: it is emitted as a constant `-1`
   (`MVN rd, #0`, `arm_encoder.rs:3834-3846` Thumb-2, `:1780-1785` A32) —
   memory cannot grow, so R10 is constant for the life of the process.
@@ -155,6 +156,70 @@ Per-call re-establishment is therefore unnecessary but harmless.
   accesses against R10 at all (the CLAUDE.md compliance envelope; pinned by
   `SYNTH-SAFETY-BOUNDS-DEFAULT-ENVELOPE`) — an OOB access reads/writes
   whatever sits at `R11 + addr`.
+
+### The R10 floor: `R10 >= declared initial size` (an obligation under `software`)
+
+**Under `--safety-bounds software`, R10 MUST be at least memory 0's declared
+initial size in bytes** (`initial_pages x page_bytes`, the number the object's
+safety manifest records as `embedder_r10_min_bytes`). Larger is allowed, as
+before. Smaller is not merely "a smaller memory": it makes some out-of-bounds
+accesses **not trap**.
+
+Why. The guard of an access of `k = memarg offset + access width` bytes traps
+iff `addr + k > R10`, in exact arithmetic. Its general form is
+
+```
+adds  ip, addr, #k      ; ip = addr + k
+bcs   <trap>            ; the sum left 32 bits: out of bounds
+cmp   ip, sl            ; addr + k  vs  R10
+bhi   <trap>
+```
+
+and that form is right for ANY R10. When `k` is no larger than the declared
+initial size, synth emits the shorter
+
+```
+sub   ip, sl, #k        ; ip = R10 - k
+cmp   addr, ip
+bhi   <trap>
+```
+
+which is the same condition **only if `R10 - k` does not wrap, i.e. if
+`R10 >= k`**. synth knows `k <= declared initial size`; that R10 is at least
+the declared initial size is what you provide. With `R10 < k` the subtraction
+wraps to a huge value, every address passes the compare, and the access
+reads or writes `R11 + addr` unchecked. Measured
+(`crates/synth-oracle/tests/arm_bounds_guard_oracle.rs`): a one-page module
+run with `R10 = 2` performs a 4-byte load at address 0 without trapping; the
+same access in an object compiled under no floor traps.
+
+`<trap>` is one `udf #0` per function, placed after its last instruction;
+both branches are not taken on an in-bounds access.
+
+What is and is not under the obligation:
+
+- **It applies to** an ARM `--relocatable --safety-bounds software` object
+  whose memory 0 is DEFINED by the module, compiled without
+  `--native-pointer-abi`. Its manifest carries `embedder_r10_min_bytes`.
+- **It does not apply when the manifest has no `embedder_r10_min_bytes`**: an
+  imported memory 0 (the module does not state its size to the ARM backend),
+  `--safety-bounds none|mask|mpu`, a self-contained image (R10 is set by
+  synth's own startup). Those objects contain only the general form.
+- **Accesses larger than the floor** (`k` above the declared initial size)
+  keep the general form in the same object, and so does a `k` between 4096
+  and the floor that the `adds` encodes as an immediate.
+- **Memory k > 0** (`__synth_mem_size_k`, #1619) always gets the general
+  form. `__synth_mem_size_k` IS memory k's declared size, a link-time
+  constant synth itself emits, so nothing is asked of you there.
+- **R10 never changes** (`memory.grow` returns -1 and writes nothing), so
+  meeting the floor once, before the first export, meets it for good.
+
+This was already implied by "reserve at least the declared initial memory and
+state the reserved size in R10" above, and `--proven-safe` elisions have
+always relied on the same floor (scry proves accesses in bounds against the
+declared minimum). It is now load-bearing on every guarded access, so it is
+stated, recorded and checked: `synth verify-embedder --safety-manifest`
+(below) refuses a boot shim that sets R10 below it.
 - **Globals table (at R9):** size is the sum of the module's global slot
   widths — 4 bytes for i32/f32, 8 for i64/f64, 16 for v128, laid out densely
   in declaration order (`global_slot_width` / `global_slot_offset`,
@@ -711,8 +776,9 @@ loud-skipped every memory-k access, because both guards read R10 — **memory
 `__synth_mem_size_k`**: every lowered memory-k op (the i32/i64 load/store
 families, the f32/f64 loads and stores (#1673), `memory.fill`, `memory.copy`
 in either direction) loads it through
-an `R_ARM_ABS32` literal and runs memory 0's guard against it, trapping with
-an inline `UDF`. A bulk op checks every side's whole range before its loop
+an `R_ARM_ABS32` literal and runs memory 0's guard against it (always the
+general form, see "The R10 floor"), trapping at the function's `UDF`. A bulk
+op checks every side's whole range before its loop
 writes a byte (`dst+len`, and `src+len` for a copy: overflow or `> size`
 traps, `== size` is in bounds), so an out-of-bounds fill or copy writes
 nothing, as WebAssembly requires. The memory-0 side of a cross-memory copy is
@@ -1013,6 +1079,7 @@ wrong value on a control loop, not a build error.
 
 ```
 synth verify-embedder <elf> [--allow-writer <symbol>]... [--target <core>]
+                            [--safety-manifest <object>.safety-manifest.json]...
 ```
 
 REFUSES (exit nonzero, each site named) when any instruction in the given
@@ -1070,6 +1137,72 @@ is the point of checking bytes instead of build flags. The check's own
 discrimination is CI-pinned: `scripts/repro/verify_embedder_gate_1132.py`
 refuses a real 4-shape clobbering object (naming all three registers) and
 accepts conforming, acknowledged, and synth-emitted images on every run.
+
+### The R10 floor leg: `--safety-manifest`
+
+The register scan knows WHERE R10 is written. With the safety manifest of a
+`--safety-bounds software` object in the image, it also checks WHAT is
+written against the floor that object was compiled under
+(`embedder_r10_min_bytes`, see "The R10 floor"):
+
+```
+synth verify-embedder firmware.elf --allow-writer Reset_Handler \
+      --safety-manifest app.safety-manifest.json
+```
+
+```
+verify-embedder REFUSED: firmware.elf — R10 (memory 0's size in bytes) is not shown to be at least 65536 bytes ...
+  <Reset_Handler> 8004: `movt sl, #0` — sets R10 = 32768 (0x8000) bytes, BELOW the object's declared initial memory size 65536 (0x10000)
+  with R10 below the floor, out-of-bounds accesses can go UNTRAPPED; set R10 to the reserved size (>= the declared initial size) with a constant this check can read
+```
+
+Every write to R10 inside an `--allow-writer` symbol must leave a **link-time
+constant no smaller than the floor** (the largest floor, if several manifests
+are given). The value is read by constant propagation over the establishment
+symbol's disassembly:
+
+- **Read:** `movw`/`movt`, `mov`/`movs`/`mov.w #imm`, `mvn #imm`, a register
+  move from a register holding a known constant, `lsl(s)`/`add(s)`/`sub(s)`
+  by an immediate (the ARMv6-M way of building a constant in a low register),
+  and a PC-relative literal load (`ldr rX, =value`; the word is read from the
+  ELF). A write the very next instruction overwrites (`movw` then `movt`) is
+  never observed by an export and is not judged.
+- **Refused as unchecked, by name** — never passed: a value loaded from RAM
+  or a peripheral, an arithmetic result of anything but the forms above, a
+  `pop`/`ldm`, a value that reaches the write on only some paths (every
+  branch target inside the symbol forgets all register values; a call
+  forgets R0-R3 and R12), a symbol with an indirect jump, and an instruction
+  or literal that still carries a relocation (an unlinked object: check the
+  linked image, where the linker has written the value).
+- **No write to R10 in any acknowledged symbol** is refused too: there is
+  nothing to judge.
+
+**What it cannot see** — the residue, named:
+
+- **A size that is not a link-time constant.** If your boot code computes the
+  reservation at run time (heap probing, a value from a bootloader, a
+  variable), this leg cannot show the floor holds and refuses. There is no
+  waiver flag: run the scan without `--safety-manifest` (the output then says
+  `R10 floor: NOT CHECKED`) and carry the obligation yourself.
+- **Writes outside `--allow-writer` symbols** are refused by the register
+  scan before this leg runs; a context switch restoring R10 from memory is
+  the runtime-value case above.
+- **A jump into the middle of the establishment symbol from another
+  symbol.** Paths are followed inside the symbol only; the constant read at a
+  write assumes control reached it from the symbol's own entry.
+- **Whether R10 is the size you actually reserved**, and whether the region
+  at R11 is really that large. The floor is a lower bound on a register, not
+  a check of your memory map.
+- **Which objects are in the image.** The floor comes from the manifests you
+  pass; a `software` object whose manifest you leave out is not checked.
+- It inherits every bound of the register scan above (code outside the ELF,
+  objdump's code/data separation).
+
+Pinned: `verify_embedder.rs` unit tests (both objdump renderings of real
+`arm-none-eabi-as` output, `tests/fixtures/embedder_r10_floor_shims.*`), and
+`crates/synth-cli/tests/verify_embedder_r10_floor.rs`, which assembles one
+shim at a time and runs the CLI: R10 below the declared initial size is
+refused, equal and larger are accepted.
 
 ### The ARMv6-M leg: `--target cortex-m0` / `cortex-m0plus` (#1741)
 
@@ -1133,4 +1266,6 @@ With the default `--safety-bounds none` there is no OOB trap on this path —
 see the "Compliance envelope" section of `CLAUDE.md`. `--safety-bounds
 software|mask` make the guards above real and make R10 load-bearing on every
 memory-0 access; on a multi-memory object `software` also guards memory k
-against `__synth_mem_size_k`, and `mask` refuses memory k (#1619).
+against `__synth_mem_size_k`, and `mask` refuses memory k (#1619). `software`
+additionally makes `R10 >= declared initial size` an obligation ("The R10
+floor"): below it, guarded accesses stop trapping.

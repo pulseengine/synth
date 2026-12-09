@@ -2237,9 +2237,39 @@ claims:
         # I64ARGS (#1785, #929): 21422 -> 21521 (+99), waived below; chained
         # after M0I32's, re-derived on the tree rebased onto #1790.
         # CALL10 (#1791, Refs #1785): 21521 -> 21566, waived below.
-        value: 21566
+        # GUARDRESHAPE (bounds guard, measured on base 65b1f892): 21566 ->
+        # 21677, waived below.
+        value: 21677
         baseline: 17897
         waivers:
+          - to: 21677
+            reason: >-
+              GUARDRESHAPE: 21566 -> 21677 (+111, measured after cargo fmt on
+              base 65b1f892 = main c840aef4 + the ADDS/SUBS immediate encoder
+              fix). The `--safety-bounds software` guard gains a second form
+              and a second trap placement in the ONE function that emits it:
+              `software_bounds_guard` now takes the size register, a size floor
+              and the trap placement, so `software_bounds_guard_against` is
+              DELETED (two entry points -> one) and the eight generator sites
+              lost their duplicated 6-line comment (-40). What grew is new
+              decision surface with no hand-written twin: the full form
+              `ADDS; BCS trap; CMP; BHI trap` (4 instructions, no taken branch
+              in bounds, replacing 5 instructions and two taken branches), the
+              floor form `SUB; CMP; BHI trap` taken under the R10 >= declared
+              initial size embedder obligation, the shared out-of-line trap
+              (`OOB_TRAP_LABEL`, `append_oob_trap_pad`, refused behind an
+              instruction that can fall through), and the two immediate
+              predicates the form choice needs, pinned against the encoder's
+              own tables. No wildcard arm added (selector_wildcard_arms_code
+              holds at 52). Proved: synth-verify's trap gate takes this
+              function's op lists and proves trap <=> addr+offset+size > size
+              for both forms and both placements (the floor form under the
+              stated assumption, Invalid without it, nine one-change variants
+              Invalid). Executed: crates/synth-oracle/tests/
+              arm_bounds_guard_oracle.rs (2,135 in-bounds and 17,511 trapping
+              calls against exact arithmetic, 1,674 against kiln). The
+              bulk-memory lane (branch perf-bulk-word-1828) moves this same
+              pin from the same base; whichever lands second re-derives it.
           - to: 21566
             reason: >-
               CALL10 (Refs #1785; regression found after #1791 merged):
@@ -3828,7 +3858,10 @@ claims:
         # No waiver.
         # CALL10 (#1791): 32680 -> 32725, +45 code (waived on
         # selector_lines_code), no test-module change. No waiver.
-        value: 32725
+        # GUARDRESHAPE: 32725 -> 33059: +111 code (waived on
+        # selector_lines_code) and +223 test module (the guard-shape, floor,
+        # trap-pad and immediate-predicate unit tests). No waiver.
+        value: 33059
       # RQ-58-WILDCARD's real denominator, and THE directed wildcard pin. 62
       # absorbing arms are in the lowering code; the other 43 of the plan's 105
       # are assertion helpers in the test module, where a `_ =>` is not a
@@ -5261,23 +5294,23 @@ claims:
   # ---------------------------------------------------------------------------
   - id: SYNTH-PROVEN-SAFE-901-MEASURED
     doc: crates/synth-memory/src/bounds.rs
-    text: "138 B (+147 %) and 40 instructions"
+    text: "92 B (+98 %) and 32 instructions"
     evidence:
       - kind: verbatim
-        text: "recovers 80 B (58 % of the tax)"
+        text: "recovers 50 B (54 % of the tax)"
       - kind: file-exists
         path: crates/synth-cli/tests/proven_safe_bounds_901.rs
       - kind: file-exists
         path: scripts/repro/proven_safe_bounds_901_differential.py
       - kind: file-exists
         path: scripts/repro/proven_safe_bounds_901.wat
-      # The doc's 138 B tax and 80 B recovery ARE the gate's constants.
+      # The doc's 92 B tax and 50 B recovery ARE the gate's constants.
       - kind: count-eq
-        pattern: "const TAX_ALL_8: usize = 138;"
+        pattern: "const TAX_ALL_8: usize = 92;"
         glob: "crates/synth-cli/tests/proven_safe_bounds_901.rs"
         expect: 1
       - kind: count-eq
-        pattern: "const SAVED_PROVEN_5: usize = 80;"
+        pattern: "const SAVED_PROVEN_5: usize = 50;"
         glob: "crates/synth-cli/tests/proven_safe_bounds_901.rs"
         expect: 1
       # Fail-closed is the deliverable: the refusal must stay in the ingestion.

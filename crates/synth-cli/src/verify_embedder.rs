@@ -948,11 +948,502 @@ fn verify_armv6m(input: &Path, bytes: &[u8], why: &str) -> Result<()> {
     )
 }
 
+// ---------------------------------------------------------------------------
+// The R10 floor leg.
+//
+// An ARM `--relocatable --safety-bounds software` object is compiled under an
+// embedder obligation: R10, memory 0's size in bytes, is AT LEAST the
+// module's declared initial size (`embedder_r10_min_bytes` in the object's
+// safety manifest). The bounds guard of an access no larger than that omits
+// its "memory smaller than the access" arm, so a boot shim that sets R10
+// below the floor turns out-of-bounds accesses into silent reads and writes.
+//
+// The register scan above knows WHERE R10 is written. This leg evaluates WHAT
+// is written, for the writes it acknowledges (`--allow-writer`), with a
+// constant propagation over the establishment symbol's disassembly:
+//
+//   movw/movt, mov/movs/mov.w #imm, mvn #imm, register moves,
+//   lsl(s)/add(s)/sub(s) by an immediate, and a PC-relative literal load
+//   (the word is read from the ELF).
+//
+// Everything else — a load from RAM, an arithmetic result, a `pop`, a value
+// that reaches the write on only some paths — is NOT A LINK-TIME CONSTANT,
+// and this leg says so and refuses, rather than passing a floor it did not
+// check. A literal word or an instruction that still carries a relocation
+// (an unlinked object) is the same: its value is the linker's, not yet the
+// file's. Control flow is handled conservatively: every in-symbol branch
+// target forgets all register values, a call forgets the AAPCS caller-saved
+// registers, and a symbol with an indirect jump is not analysed at all.
+//
+// A write to R10 that the very next instruction overwrites (`movw` then
+// `movt`) is never observed by an export and is not judged.
+// ---------------------------------------------------------------------------
+
+/// What one observed write leaves in R10.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum R10Value {
+    /// A value fixed in this ELF.
+    Const(u32),
+    /// Not a link-time constant, with the reason.
+    Unknown(&'static str),
+}
+
+/// One write to R10 in an acknowledged establishment symbol.
+#[derive(Debug)]
+pub struct R10Write {
+    pub symbol: String,
+    pub address: String,
+    pub text: String,
+    pub value: R10Value,
+}
+
+const NOT_CONSTANT: &str =
+    "its value is computed or loaded at run time, or set on only some paths to this write";
+const RELOCATED: &str = "it depends on a relocation — an unlinked object; check the linked image";
+const INDIRECT_FLOW: &str =
+    "the establishment symbol has an indirect jump, so its paths are not known";
+const UNCLASSIFIED: &str = "an instruction before it could not be classified";
+
+/// The bytes and relocation sites of the ELF's sections, by section name —
+/// what the constant propagation needs beyond the disassembly text.
+#[derive(Debug, Default)]
+pub struct ElfFacts {
+    /// (name, address, contents, relocated offsets within the section).
+    sections: Vec<(String, u64, Vec<u8>, Vec<u64>)>,
+}
+
+impl ElfFacts {
+    pub fn parse(elf: &[u8]) -> Result<Self> {
+        use object::{Object, ObjectSection};
+        let file = object::File::parse(elf).context("not a readable ELF")?;
+        let mut sections = Vec::new();
+        for s in file.sections() {
+            let Ok(name) = s.name() else { continue };
+            let data = s.data().map(<[u8]>::to_vec).unwrap_or_default();
+            let relocs = s.relocations().map(|(off, _)| off).collect();
+            sections.push((name.to_string(), s.address(), data, relocs));
+        }
+        Ok(Self { sections })
+    }
+
+    /// The one section of that name; `None` when absent or ambiguous.
+    fn section(&self, name: &str) -> Option<&(String, u64, Vec<u8>, Vec<u64>)> {
+        let mut it = self.sections.iter().filter(|s| s.0 == name);
+        let first = it.next()?;
+        it.next().is_none().then_some(first)
+    }
+
+    /// Whether a relocation applies to `[addr, addr + len)` of `section`.
+    /// An unknown section reads as relocated (fail-closed).
+    fn relocated(&self, section: &str, addr: u64, len: u64) -> bool {
+        let Some((_, base, _, relocs)) = self.section(section) else {
+            return true;
+        };
+        let off = addr.wrapping_sub(*base);
+        relocs.iter().any(|&r| r >= off && r < off + len)
+    }
+
+    /// The little-endian word at `addr` of `section`.
+    fn word(&self, section: &str, addr: u64) -> Option<u32> {
+        let (_, base, data, _) = self.section(section)?;
+        let off = usize::try_from(addr.checked_sub(*base)?).ok()?;
+        let b = data.get(off..off.checked_add(4)?)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+}
+
+/// `#imm` in either objdump spelling (`#65536`, `#0x10000`, `#-4`).
+fn parse_imm(op: &str) -> Option<i64> {
+    let t = op.trim().strip_prefix('#')?.trim();
+    let (neg, t) = match t.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, t),
+    };
+    let v = match t.strip_prefix("0x") {
+        Some(h) => i64::from_str_radix(h, 16).ok()?,
+        None => t.parse::<i64>().ok()?,
+    };
+    Some(if neg { -v } else { v })
+}
+
+/// A direct branch target: GNU prints bare hex (`5c`), LLVM `0x5c`.
+fn parse_target(op: &str) -> Option<u64> {
+    let t = op.trim();
+    u64::from_str_radix(t.strip_prefix("0x").unwrap_or(t), 16).ok()
+}
+
+/// How an instruction transfers control, for the constant propagation.
+#[derive(Debug, PartialEq)]
+enum Flow {
+    None,
+    /// `bl`/`blx`: returns to the next instruction; caller-saved registers die.
+    Call,
+    /// A branch to a known address in the image.
+    Direct(u64),
+    /// `bx lr`, `pop {.., pc}`: leaves the symbol.
+    Return,
+    /// A jump whose target is not in the text.
+    Indirect,
+}
+
+fn flow_of(mnemonic: &str, ops: &str) -> Flow {
+    const CONDS: [&str; 17] = [
+        "eq", "ne", "cs", "hs", "cc", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt",
+        "le", "al",
+    ];
+    let m = mnemonic.to_ascii_lowercase();
+    let m = m
+        .strip_suffix(".w")
+        .or_else(|| m.strip_suffix(".n"))
+        .unwrap_or(&m);
+    let with_cond = |base: &str| {
+        m.strip_prefix(base)
+            .is_some_and(|rest| rest.is_empty() || CONDS.contains(&rest))
+    };
+    let operands = split_operands(ops);
+    let direct = |op: Option<&&str>| {
+        op.and_then(|o| parse_target(o))
+            .map_or(Flow::Indirect, Flow::Direct)
+    };
+    // `b<cond>` before `bl<cond>`: `bls`/`blt`/`ble`/`blo` are branches.
+    if with_cond("b") {
+        return direct(operands.last());
+    }
+    if with_cond("bl") || with_cond("blx") {
+        return Flow::Call;
+    }
+    if with_cond("bx") {
+        return if operands.first().map(|o| norm_reg(o)) == Some("lr".into()) {
+            Flow::Return
+        } else {
+            Flow::Indirect
+        };
+    }
+    if m == "cbz" || m == "cbnz" {
+        return direct(operands.last());
+    }
+    if m == "tbb" || m == "tbh" {
+        return Flow::Indirect;
+    }
+    match written_regs(mnemonic, ops) {
+        Ok(w) if w.iter().any(|r| r == "pc") => {
+            if m.starts_with("pop") || m.starts_with("ldm") {
+                Flow::Return
+            } else {
+                Flow::Indirect
+            }
+        }
+        _ => Flow::None,
+    }
+}
+
+/// An operand that is exactly one register (no shift, no brackets).
+fn plain_reg(op: &str) -> Option<String> {
+    let t = op.trim();
+    let r = norm_reg(t);
+    (t.chars().all(|c| c.is_ascii_alphanumeric()) && is_gp_reg(&r)).then_some(r)
+}
+
+/// The byte length of the instruction on an objdump line: its encoding is
+/// printed as groups of 2, 4 or 8 hex digits after the address.
+fn insn_len(line: &str) -> u64 {
+    let Some((_, rest)) = line.trim_start().split_once(':') else {
+        return 4;
+    };
+    let digits: usize = rest
+        .split_whitespace()
+        .take_while(|t| matches!(t.len(), 2 | 4 | 8) && t.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(str::len)
+        .sum();
+    (digits as u64 / 2).max(2)
+}
+
+/// One instruction of an acknowledged symbol.
+struct EstInsn {
+    section: String,
+    symbol: String,
+    addr: u64,
+    len: u64,
+    address: String,
+    mnemonic: String,
+    ops: String,
+}
+
+/// Every observed write to R10 inside the `allow`ed symbols of `text` (an
+/// objdump disassembly of the ELF described by `elf`), with the value it
+/// leaves. `thumb` selects the PC bias of a literal load (4, or 8 for A32).
+pub fn r10_writes(text: &str, allow: &[String], elf: &ElfFacts, thumb: bool) -> Vec<R10Write> {
+    // 1. The instructions of each acknowledged symbol, in file order.
+    let mut groups: Vec<Vec<EstInsn>> = Vec::new();
+    let mut section = String::new();
+    let mut symbol: Option<String> = None;
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("Disassembly of section ") {
+            section = rest.trim_end_matches(':').to_string();
+            symbol = None;
+            continue;
+        }
+        if t.ends_with(">:")
+            && let Some(open) = t.find('<')
+        {
+            let name = t[open + 1..t.len() - 2].to_string();
+            symbol = allow.contains(&name).then_some(name);
+            if symbol.is_some() {
+                groups.push(Vec::new());
+            }
+            continue;
+        }
+        let (Some(sym), Some((address, mnemonic, ops))) = (&symbol, parse_insn_line(line)) else {
+            continue;
+        };
+        if classify(&mnemonic) == Some(Class::Data) {
+            continue;
+        }
+        let Ok(addr) = u64::from_str_radix(&address, 16) else {
+            continue;
+        };
+        if let Some(g) = groups.last_mut() {
+            g.push(EstInsn {
+                section: section.clone(),
+                symbol: sym.clone(),
+                addr,
+                len: insn_len(line),
+                address,
+                mnemonic,
+                ops,
+            });
+        }
+    }
+
+    let mut out = Vec::new();
+    for g in &groups {
+        // 2. Joins: every direct branch target forgets the register state.
+        let flows: Vec<Flow> = g.iter().map(|i| flow_of(&i.mnemonic, &i.ops)).collect();
+        let indirect = flows.contains(&Flow::Indirect);
+        let joins: Vec<u64> = flows
+            .iter()
+            .filter_map(|f| match f {
+                Flow::Direct(t) => Some(*t),
+                _ => None,
+            })
+            .collect();
+
+        // 3. Straight-line constant propagation between joins.
+        let mut known: BTreeMap<String, Result<u32, &'static str>> = BTreeMap::new();
+        let mut writes: Vec<(usize, R10Write)> = Vec::new();
+        for (k, insn) in g.iter().enumerate() {
+            if joins.contains(&insn.addr) {
+                known.clear();
+            }
+            let wrote_r10 = step(insn, &flows[k], &mut known, elf, thumb);
+            if wrote_r10 {
+                let value = if indirect {
+                    R10Value::Unknown(INDIRECT_FLOW)
+                } else {
+                    match known.get("r10") {
+                        Some(Ok(v)) => R10Value::Const(*v),
+                        Some(Err(why)) => R10Value::Unknown(why),
+                        None => R10Value::Unknown(NOT_CONSTANT),
+                    }
+                };
+                writes.push((
+                    k,
+                    R10Write {
+                        symbol: insn.symbol.clone(),
+                        address: insn.address.clone(),
+                        text: format!("{} {}", insn.mnemonic, insn.ops),
+                        value,
+                    },
+                ));
+            }
+        }
+        // 4. A write the next instruction overwrites is never observed.
+        let written_at: Vec<usize> = writes.iter().map(|(k, _)| *k).collect();
+        out.extend(
+            writes
+                .into_iter()
+                .filter(|(k, _)| !written_at.contains(&(k + 1)))
+                .map(|(_, w)| w),
+        );
+    }
+    out
+}
+
+/// Apply one instruction to the known-constant map. Returns whether it
+/// writes R10.
+fn step(
+    insn: &EstInsn,
+    flow: &Flow,
+    known: &mut BTreeMap<String, Result<u32, &'static str>>,
+    elf: &ElfFacts,
+    thumb: bool,
+) -> bool {
+    let m = insn.mnemonic.to_ascii_lowercase();
+    let m = m
+        .strip_suffix(".w")
+        .or_else(|| m.strip_suffix(".n"))
+        .unwrap_or(&m);
+    let ops = split_operands(&insn.ops);
+    let reg = plain_reg;
+    let written = match written_regs(&insn.mnemonic, &insn.ops) {
+        Ok(w) => w,
+        Err(_) => {
+            // Unclassifiable: nothing is known afterwards.
+            let mentions = reg_tokens(&insn.ops).iter().any(|r| r == "r10");
+            known.clear();
+            if mentions {
+                known.insert("r10".into(), Err(UNCLASSIFIED));
+            }
+            return mentions;
+        }
+    };
+    if *flow == Flow::Call {
+        for r in ["r0", "r1", "r2", "r3", "r12", "lr"] {
+            known.remove(r);
+        }
+        return false;
+    }
+    // An instruction with a relocation: its immediate is the linker's.
+    let relocated = elf.relocated(&insn.section, insn.addr, insn.len);
+
+    let get = |known: &BTreeMap<String, Result<u32, &'static str>>, r: &str| known.get(r).copied();
+    let value: Option<Result<u32, &'static str>> = match (m, ops.as_slice()) {
+        ("mov" | "movs" | "movw", [_, src]) => match (parse_imm(src), reg(src)) {
+            (Some(i), _) => Some(Ok(i as u32)),
+            (None, Some(rs)) => get(known, &rs),
+            _ => None,
+        },
+        ("movt", [rd, src]) => match (reg(rd).and_then(|r| get(known, &r)), parse_imm(src)) {
+            (Some(Ok(v)), Some(i)) => Some(Ok((v & 0xFFFF) | ((i as u32) << 16))),
+            (Some(Err(why)), _) => Some(Err(why)),
+            _ => None,
+        },
+        ("mvn" | "mvns", [_, src]) => parse_imm(src).map(|i| Ok(!(i as u32))),
+        ("ldr", [_, src]) => literal_address(src, insn.addr, thumb).map(|lit| {
+            if elf.relocated(&insn.section, lit, 4) {
+                Err(RELOCATED)
+            } else {
+                elf.word(&insn.section, lit).ok_or(NOT_CONSTANT)
+            }
+        }),
+        ("lsl" | "lsls" | "add" | "adds" | "sub" | "subs", [rd, rest @ ..]) => {
+            // `op rd, rs, #imm` or the two-operand `op rd, #imm`.
+            let (src, imm) = match rest {
+                [rs, imm] => (reg(rs), parse_imm(imm)),
+                [imm] => (reg(rd), parse_imm(imm)),
+                _ => (None, None),
+            };
+            match (src.and_then(|r| get(known, &r)), imm) {
+                (Some(Ok(v)), Some(i)) => Some(Ok(match &m[..3] {
+                    "lsl" => v.checked_shl(i as u32).unwrap_or(0),
+                    "add" => v.wrapping_add(i as u32),
+                    _ => v.wrapping_sub(i as u32),
+                })),
+                (Some(Err(why)), _) => Some(Err(why)),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    // Exactly one destination takes the computed value; every other written
+    // register (and the destination, when nothing was computed) is unknown.
+    let dest = (written.len() == 1).then(|| written[0].clone());
+    for r in &written {
+        known.remove(r);
+    }
+    if let (Some(d), Some(v)) = (dest, value) {
+        known.insert(d, if relocated { Err(RELOCATED) } else { v });
+    }
+    written.iter().any(|r| r == "r10")
+}
+
+/// The address a `[pc, #imm]` literal operand reads: `Align(PC, 4) + imm`,
+/// PC being the instruction's address + 4 (Thumb) or + 8 (A32).
+fn literal_address(op: &str, insn_addr: u64, thumb: bool) -> Option<u64> {
+    let inner = op.trim().strip_prefix('[')?.strip_suffix(']')?;
+    let parts = split_operands(inner);
+    let (base, imm) = match parts.as_slice() {
+        [base] => (*base, 0),
+        [base, imm] => (*base, parse_imm(imm)?),
+        _ => return None,
+    };
+    if norm_reg(base) != "pc" {
+        return None;
+    }
+    let pc = (insn_addr + if thumb { 4 } else { 8 }) & !3;
+    u64::try_from(pc as i64 + imm).ok()
+}
+
+/// The R10 floor stated by a synth safety manifest
+/// (`<object>.safety-manifest.json`, key `embedder_r10_min_bytes`), or `None`
+/// when that object was compiled under no such assumption.
+pub fn manifest_r10_floor(path: &Path) -> Result<Option<u32>> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("cannot read safety manifest {}", path.display()))?;
+    let json: serde_json::Value =
+        serde_json::from_str(&text).with_context(|| format!("{} is not JSON", path.display()))?;
+    anyhow::ensure!(
+        json.get("safety_bounds").is_some(),
+        "{} is not a synth safety manifest (no `safety_bounds` key)",
+        path.display()
+    );
+    match json.get("embedder_r10_min_bytes") {
+        None => Ok(None),
+        Some(v) => {
+            let n = v.as_u64().and_then(|n| u32::try_from(n).ok());
+            n.map(Some).with_context(|| {
+                format!(
+                    "{}: `embedder_r10_min_bytes` is not a 32-bit byte count",
+                    path.display()
+                )
+            })
+        }
+    }
+}
+
+/// Judge the acknowledged R10 writes against `floor`. `Ok(n)` = `n` writes,
+/// each a constant `>= floor`; `Err` lists every write that is below it or
+/// not a constant, and the case of no write at all.
+pub fn judge_r10_floor(writes: &[R10Write], floor: u32) -> std::result::Result<usize, Vec<String>> {
+    if writes.is_empty() {
+        return Err(vec![format!(
+            "no write to R10 in an --allow-writer symbol, so there is no value to check \
+             against the {floor}-byte floor — name the boot code that establishes R10"
+        )]);
+    }
+    let bad: Vec<String> = writes
+        .iter()
+        .filter_map(|w| {
+            let why = match &w.value {
+                R10Value::Const(v) if *v >= floor => return None,
+                R10Value::Const(v) => format!(
+                    "sets R10 = {v} ({v:#x}) bytes, BELOW the object's declared \
+                     initial memory size {floor} ({floor:#x})"
+                ),
+                R10Value::Unknown(why) => {
+                    format!("the value written to R10 cannot be checked: {why}")
+                }
+            };
+            Some(format!(
+                "<{}> {}: `{}` — {why}",
+                w.symbol, w.address, w.text
+            ))
+        })
+        .collect();
+    if bad.is_empty() {
+        Ok(writes.len())
+    } else {
+        Err(bad)
+    }
+}
+
 /// Entry point for `synth verify-embedder`.
 pub fn verify_embedder_command(
     input: &Path,
     allow_writer: Vec<String>,
     target: Option<&str>,
+    safety_manifests: &[std::path::PathBuf],
 ) -> Result<()> {
     anyhow::ensure!(input.exists(), "File not found: {}", input.display());
     let bytes = std::fs::read(input).context("failed to read input")?;
@@ -1009,6 +1500,57 @@ pub fn verify_embedder_command(
         }
     }
 
+    // The R10 floor leg: judged BEFORE anything reports conformance. The
+    // floor is the largest one any given manifest records (several synth
+    // objects in one image share the one R10).
+    let mut floor: Option<u32> = None;
+    for manifest in safety_manifests {
+        if let Some(f) = manifest_r10_floor(manifest)? {
+            floor = Some(floor.map_or(f, |g| g.max(f)));
+        }
+    }
+    let floor_line = match floor {
+        Some(floor) if report.violations.is_empty() => {
+            let writes = r10_writes(&text, &allow_writer, &ElfFacts::parse(&bytes)?, thumb);
+            match judge_r10_floor(&writes, floor) {
+                Ok(n) => format!(
+                    "  R10 floor: {n} acknowledged write(s) to R10, each a link-time constant \
+                     >= {floor} bytes (embedder_r10_min_bytes, the object's declared initial \
+                     memory size)"
+                ),
+                Err(bad) => {
+                    eprintln!(
+                        "verify-embedder REFUSED: {} — R10 (memory 0's size in bytes) is not \
+                         shown to be at least {floor} bytes, the floor the object's \
+                         `--safety-bounds software` guards were compiled under \
+                         (embedder_r10_min_bytes; docs/embedder-abi-relocatable-arm.md):",
+                        input.display()
+                    );
+                    for line in &bad {
+                        eprintln!("  {line}");
+                    }
+                    eprintln!(
+                        "  with R10 below the floor, out-of-bounds accesses can go UNTRAPPED; \
+                         set R10 to the reserved size (>= the declared initial size) with a \
+                         constant this check can read"
+                    );
+                    anyhow::bail!(
+                        "{} R10 write(s) not shown to meet the {floor}-byte floor",
+                        bad.len()
+                    )
+                }
+            }
+        }
+        Some(floor) => format!("  R10 floor: {floor} bytes — not judged (refused above)"),
+        None if safety_manifests.is_empty() => "  R10 floor: NOT CHECKED — pass \
+             --safety-manifest <object>.safety-manifest.json to check the value boot \
+             writes to R10 against the object's declared initial memory size"
+            .to_string(),
+        None => "  R10 floor: the given manifest(s) record none (not an ARM --relocatable \
+             --safety-bounds software object) — nothing to check"
+            .to_string(),
+    };
+
     if report.violations.is_empty() {
         println!(
             "verify-embedder OK: {} — 0 reserved-register writes in {} \
@@ -1026,6 +1568,7 @@ pub fn verify_embedder_command(
             "  contract: R9=globals base, R10=linmem size, R11=linmem base \
              (docs/embedder-abi-relocatable-arm.md)"
         );
+        println!("{floor_line}");
         println!(
             "  bounds: direct writes in THIS ELF's code only — cannot see code \
              outside the image, runtime context switches/exception installs, or \
@@ -1256,5 +1799,216 @@ mod tests {
     #[test]
     fn empty_scan_is_vacuous() {
         assert_eq!(scan("no disassembly here\n").instructions, 0);
+    }
+
+    // --- the R10 floor leg ---------------------------------------------------
+
+    /// `arm-none-eabi-as` output for tests/fixtures/embedder_r10_floor_shims.s,
+    /// and the two disassemblies of it this scan has to read.
+    const SHIMS_O: &[u8] = include_bytes!("../tests/fixtures/embedder_r10_floor_shims.elf");
+    const SHIMS_GNU: &str = include_str!("../tests/fixtures/embedder_r10_floor_shims.gnu.txt");
+    const SHIMS_LLVM: &str = include_str!("../tests/fixtures/embedder_r10_floor_shims.llvm.txt");
+
+    fn shim_writes(text: &str, symbol: &str) -> Vec<R10Write> {
+        let elf = ElfFacts::parse(SHIMS_O).expect("fixture ELF");
+        r10_writes(text, &[symbol.to_string()], &elf, true)
+    }
+
+    fn shim_values(text: &str, symbol: &str) -> Vec<Option<u32>> {
+        shim_writes(text, symbol)
+            .iter()
+            .map(|w| match w.value {
+                R10Value::Const(v) => Some(v),
+                R10Value::Unknown(_) => None,
+            })
+            .collect()
+    }
+
+    /// Every establishment shape in the fixture is read to the value the
+    /// source states — or to "not a constant" — from BOTH objdump renderings.
+    #[test]
+    fn r10_floor_reads_each_establishment_shape() {
+        let expect: [(&str, Vec<Option<u32>>); 7] = [
+            ("boot_ok", vec![Some(65536)]),
+            // movw then movt: ONE observed write, the pair's value.
+            ("boot_small", vec![Some(0x8000)]),
+            // A literal-pool word, moved through r0.
+            ("boot_lit", vec![Some(200_000)]),
+            // Loaded from RAM.
+            ("boot_runtime", vec![None]),
+            // Two paths reach the write with different values.
+            ("boot_branchy", vec![None]),
+            // Rewritten after a call: both writes are observed.
+            ("boot_two", vec![Some(65536), Some(256)]),
+            ("boot_shift", vec![Some(1 << 17)]),
+        ];
+        for (name, text) in [("gnu", SHIMS_GNU), ("llvm", SHIMS_LLVM)] {
+            for (symbol, values) in &expect {
+                assert_eq!(&shim_values(text, symbol), values, "{name} {symbol}");
+            }
+            // A symbol that is not acknowledged contributes nothing, and
+            // neither does one that never writes R10.
+            assert!(shim_values(text, "run").is_empty(), "{name}");
+            assert!(shim_values(text, "no_such_symbol").is_empty(), "{name}");
+        }
+    }
+
+    /// THE NEGATIVE CONTROL: a shim that sets R10 below the declared initial
+    /// size is REFUSED; equal and larger are accepted; a value that cannot be
+    /// read is refused as unchecked, never passed.
+    #[test]
+    fn r10_floor_refuses_a_smaller_r10_and_accepts_equal_or_larger() {
+        const FLOOR: u32 = 65536;
+        for text in [SHIMS_GNU, SHIMS_LLVM] {
+            let judge =
+                |symbol: &str, floor: u32| judge_r10_floor(&shim_writes(text, symbol), floor);
+            // Equal, larger (literal), larger (shifted).
+            assert_eq!(judge("boot_ok", FLOOR), Ok(1));
+            assert_eq!(judge("boot_lit", FLOOR), Ok(1));
+            assert_eq!(judge("boot_shift", FLOOR), Ok(1));
+            // Smaller.
+            let bad = judge("boot_small", FLOOR).unwrap_err();
+            assert_eq!(bad.len(), 1);
+            assert!(
+                bad[0].contains("R10 = 32768") && bad[0].contains("BELOW"),
+                "{bad:?}"
+            );
+            assert!(bad[0].contains("<boot_small>"), "{bad:?}");
+            // The floor is a `>=`: one byte above the value refuses it.
+            assert_eq!(judge("boot_ok", FLOOR + 1).unwrap_err().len(), 1);
+            assert_eq!(judge("boot_small", 0x8000), Ok(1));
+            // A later, lower write is caught even though the first was fine.
+            let bad = judge("boot_two", FLOOR).unwrap_err();
+            assert_eq!(bad.len(), 1);
+            assert!(bad[0].contains("R10 = 256"), "{bad:?}");
+            // Not readable: refused by name, not passed.
+            for symbol in ["boot_runtime", "boot_branchy"] {
+                let bad = judge(symbol, FLOOR).unwrap_err();
+                assert!(bad[0].contains("cannot be checked"), "{symbol}: {bad:?}");
+            }
+            // Nothing to judge is a refusal too.
+            let bad = judge("run", FLOOR).unwrap_err();
+            assert!(bad[0].contains("no write to R10"), "{bad:?}");
+        }
+    }
+
+    /// A literal word, or an instruction, that still carries a relocation is
+    /// the linker's value, not the file's.
+    #[test]
+    fn r10_floor_does_not_read_through_a_relocation() {
+        let text = concat!(
+            "Disassembly of section .text:\n",
+            "00000000 <boot>:\n",
+            "   0:\tf8df a004 \tldr.w\tsl, [pc, #4]\t@ 8 <boot+0x8>\n",
+            "   4:\t4770      \tbx\tlr\n",
+            "   6:\t0000      \t.short\t0x0000\n",
+            "   8:\t00010000 \t.word\t0x00010000\n",
+        );
+        let mut data = vec![0u8; 12];
+        data[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes());
+        let facts = |relocs: Vec<u64>| ElfFacts {
+            sections: vec![(".text".to_string(), 0, data.clone(), relocs)],
+        };
+        let value = |relocs| {
+            r10_writes(text, &["boot".to_string()], &facts(relocs), true)[0]
+                .value
+                .clone()
+        };
+        assert_eq!(value(vec![]), R10Value::Const(0x1_0000));
+        assert_eq!(value(vec![8]), R10Value::Unknown(RELOCATED));
+        // A movw whose immediate is a relocation (`#:lower16:sym`).
+        let text = concat!(
+            "Disassembly of section .text:\n",
+            "00000000 <boot>:\n",
+            "   0:\tf240 0a00 \tmovw\tsl, #0\n",
+            "   4:\tf2c0 0a00 \tmovt\tsl, #0\n",
+            "   8:\t4770      \tbx\tlr\n",
+        );
+        let value = |relocs| {
+            r10_writes(text, &["boot".to_string()], &facts(relocs), true)[0]
+                .value
+                .clone()
+        };
+        assert_eq!(value(vec![]), R10Value::Const(0));
+        assert_eq!(value(vec![0, 4]), R10Value::Unknown(RELOCATED));
+        // A section this ELF does not have reads as relocated (fail-closed).
+        let other = ElfFacts::default();
+        let w = r10_writes(text, &["boot".to_string()], &other, true);
+        assert_eq!(w[0].value, R10Value::Unknown(RELOCATED));
+    }
+
+    /// The control-flow classes the propagation relies on, including the
+    /// `bl`/`bls`/`ble` spellings that differ by one letter.
+    #[test]
+    fn r10_floor_flow_classes() {
+        for (m, ops, want) in [
+            ("b.n", "16", Flow::Direct(0x16)),
+            ("b", "0x16", Flow::Direct(0x16)),
+            ("bls", "20", Flow::Direct(0x20)),
+            ("ble.w", "20", Flow::Direct(0x20)),
+            ("blt", "20", Flow::Direct(0x20)),
+            ("blo", "20", Flow::Direct(0x20)),
+            ("cbz", "r1, 5c", Flow::Direct(0x5c)),
+            ("cbnz", "r1, 0x5c", Flow::Direct(0x5c)),
+            ("bl", "7a", Flow::Call),
+            ("bleq", "7a", Flow::Call),
+            ("blx", "r3", Flow::Call),
+            ("bx", "lr", Flow::Return),
+            ("pop", "{r4, pc}", Flow::Return),
+            ("bx", "r3", Flow::Indirect),
+            ("mov", "pc, r0", Flow::Indirect),
+            ("tbb", "[pc, r0]", Flow::Indirect),
+            ("b", "#-4", Flow::Indirect),
+            ("bic", "r0, r1", Flow::None),
+            ("mov", "sl, r0", Flow::None),
+        ] {
+            assert_eq!(flow_of(m, ops), want, "{m} {ops}");
+        }
+    }
+
+    /// An indirect jump in the establishment symbol: nothing is judged.
+    #[test]
+    fn r10_floor_declines_a_symbol_with_an_indirect_jump() {
+        let text = concat!(
+            "Disassembly of section .text:\n",
+            "00000000 <boot>:\n",
+            "   0:\tf44f 3a80 \tmov.w\tsl, #65536\t@ 0x10000\n",
+            "   4:\t4718      \tbx\tr3\n",
+        );
+        let w = r10_writes(
+            text,
+            &["boot".to_string()],
+            &ElfFacts::parse(SHIMS_O).unwrap(),
+            true,
+        );
+        assert_eq!(w[0].value, R10Value::Unknown(INDIRECT_FLOW));
+    }
+
+    /// The manifest key is read as the floor; a manifest without it states
+    /// none; a file that is not a safety manifest is an error.
+    #[test]
+    fn manifest_r10_floor_reads_the_recorded_floor() {
+        let dir = std::env::temp_dir().join(format!("synth_ve_r10_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, body: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, body).unwrap();
+            p
+        };
+        let with = write(
+            "with.json",
+            "{\n  \"safety_bounds\": \"software\",\n  \"embedder_r10_min_bytes\": 131072\n}\n",
+        );
+        assert_eq!(manifest_r10_floor(&with).unwrap(), Some(131_072));
+        let without = write("without.json", "{ \"safety_bounds\": \"software\" }");
+        assert_eq!(manifest_r10_floor(&without).unwrap(), None);
+        let not_manifest = write("other.json", "{ \"name\": \"x\" }");
+        assert!(manifest_r10_floor(&not_manifest).is_err());
+        let bad = write(
+            "bad.json",
+            "{ \"safety_bounds\": \"software\", \"embedder_r10_min_bytes\": \"big\" }",
+        );
+        assert!(manifest_r10_floor(&bad).is_err());
+        assert!(manifest_r10_floor(&dir.join("absent.json")).is_err());
     }
 }

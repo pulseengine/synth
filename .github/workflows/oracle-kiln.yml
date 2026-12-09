@@ -459,3 +459,24 @@ jobs:
           grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: the widest access at the highest address and offset spans x28\+0x1fffffffe\.\.=x28\+0x200000005, the last byte of the 8589934598-byte window$' "$log"
           grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: 10 straight-line functions = default minus 7 cmp guards and 3 always-trap brk; 3 more byte-identical$' "$log"
           grep -qx 'test a_wrapping_or_sign_extending_address_is_caught ... ok' "$log"
+          # The ARM `--safety-bounds software` bounds guard
+          # (tests/arm_bounds_guard_oracle.rs): the shipped bytes on cortex-m4
+          # (f32 on cortex-m4f) against an exact evaluation of
+          # `addr + offset + width > R10` and a byte model of memory, for 17
+          # integer access kinds x 7 memarg offsets x addresses on both sides
+          # of the bound and at the top of the address space. `floor`: the
+          # three-instruction form, R10 at and above the declared size.
+          # `full`: the four-instruction form with R10 from 0 bytes up
+          # (memories smaller than the access). `kiln`: the same calls against
+          # the reference interpreter at the declared size. Potency: an
+          # unguarded object is caught, and an R10 below the declared size
+          # escapes the floor form only. The one test binary that reports 8.
+          grep -qE '(^|\.\.\. )ORACLE arm-bounds-guard floor: 952 in-bounds agree, 4172 trap/trap, R10 = declared and above$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE arm-bounds-guard full: 1077 in-bounds agree, 12341 trap/trap, R10 from 0 bytes up$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE arm-bounds-guard f32: 106 in-bounds agree, 998 trap/trap$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE arm-bounds-guard kiln: 1674 calls agree with kiln, 1402 of them traps$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE arm-bounds-guard pad: one trailing UDF per function, reached by a far branch$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE arm-bounds-guard size: 61 functions shorter under the floor, 51 identical outside it$' "$log"
+          grep -qx 'test the_sweep_catches_an_object_with_no_guard ... ok' "$log"
+          grep -qx 'test an_r10_below_the_declared_size_escapes_the_floor_form_only ... ok' "$log"
+          test "$(grep -cE '^test result: ok\. 8 passed; 0 failed' "$itlog")" = 1

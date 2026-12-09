@@ -47,22 +47,25 @@ fn fold_mem_offset(base: u32, offset: u32) -> (u32, i32) {
     }
 }
 
-/// #377/#752: inline software bounds guard for an optimized-path
-/// linear-memory access — DELEGATES to the direct selector's
-/// [`InstructionSelector::software_bounds_guard`] so both codegen paths share
-/// the one wraparound-safe shape (single source, no mirror to drift): trap
-/// iff `addr + offset + access_size > R10` in EXACT arithmetic (R10 = memory
-/// size in bytes, initialized by startup code). The previous mirror computed
-/// the end address with a wrapping 32-bit ADD, so accesses at the top of the
-/// address space escaped the trap (#752).
+/// #377/#752: the software bounds guard of an optimized-path linear-memory
+/// access — DELEGATES to the direct selector's
+/// [`InstructionSelector::software_bounds_guard`], so both codegen paths share
+/// one proven function (no mirror to drift): trap iff
+/// `addr + offset + access_size > R10` in EXACT arithmetic (R10 = memory size
+/// in bytes, initialized by startup code).
 ///
-/// The traps are inline `UDF`s behind `BCond +0` skips (the #374
-/// bulk-memory / div-by-zero pattern), NOT `Bhs Trap_Handler` label branches
-/// — the label form resolves to an offset-0 fallthrough no-op in a
-/// self-contained image (the second half of #377). Each skip targets
-/// `branch_byte + 4`, exactly skipping the 2-byte UDF — the same
-/// pre-resolved numeric-guard geometry as the DivS/DivU zero traps, which
-/// every downstream pass (`resolved_branch_geometry*`) already maps.
+/// This path takes the guard's FULL form with the trap INLINE
+/// (`ADDS R12, addr, #k; BCS +1; CMP R12, R10; BLS +0; UDF`):
+///
+/// - inline, because every branch here is a pre-resolved NUMBER sized by
+///   `estimate_arm_byte_size`, and the passes after `ir_to_arm` freeze the
+///   bytes between a numeric branch and its target
+///   (`resolved_branch_geometry*`). A branch to a trap behind the epilogue
+///   would freeze the rest of the function, and a label branch has no size
+///   until the backend resolves it. Both skips stay inside the guard;
+/// - full, because R10 here is set by synth's own startup, not by an embedder
+///   under the `R10 >= declared initial size` obligation that licenses the
+///   floor form (floor 0 = no guarantee).
 ///
 /// R12 is free here: it is the encoder scratch (never allocator-assigned), and
 /// every access sequence below re-materializes its base into R12 AFTER this
@@ -73,13 +76,15 @@ fn push_software_bounds_guard(
     offset: u32,
     access_size: u32,
 ) {
-    arm_instrs.extend(
-        crate::instruction_selector::InstructionSelector::software_bounds_guard(
-            r_addr,
-            offset as i32,
-            access_size,
-        ),
-    );
+    use crate::instruction_selector::{GuardTrap, InstructionSelector};
+    arm_instrs.extend(InstructionSelector::software_bounds_guard(
+        crate::rules::Reg::R10,
+        r_addr,
+        offset as i32,
+        access_size,
+        0,
+        GuardTrap::Inline,
+    ));
 }
 
 /// The DEFAULT linear-memory base the optimized (absolute) path materializes.
@@ -8361,48 +8366,39 @@ mod tests {
         bridge.ir_to_arm(&ir, num_params)
     }
 
-    /// The #377/#752 wraparound-safe guard shape immediately before the
-    /// access: `SUB R12,R10,#k; CMP R10,R12; BHS +0; UDF; CMP addr,R12;
-    /// BLS +0; UDF`. Returns how many complete guards appear.
+    /// The guard this path emits — the selector's full form with the trap
+    /// inline: `ADDS R12,addr,#k; BCS +1; CMP R12,R10; BLS +0; UDF`. Returns
+    /// how many complete guards appear.
     fn count_guards(ops: &[ArmOp]) -> usize {
         use crate::rules::{Operand2, Reg};
-        ops.windows(7)
+        ops.windows(5)
             .filter(|w| {
                 matches!(
                     &w[0],
-                    ArmOp::Sub {
+                    ArmOp::Adds {
                         rd: Reg::R12,
-                        rn: Reg::R10,
                         op2: Operand2::Imm(_),
+                        ..
                     }
                 ) && matches!(
                     &w[1],
-                    ArmOp::Cmp {
-                        rn: Reg::R10,
-                        op2: Operand2::Reg(Reg::R12)
+                    ArmOp::BCondOffset {
+                        cond: Condition::HS,
+                        offset: 1
                     }
                 ) && matches!(
                     &w[2],
+                    ArmOp::Cmp {
+                        rn: Reg::R12,
+                        op2: Operand2::Reg(Reg::R10)
+                    }
+                ) && matches!(
+                    &w[3],
                     ArmOp::BCondOffset {
-                        cond: Condition::HS,
+                        cond: Condition::LS,
                         offset: 0
                     }
-                ) && matches!(&w[3], ArmOp::Udf { imm: 0 })
-                    && matches!(
-                        &w[4],
-                        ArmOp::Cmp {
-                            op2: Operand2::Reg(Reg::R12),
-                            ..
-                        }
-                    )
-                    && matches!(
-                        &w[5],
-                        ArmOp::BCondOffset {
-                            cond: Condition::LS,
-                            offset: 0
-                        }
-                    )
-                    && matches!(&w[6], ArmOp::Udf { imm: 0 })
+                ) && matches!(&w[4], ArmOp::Udf { imm: 0 })
             })
             .count()
     }
@@ -8466,14 +8462,14 @@ mod tests {
                 "exactly one guard under Software: {ops:?} → {sw:?}"
             );
             assert!(
-                sw.len() == none.len() + 7,
-                "guard adds exactly 7 ops (#752 wraparound-safe shape): {ops:?}"
+                sw.len() == none.len() + 5,
+                "guard adds exactly 5 ops (full form, inline trap): {ops:?}"
             );
         }
     }
 
-    /// #377/#752: the guard constant is `k = offset + access_size` subtracted
-    /// from the bound (`SUB R12, R10, #k`) — the SAME shape as the direct
+    /// #377/#752: the guard constant is `k = offset + access_size`, added to
+    /// the address with the carry checked (`ADDS R12, addr, #k`) — the direct
     /// selector's `software_bounds_guard` (it IS that function; no mirror).
     #[test]
     fn optimized_path_software_guard_uses_end_of_access_377() {
@@ -8490,10 +8486,10 @@ mod tests {
         assert!(
             sw.iter().any(|op| matches!(
                 op,
-                ArmOp::Sub {
+                ArmOp::Adds {
                     rd: Reg::R12,
-                    rn: Reg::R10,
                     op2: Operand2::Imm(8),
+                    ..
                 }
             )),
             "guard constant must be k = 4 (offset) + 4 (size) = 8: {sw:?}"

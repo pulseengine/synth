@@ -103,6 +103,8 @@ pub struct HostConfig {
     /// Extra zero-filled RAM `(base, len)`, both 4 KiB aligned: memory an
     /// embedder's board has that is NOT the module's linear memory.
     pub ram: Vec<(u32, u32)>,
+    /// `(r10, mapped)`: see [`HostConfig::reserve`].
+    reserve: Option<(u32, u32)>,
     raw: Vec<(String, RawStub)>,
 }
 
@@ -113,8 +115,23 @@ impl HostConfig {
             budget: 1_000_000,
             linmem_base,
             ram: Vec::new(),
+            reserve: None,
             raw: Vec::new(),
         }
+    }
+
+    /// State `r10` bytes in R10 and map `mapped` bytes (rounded up to 4 KiB)
+    /// at R11, instead of the module's declared initial size for both.
+    ///
+    /// The embedder contract lets R10 exceed the declared size, and the
+    /// bounds guards believe R10, so an oracle of those guards has to move it
+    /// — above the declared size, and for a guard compiled under no size
+    /// assumption below it too. Mapping MORE than R10 states is what makes a
+    /// guard that fails to trap visible as a value: the escaped access reads
+    /// or writes mapped memory instead of stopping on an emulator fault.
+    pub fn reserve(mut self, r10: u32, mapped: u32) -> Self {
+        self.reserve = Some((r10, mapped));
+        self
     }
 
     /// Also map `len` bytes of zero-filled RAM at `base`.
@@ -361,6 +378,10 @@ impl Hosted {
         let linmem = memory0_initial_bytes(wasm).map_err(EmuError::Abi)?;
         let (r10, r11) = match linmem {
             Some(bytes) => {
+                let (bytes, mapped) = match cfg.reserve {
+                    Some((r10, mapped)) => (u64::from(r10), u64::from(mapped.max(r10))),
+                    None => (bytes, bytes),
+                };
                 let bytes32 = u32::try_from(bytes)
                     .map_err(|_| EmuError::Abi(format!("memory 0 is {bytes} bytes")))?;
                 if cfg.linmem_base & 0xFFF != 0 {
@@ -369,11 +390,11 @@ impl Hosted {
                         cfg.linmem_base
                     )));
                 }
-                if bytes > 0 {
+                if mapped > 0 {
                     uc(
                         emu.mem_map(
                             u64::from(cfg.linmem_base),
-                            page_up(bytes),
+                            page_up(mapped),
                             Prot::READ | Prot::WRITE,
                         ),
                         "map linear memory",

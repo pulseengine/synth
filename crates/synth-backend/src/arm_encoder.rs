@@ -13776,6 +13776,99 @@ mod tests {
     /// (caller must materialize into a register). Note `1000 = 0xFA ror 30` *is*
     /// representable (field 0xF7A) — the old encoder mis-encoded it (raw 0x3E8);
     /// this encodes it correctly.
+    /// The software bounds guard decides in the SELECTOR whether its constant
+    /// is an immediate (`thumb_modified_imm` / `a32_rotated_imm`), and the
+    /// selector cannot see this encoder. Pin its two predicates against the
+    /// encoder's own tables, and every guard the selector builds against the
+    /// encoders themselves: Thumb-2 encodes all of them, and the inline form's
+    /// `BCS +1` really spans the 2-byte CMP and the 2-byte skip.
+    #[test]
+    fn guard_immediate_predicates_match_the_encoder() {
+        use synth_synthesis::instruction_selector::{
+            GuardTrap, InstructionSelector, a32_rotated_imm, thumb_modified_imm,
+        };
+        let mut values: Vec<u32> = (0..=0x2000).chain((0x2000..=0x2_0000).step_by(7)).collect();
+        for b in 0..=0xFFu32 {
+            values.extend([b << 16 | b, b << 24 | b << 8, b * 0x0101_0101]);
+            for rot in 0..32 {
+                values.push(b.rotate_left(rot));
+            }
+        }
+        values.extend([
+            u32::MAX,
+            u32::MAX - 1,
+            0x8000_0000,
+            0x7FFF_FFFF,
+            0x1234_5678,
+        ]);
+        for &v in &values {
+            assert_eq!(
+                thumb_modified_imm(v),
+                try_thumb_expand_imm(v).is_some(),
+                "thumb {v:#x}"
+            );
+            assert_eq!(
+                a32_rotated_imm(v),
+                try_encode_rotated_imm(v).is_some(),
+                "a32 {v:#x}"
+            );
+        }
+
+        let thumb = ArmEncoder::new_thumb2();
+        let a32 = ArmEncoder::new_arm32();
+        let mut a32_refused = 0usize;
+        for &k in &values {
+            if k == 0 {
+                continue;
+            }
+            // k = offset + 1 with a byte access.
+            let offset = (k - 1) as i32;
+            for (floor, trap) in [
+                (0, GuardTrap::Shared),
+                (0, GuardTrap::Inline),
+                (u32::MAX, GuardTrap::Shared),
+                (u32::MAX, GuardTrap::Inline),
+            ] {
+                let ops = InstructionSelector::software_bounds_guard(
+                    Reg::R10,
+                    Reg::R0,
+                    offset,
+                    1,
+                    floor,
+                    trap,
+                );
+                let mut sizes = Vec::new();
+                for op in &ops {
+                    let bytes = thumb
+                        .encode(op)
+                        .unwrap_or_else(|e| panic!("k={k:#x} {op:?}: {e}"));
+                    assert_eq!(
+                        bytes.len(),
+                        synth_synthesis::estimate_arm_byte_size(op),
+                        "estimator k={k:#x} {op:?}"
+                    );
+                    sizes.push(bytes.len());
+                }
+                if trap == GuardTrap::Inline && floor == 0 {
+                    // ADDS ; BCS +1 ; CMP ; BLS +0 ; UDF — the BCS lands on the UDF.
+                    let n = ops.len();
+                    assert!(matches!(ops[n - 4], ArmOp::BCondOffset { offset: 1, .. }));
+                    assert_eq!(sizes[n - 4..], [2, 2, 2, 2], "k={k:#x}");
+                }
+                // A32: the full form refuses nothing the old `SUB R12, size, #k`
+                // (immediate up to 0xFFF) accepted.
+                if floor == 0 && trap == GuardTrap::Shared {
+                    let ok = ops.iter().all(|op| a32.encode(op).is_ok());
+                    let old_ok = k > 0xFFF || a32_rotated_imm(k);
+                    assert!(ok || !old_ok, "A32 newly refuses k={k:#x}");
+                    a32_refused += usize::from(!ok);
+                }
+            }
+        }
+        // Non-vacuity of the A32 leg: some k really is refused there (as before).
+        assert!(a32_refused > 0);
+    }
+
     #[test]
     fn try_thumb_expand_imm_encodes_modified_immediates() {
         assert_eq!(try_thumb_expand_imm(0x7e), Some(0x07e)); // zero-extended byte

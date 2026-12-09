@@ -270,8 +270,13 @@ def main():
         f"exactly 5 elisions must be reported (non-vacuity); stderr: {err}",
     )
     check(len(e) < len(g), "the elided build must be smaller")
-    check(udf(e) == 6, f"exactly 3 unproven guards (6 UDF#0) must survive, got {udf(e)}")
-    check(udf(g) == 16, "the baseline must carry all 8 guards")
+    # The guards of a function share ONE out-of-line UDF#0, so this count says
+    # "a guard still stands", not how many: the exact 3 / 5 / 8 is pinned on
+    # each guard's opening instruction in
+    # crates/synth-cli/tests/proven_safe_bounds_901.rs, and LEG 3 below executes
+    # the three survivors.
+    check(udf(e) == 1, f"the 3 unproven guards must keep the shared trap (1 UDF#0), got {udf(e)}")
+    check(udf(g) == 1, f"the baseline's 8 guards share one trap (1 UDF#0), got {udf(g)}")
 
     # ---- LEG 2: in-bounds sweep ------------------------------------------
     # `raw` stays where a 4 B load at +0, a 1 B load at +3 and a 4 B store at

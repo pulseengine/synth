@@ -1091,6 +1091,10 @@ fn compile_wasm_to_arm(
         // every multi-memory op declines loudly).
         selector.set_memory_pages(config.memory_pages.clone());
         selector.set_memory0_page_log2(config.memory0_page_log2);
+        // The R10 floor that licenses the bounds guard's three-instruction
+        // form: the embedder obligation of an ARM `--relocatable` object, 0
+        // (no assumption) everywhere else.
+        selector.set_memory0_size_floor(config.arm_memory0_size_floor());
         // #311: i64 call results are register PAIRS — tag them.
         selector.set_result_types(config.func_ret_i64.clone(), config.type_ret_i64.clone());
         // #1210: per-function result COUNT (0 = void) — `func_ret_i64` alone
@@ -2230,6 +2234,7 @@ fn compile_wasm_to_arm(
     // to flush immediately BEFORE it. The emit loop obeys it rather than
     // re-deciding, so the offsets branches were resolved against and the
     // offsets the stream actually gets are the same numbers by construction.
+    validate_oob_trap_pad(&arm_instrs)?;
     let (arm_instrs, planned_islands) = if use_thumb2 {
         resolve_and_gate_thumb2_branches(
             arm_instrs,
@@ -3517,6 +3522,50 @@ fn validate_branch_targets(
         }
     }
     Ok(())
+}
+
+/// The shared out-of-bounds trap of the `--safety-bounds software` guards
+/// (`OOB_TRAP_LABEL: UDF`, appended by the direct selector) is entered ONLY by
+/// a guard's branch: it is a single `UDF` whose predecessor in the FINAL
+/// stream — after every post-selection pass — cannot fall through. A pad some
+/// later pass made reachable by fall-through would trap a path wasm does not
+/// trap, so that stream is refused. A branch to a pad that is not there is
+/// refused here by name (the SC-5 gate would refuse it too, as a dropped
+/// `.L` label).
+fn validate_oob_trap_pad(instrs: &[ArmInstruction]) -> Result<(), String> {
+    use synth_synthesis::instruction_selector::{OOB_TRAP_LABEL, ends_without_fall_through};
+    let pads: Vec<usize> = instrs
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| matches!(&i.op, ArmOp::Label { name } if name == OOB_TRAP_LABEL))
+        .map(|(i, _)| i)
+        .collect();
+    let branches = instrs.iter().any(|i| {
+        matches!(
+            &i.op,
+            ArmOp::Bcc { label, .. } | ArmOp::B { label } | ArmOp::Bhs { label } | ArmOp::Blo { label }
+                if label == OOB_TRAP_LABEL
+        )
+    });
+    let refuse = |why: &str| {
+        Err(format!(
+            "software bounds guard: {why} — refusing to emit a function whose              out-of-bounds trap is not exactly the guards' branch target"
+        ))
+    };
+    match pads.as_slice() {
+        [] if branches => refuse("a guard branches to the shared trap, which is not in the stream"),
+        [] => Ok(()),
+        [i] => {
+            if !matches!(instrs.get(i + 1).map(|x| &x.op), Some(ArmOp::Udf { .. })) {
+                return refuse("the shared trap label is not followed by its UDF");
+            }
+            if *i == 0 || !ends_without_fall_through(&instrs[i - 1].op) {
+                return refuse("the instruction before the shared trap can fall through into it");
+            }
+            Ok(())
+        }
+        _ => refuse("the shared trap is defined more than once"),
+    }
 }
 
 /// The Thumb-2 branch tail of `compile_wasm_to_arm`: resolve label branches
@@ -4810,16 +4859,17 @@ mod tests {
             n.code, s.code,
             "#377: software bounds must CHANGE optimized-path codegen (was a silent no-op)"
         );
-        // Thumb-2 `UDF #0` is 0xDE00 (LE bytes: 00 DE); the #752
-        // wraparound-safe guard's borrow check `CMP sl, ip` (16-bit
-        // high-reg form) is 0x45E2 (LE: E2 45). Both must appear — one
-        // guard per access, traps inline.
+        // Thumb-2 `UDF #0` is 0xDE00 (LE bytes: 00 DE); the guard's bound
+        // compare `CMP ip, sl` (16-bit high-reg form) is 0x45D4 (LE: D4 45),
+        // behind the carry branch `BCS +1` (0xD201) that keeps it #752
+        // wraparound-safe. All must appear — one guard per access, traps
+        // inline.
         let has_udf = s.code.windows(2).any(|w| w == [0x00, 0xDE]);
-        let has_cmp_sl_ip = s.code.windows(2).any(|w| w == [0xE2, 0x45]);
+        let has_carry_then_cmp = s.code.windows(4).any(|w| w == [0x01, 0xD2, 0xD4, 0x45]);
         assert!(has_udf, "#377: inline UDF trap missing from optimized path");
         assert!(
-            has_cmp_sl_ip,
-            "#377/#752: CMP sl, ip bounds borrow-check missing from optimized path"
+            has_carry_then_cmp,
+            "#377/#752: `BCS trap; CMP ip, sl` missing from optimized path"
         );
         // And `none` must contain NO UDF (the function has no other trap).
         assert!(
@@ -4890,6 +4940,142 @@ mod tests {
         assert_eq!(
             o.code, d.code,
             "#377: mask on the optimized path must fall back to the direct selector's masking"
+        );
+    }
+
+    /// The shared out-of-bounds trap is one UDF, behind an instruction that
+    /// cannot fall into it, and every stream that breaks that is refused.
+    #[test]
+    fn oob_trap_pad_gate_refuses_every_reachable_or_missing_pad() {
+        use synth_synthesis::Condition;
+        use synth_synthesis::instruction_selector::OOB_TRAP_LABEL;
+        let ins = |op| ArmInstruction {
+            op,
+            source_line: None,
+        };
+        let branch = || {
+            ins(ArmOp::Bcc {
+                cond: Condition::HI,
+                label: OOB_TRAP_LABEL.to_string(),
+            })
+        };
+        let pad = || {
+            ins(ArmOp::Label {
+                name: OOB_TRAP_LABEL.to_string(),
+            })
+        };
+        let udf = || ins(ArmOp::Udf { imm: 0 });
+        let ret = || ins(ArmOp::Bx { rm: Reg::LR });
+        let nop = || ins(ArmOp::Nop);
+
+        assert!(
+            validate_oob_trap_pad(&[nop(), ret()]).is_ok(),
+            "no guard, no pad"
+        );
+        assert!(validate_oob_trap_pad(&[branch(), ret(), pad(), udf()]).is_ok());
+        let pop_pc = ins(ArmOp::Pop {
+            regs: vec![Reg::R4, Reg::PC],
+        });
+        assert!(validate_oob_trap_pad(&[branch(), pop_pc, pad(), udf()]).is_ok());
+
+        // Fall-through into the trap: a plain op, a non-returning POP, another
+        // label, or a conditional branch right before it.
+        let pop_no_pc = ins(ArmOp::Pop {
+            regs: vec![Reg::R4],
+        });
+        for before in [
+            nop(),
+            pop_no_pc,
+            ins(ArmOp::Label { name: ".Lx".into() }),
+            branch(),
+        ] {
+            let err = validate_oob_trap_pad(&[branch(), ret(), before, pad(), udf()]).unwrap_err();
+            assert!(err.contains("fall through"), "{err}");
+        }
+        assert!(validate_oob_trap_pad(&[pad(), udf()]).is_err(), "pad first");
+        // A branch with no pad, a pad with no UDF, two pads.
+        assert!(
+            validate_oob_trap_pad(&[branch(), ret()])
+                .unwrap_err()
+                .contains("not in the stream")
+        );
+        assert!(
+            validate_oob_trap_pad(&[branch(), ret(), pad(), nop()])
+                .unwrap_err()
+                .contains("UDF")
+        );
+        assert!(
+            validate_oob_trap_pad(&[branch(), ret(), pad(), udf(), pad(), udf()])
+                .unwrap_err()
+                .contains("more than once")
+        );
+    }
+
+    /// End to end through `compile_function`: a `--relocatable` function's
+    /// guards share ONE trailing UDF, the declared-size floor shortens each
+    /// guard, and the optimized (non-relocatable) path keeps its trap inline.
+    #[test]
+    fn arm_software_bounds_guard_shapes_by_path() {
+        let backend = ArmBackend::new();
+        let ops = vec![
+            WasmOp::LocalGet(0),
+            WasmOp::I32Load {
+                offset: 0,
+                align: 2,
+            },
+            WasmOp::LocalGet(0),
+            WasmOp::I32Load {
+                offset: 8,
+                align: 2,
+            },
+            WasmOp::I32Add,
+        ];
+        let compile = |relocatable, bounds, bytes: u32| {
+            let cfg = CompileConfig {
+                relocatable,
+                safety_bounds: bounds,
+                linear_memory_bytes: bytes,
+                ..Default::default()
+            };
+            backend.compile_function("ld", &ops, &cfg).unwrap().code
+        };
+        let udfs = |code: &[u8]| {
+            code.as_chunks::<2>()
+                .0
+                .iter()
+                .filter(|c| **c == [0x00, 0xDE])
+                .count()
+        };
+
+        let none = compile(true, SafetyBounds::None, 65536);
+        assert_eq!(udfs(&none), 0);
+        // Imported / undeclared memory 0: floor 0, the full guard.
+        let full = compile(true, SafetyBounds::Software, 0);
+        // Declared one page: both accesses (k = 4, 12) are within the floor.
+        let floored = compile(true, SafetyBounds::Software, 65536);
+        for code in [&full, &floored] {
+            assert_eq!(udfs(code), 1, "one shared trap: {code:02x?}");
+            assert_eq!(code[code.len() - 2..], [0x00, 0xDE], "the trap is last");
+        }
+        // Per guard: ADDS.W(4) BCS(2) CMP(2) BHI(2) = 10 B against
+        // SUBW(4) CMP(2) BHI(2) = 8 B; the pad is 2 B in both.
+        assert_eq!(full.len(), none.len() + 2 * 10 + 2);
+        assert_eq!(floored.len(), none.len() + 2 * 8 + 2);
+        // k = 12 > a 8-byte memory's floor: only the first guard is short.
+        let mixed = compile(true, SafetyBounds::Software, 8);
+        assert_eq!(mixed.len(), none.len() + 8 + 10 + 2);
+
+        // The optimized path: full form, trap inline, whatever the size says.
+        // (No length equation against `none` here: that build also hoists
+        // the linear-memory base, which `software` does not.)
+        let opt = compile(false, SafetyBounds::Software, 65536);
+        assert_eq!(udfs(&opt), 2, "{opt:02x?}");
+        // Per guard `BCS +1 ; CMP ip, sl ; BLS +0 ; UDF #0`, after the ADDS.W.
+        let tail = [0x01, 0xD2, 0xD4, 0x45, 0x00, 0xD9, 0x00, 0xDE];
+        assert_eq!(
+            opt.windows(8).filter(|w| *w == tail).count(),
+            2,
+            "{opt:02x?}"
         );
     }
 

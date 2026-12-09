@@ -6507,6 +6507,56 @@ fn try_lower_f64(
     }
 }
 
+/// The label of a function's shared out-of-bounds trap: one `UDF` after its
+/// last instruction, the target of every [`GuardTrap::Shared`] guard branch
+/// ([`InstructionSelector::append_oob_trap_pad`]). `.L`-prefixed, so the
+/// backend's SC-5 gate refuses a stream that branches to it without defining it.
+pub const OOB_TRAP_LABEL: &str = ".Lsynth_oob_trap";
+
+/// Where [`InstructionSelector::software_bounds_guard`] puts its trap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardTrap {
+    /// A `UDF` inside the guard, skipped by a taken branch when in bounds.
+    Inline,
+    /// A branch to [`OOB_TRAP_LABEL`], not taken when in bounds.
+    Shared,
+}
+
+/// `v` is a Thumb-2 modified immediate (ThumbExpandImm). Pinned against the
+/// encoder's own table by `guard_immediate_predicates_match_the_encoder`.
+pub fn thumb_modified_imm(v: u32) -> bool {
+    let (b0, b1) = (v & 0xFF, (v >> 8) & 0xFF);
+    v <= 0xFF
+        || v == (b0 << 16) | b0
+        || v == (b1 << 24) | (b1 << 8)
+        || v == b0 * 0x0101_0101
+        || (8..=31).any(|rot| (0x80..=0xFF).contains(&v.rotate_left(rot)))
+}
+
+/// `v` is an A32 rotated immediate (8 bits, rotated right by an even amount).
+pub fn a32_rotated_imm(v: u32) -> bool {
+    (0..16).any(|rot| v.rotate_left(2 * rot) <= 0xFF)
+}
+
+/// Whether the guard's `ADDS R12, addr, #k` takes `k` as an immediate. Thumb-2
+/// needs a modified immediate. Above 0xFFF it must also be an A32 rotated
+/// immediate, so that A32 — which shares this selector — refuses no `k` it
+/// compiled while the guard was `SUB R12, size, #k` (immediate up to 0xFFF,
+/// MOVW/MOVT above).
+fn guard_adds_imm(k: u32) -> bool {
+    thumb_modified_imm(k) && (k <= 0xFFF || a32_rotated_imm(k))
+}
+
+/// An instruction execution never continues past: a return, an unconditional
+/// branch, or a trap.
+pub fn ends_without_fall_through(op: &ArmOp) -> bool {
+    matches!(op, ArmOp::Pop { regs } if regs.contains(&Reg::PC))
+        || matches!(
+            op,
+            ArmOp::Bx { .. } | ArmOp::B { .. } | ArmOp::BOffset { .. } | ArmOp::Udf { .. }
+        )
+}
+
 /// Instruction selector
 pub struct InstructionSelector {
     /// Pattern matcher with synthesis rules
@@ -6572,6 +6622,12 @@ pub struct InstructionSelector {
     /// (initialized `(data)` + zero-init/BSS). A const address below this is a
     /// static (symbol-relative under the flag).
     linear_memory_bytes: u32,
+    /// The lower bound guaranteed for R10, which licenses the bounds guard's
+    /// floor form ([`Self::set_memory0_size_floor`]). 0 = none.
+    mem0_size_floor: u32,
+    /// Trap placement of the guards being emitted: `Shared` inside
+    /// `select_with_stack`, which appends the pad; `Inline` otherwise.
+    guard_trap: GuardTrap,
     /// #237: the lowest wasm address that is a *static-data* address rather than
     /// a scalar/offset. When a module carries a stack-pointer global, its
     /// initializer (e.g. `65536`) is simultaneously the stack top and the base
@@ -6900,6 +6956,8 @@ impl InstructionSelector {
             memory_pages: Vec::new(),
             memory0_page_log2: 16,
             linear_memory_bytes: 0,
+            mem0_size_floor: 0,
+            guard_trap: GuardTrap::Inline,
             wasm_data_base: 0,
             sp_global: None,
             npa_reloc_consts: std::collections::HashSet::new(),
@@ -6963,6 +7021,8 @@ impl InstructionSelector {
             memory_pages: Vec::new(),
             memory0_page_log2: 16,
             linear_memory_bytes: 0,
+            mem0_size_floor: 0,
+            guard_trap: GuardTrap::Inline,
             wasm_data_base: 0,
             sp_global: None,
             npa_reloc_consts: std::collections::HashSet::new(),
@@ -7135,12 +7195,12 @@ impl InstructionSelector {
         {
             return ops;
         }
-        // Software mode emits [software_bounds_guard.., access] — the #752
-        // wraparound-safe guard prefix is 7 ops for `k = offset + size <=
-        // 0xFFF`, 8–9 with the MOVW/MOVT materialization, and a single
-        // unconditional UDF when `offset + size` overflows u32 (always-OOB).
+        // Software mode emits [software_bounds_guard.., access]: the shared-
+        // trap guard is 3 ops (floor form) or 4 (full form), +1/+2 with the
+        // MOVW/MOVT materialization, and a single unconditional UDF when
+        // `offset + size` overflows u32 (always-OOB).
         debug_assert!(
-            matches!(ops.len(), 2 | 8..=10),
+            matches!(ops.len(), 2 | 4..=7),
             "software bounds guard shape drifted: {} ops",
             ops.len()
         );
@@ -8066,64 +8126,61 @@ impl InstructionSelector {
         ops
     }
 
-    /// #752: the WRAPAROUND-SAFE software bounds guard for an access of
-    /// `access_size` bytes at `addr_reg + offset`, against the runtime linear
-    /// memory size in R10.
+    /// The software bounds guard for an access of `access_size` bytes at
+    /// `addr_reg + offset`, in a memory whose size in bytes is in `size` (R10
+    /// for memory 0; the register `__synth_mem_size_k` was loaded into for
+    /// memory k, #1619). It traps iff `addr + offset + access_size > size` in
+    /// EXACT (u33) arithmetic — WASM Core's condition, for every `addr`
+    /// (#752: no wrapped sum of the address is ever compared as if exact).
     ///
-    /// WASM Core's effective-address check is EXACT arithmetic: trap iff
-    /// `addr + offset + access_size > mem_size`. The previous shape computed
-    /// the inclusive end address with a WRAPPING 32-bit `ADD`
-    /// (`addr + offset + size - 1`) and `CMP/BLO`-guarded it — for
-    /// `addr >= 2^32 - (offset + size - 1)` the end address wrapped to a
-    /// small value, the guard passed, and the OOB access escaped the trap
-    /// (found RED by the #166 derived-ARM-trap gate). This shape subtracts
-    /// the constant from the bound instead: with `k = offset + access_size`,
+    /// With `k = offset + access_size`:
     ///
     /// ```text
-    /// SUB  R12, R10, #k    ; R12 = mem_size - k (wraps iff mem_size < k)
-    /// CMP  R10, R12        ; borrow check: R12 >u R10  <=>  mem_size < k
-    /// BHS  +0              ; no borrow -> skip the trap
-    /// UDF  #0              ; mem_size < k  =>  every access traps
-    /// CMP  addr, R12
-    /// BLS  +0              ; addr <=u mem_size - k -> in bounds, skip
-    /// UDF  #0              ; addr + k > mem_size  =>  trap
+    /// full form (any size)               floor form (see below)
+    ///   ADDS R12, addr, #k                 SUB  R12, size, #k
+    ///   BCS  trap    ; addr + k >= 2^32    CMP  addr, R12
+    ///   CMP  R12, size                     BHI  trap    ; addr > size - k
+    ///   BHI  trap    ; addr + k > size
     /// ```
     ///
-    /// Exactness: the first trap arm discharges `mem_size < k` outright
-    /// (every access of `k` bytes is OOB in a memory smaller than `k`); on
-    /// the surviving path `mem_size >= k`, so `mem_size - k` cannot wrap and
-    /// `addr <=u mem_size - k  <=>  addr + k <= mem_size` in exact (u33)
-    /// arithmetic. Neither compare involves a wrapping add of the RUNTIME
-    /// address, so no top-of-address-space escape exists (#752).
+    /// Full form: a carry out of the ADDS means `addr + k >= 2^32 > size`
+    /// (`size` is a 32-bit register); with no carry R12 is `addr + k` exactly
+    /// and the unsigned compare is the condition itself.
     ///
-    /// Immediate ranges: `k <= 0xFFF` fits `SUBW` (T4); larger constants are
-    /// materialized into R12 (`MOVW`/`MOVT`) and subtracted as a register —
-    /// same reach as the old `ADD` guard's `encode_thumb32_add_imm`
-    /// fallback. `offset + access_size > u32::MAX` cannot be in bounds for
-    /// ANY addr (wasm32 memories cap at 2^32 bytes), so it degenerates to an
-    /// unconditional trap.
+    /// Floor form: `size_floor` is a lower bound the CALLER guarantees for the
+    /// size register — memory 0 of an ARM `--relocatable` object, where
+    /// `R10 >= declared initial size` is an embedder obligation
+    /// (docs/embedder-abi-relocatable-arm.md); 0 means no guarantee. Then
+    /// `k <= size_floor <= size`, so `size - k` cannot wrap and
+    /// `addr >u size - k  <=>  addr + k > size`. WITHOUT that guarantee the
+    /// form is unsound (a memory smaller than `k` wraps the SUB and the trap
+    /// is dropped); the synth-verify gate proves it under the assumption and
+    /// exhibits the counterexample without it.
     ///
-    /// The inline-UDF trap discipline is #377's: a `BCondOffset +0` skip over
-    /// a real `UDF` traps in a self-contained image (UsageFault -> platform
-    /// handler) and identically under `--relocatable` — never the old
-    /// external-`Trap_Handler` fallthrough NO-OP.
-    /// Public so the synth-verify trap-preservation gate can pin THE shipped
-    /// guard function itself (no hand-maintained mirror to drift, the
-    /// VCR-ORACLE lesson).
-    pub fn software_bounds_guard(addr_reg: Reg, offset: i32, access_size: u32) -> Vec<ArmOp> {
-        Self::software_bounds_guard_against(Reg::R10, addr_reg, offset, access_size)
-    }
-
-    /// [`Self::software_bounds_guard`] with the memory size in `size` instead
-    /// of R10 — the same function, so memory 0's guard is this one at R10 and
-    /// stays byte-identical. #1619: a memory-k access passes the register its
-    /// `__synth_mem_size_k` was loaded into (memory k has no size register).
-    /// `size` must not be R12, which the guard uses as its scratch.
-    pub fn software_bounds_guard_against(
+    /// A `k` with no immediate encoding is materialized into R12 first
+    /// (MOVW/MOVT). The floor form is taken when `k <= size_floor` AND it is
+    /// the shorter one: for a `k` above SUBW's imm12 reach that ADDS takes as
+    /// an immediate, the full form is as many instructions, fewer bytes, and
+    /// assumes nothing, so it is kept. `k > u32::MAX` is out of bounds for
+    /// every addr (a wasm32 memory is at most 2^32 bytes): one unconditional
+    /// UDF.
+    ///
+    /// `trap` places the trap. [`GuardTrap::Shared`] branches to
+    /// [`OOB_TRAP_LABEL`], the function's one out-of-line `UDF`
+    /// ([`Self::append_oob_trap_pad`]), so the in-bounds path takes no branch.
+    /// [`GuardTrap::Inline`] keeps #377's `B<cond> +0; UDF` skip, for streams
+    /// whose branches are pre-resolved numbers (the optimized path) and for
+    /// the pad-less [`Self::select`].
+    ///
+    /// `size` and `addr_reg` must not be R12, the guard's scratch. Public so
+    /// the synth-verify trap gate pins THIS function, never a mirror of it.
+    pub fn software_bounds_guard(
         size: Reg,
         addr_reg: Reg,
         offset: i32,
         access_size: u32,
+        size_floor: u32,
+        trap: GuardTrap,
     ) -> Vec<ArmOp> {
         // The wasm memarg offset is unsigned; `offset` arrives through an
         // `as i32` cast, so round-trip it back through u32 (lossless).
@@ -8133,15 +8190,18 @@ impl InstructionSelector {
             return vec![ArmOp::Udf { imm: 0 }];
         }
         let k = k as u32;
-        let mut ops = Vec::with_capacity(9);
-        if k <= 0xFFF {
-            ops.push(ArmOp::Sub {
-                rd: Reg::R12,
-                rn: size,
-                op2: Operand2::Imm(k as i32),
-            });
+        let floor_form = k <= size_floor && (k <= 0xFFF || !guard_adds_imm(k));
+        let mut ops = Vec::with_capacity(7);
+        // SUB has the plain imm12 form (SUBW); flag-setting ADDS only the
+        // modified immediate. Anything else goes through R12.
+        let imm = if floor_form {
+            k <= 0xFFF
         } else {
-            // k exceeds the SUBW imm12 reach: materialize it, subtract the reg.
+            guard_adds_imm(k)
+        };
+        let k_op = if imm {
+            Operand2::Imm(k as i32)
+        } else {
             ops.push(ArmOp::Movw {
                 rd: Reg::R12,
                 imm16: (k & 0xFFFF) as u16,
@@ -8152,31 +8212,108 @@ impl InstructionSelector {
                     imm16: (k >> 16) as u16,
                 });
             }
+            Operand2::Reg(Reg::R12)
+        };
+        // `trap_if(cond, skip)`: trap when `cond` holds. Inline, `skip` is the
+        // halfword displacement of a branch on `cond` to the guard's one UDF.
+        let trap_if = |ops: &mut Vec<ArmOp>, cond: Condition, skip: Option<i32>| match trap {
+            GuardTrap::Shared => ops.push(ArmOp::Bcc {
+                cond,
+                label: OOB_TRAP_LABEL.to_string(),
+            }),
+            GuardTrap::Inline => match skip {
+                Some(offset) => ops.push(ArmOp::BCondOffset { cond, offset }),
+                None => {
+                    // The last test: skip the UDF when `cond` does NOT hold.
+                    ops.push(ArmOp::BCondOffset {
+                        cond: cond.invert(),
+                        offset: 0,
+                    });
+                    ops.push(ArmOp::Udf { imm: 0 });
+                }
+            },
+        };
+        if floor_form {
             ops.push(ArmOp::Sub {
                 rd: Reg::R12,
                 rn: size,
+                op2: k_op,
+            });
+            ops.push(ArmOp::Cmp {
+                rn: addr_reg,
                 op2: Operand2::Reg(Reg::R12),
             });
+        } else {
+            ops.push(ArmOp::Adds {
+                rd: Reg::R12,
+                rn: addr_reg,
+                op2: k_op,
+            });
+            // Inline: over `CMP R12, size` (2 B) and the 2-byte skip branch,
+            // onto the UDF — `branch + 4 + 2*1`.
+            trap_if(&mut ops, Condition::HS, Some(1));
+            ops.push(ArmOp::Cmp {
+                rn: Reg::R12,
+                op2: Operand2::Reg(size),
+            });
         }
-        ops.push(ArmOp::Cmp {
-            rn: size,
-            op2: Operand2::Reg(Reg::R12),
-        });
-        ops.push(ArmOp::BCondOffset {
-            cond: Condition::HS,
-            offset: 0,
-        });
-        ops.push(ArmOp::Udf { imm: 0 });
-        ops.push(ArmOp::Cmp {
-            rn: addr_reg,
-            op2: Operand2::Reg(Reg::R12),
-        });
-        ops.push(ArmOp::BCondOffset {
-            cond: Condition::LS,
-            offset: 0,
-        });
-        ops.push(ArmOp::Udf { imm: 0 });
+        trap_if(&mut ops, Condition::HI, None);
         ops
+    }
+
+    /// Memory 0's guard as this selector emits it: size in R10, the floor the
+    /// backend stated ([`Self::set_memory0_size_floor`]) and the trap
+    /// placement of the entry point that is running.
+    fn mem0_guard(&self, addr_reg: Reg, offset: i32, access_size: u32) -> Vec<ArmOp> {
+        Self::software_bounds_guard(
+            Reg::R10,
+            addr_reg,
+            offset,
+            access_size,
+            self.mem0_size_floor,
+            self.guard_trap,
+        )
+    }
+
+    /// The lower bound the caller GUARANTEES for R10 (memory 0's size in
+    /// bytes), which licenses the guard's floor form. The ARM backend passes
+    /// `CompileConfig::arm_memory0_size_floor`; 0 (the default) licenses
+    /// nothing.
+    pub fn set_memory0_size_floor(&mut self, bytes: u32) {
+        self.mem0_size_floor = bytes;
+    }
+
+    /// Append the shared out-of-bounds trap — `OOB_TRAP_LABEL: UDF #0` — when
+    /// a guard in `instrs` branches to it. It goes after the last instruction,
+    /// which must not fall through: reaching the UDF any other way than by a
+    /// guard's branch would be a trap wasm does not have.
+    pub fn append_oob_trap_pad(instrs: &mut Vec<ArmInstruction>) -> Result<()> {
+        let to_pad = |op: &ArmOp| matches!(op, ArmOp::Bcc { label, .. } if label == OOB_TRAP_LABEL);
+        if !instrs.iter().any(|i| to_pad(&i.op)) {
+            return Ok(());
+        }
+        if !instrs
+            .last()
+            .is_some_and(|i| ends_without_fall_through(&i.op))
+        {
+            return Err(synth_core::Error::synthesis(format!(
+                "software bounds guard: the function's last instruction ({:?}) can fall \
+                 through, so the shared out-of-bounds trap cannot be placed after it",
+                instrs.last().map(|i| &i.op)
+            )));
+        }
+        for op in [
+            ArmOp::Label {
+                name: OOB_TRAP_LABEL.to_string(),
+            },
+            ArmOp::Udf { imm: 0 },
+        ] {
+            instrs.push(ArmInstruction {
+                op,
+                source_line: None,
+            });
+        }
+        Ok(())
     }
 
     /// Generate a load with optional bounds checking
@@ -8219,13 +8356,8 @@ impl InstructionSelector {
         match self.bounds_check {
             BoundsCheckConfig::None | BoundsCheckConfig::Mpu => vec![load_op],
             BoundsCheckConfig::Software => {
-                // #752: wraparound-safe software bounds guard — exact against
-                // WASM's `addr + offset + size > mem_size` trap condition for
-                // EVERY addr (the previous ADD-computed end address wrapped at
-                // the top of the address space and escaped the trap). Shape and
-                // soundness argument in [`Self::software_bounds_guard`]; the
-                // inline-UDF trap discipline is #377's.
-                let mut ops = Self::software_bounds_guard(addr_reg, offset, access_size);
+                // Exact, wraparound-safe guard (#752): [`Self::mem0_guard`].
+                let mut ops = self.mem0_guard(addr_reg, offset, access_size);
                 ops.push(load_op);
                 ops
             }
@@ -8280,13 +8412,8 @@ impl InstructionSelector {
         match self.bounds_check {
             BoundsCheckConfig::None | BoundsCheckConfig::Mpu => vec![store_op],
             BoundsCheckConfig::Software => {
-                // #752: wraparound-safe software bounds guard — exact against
-                // WASM's `addr + offset + size > mem_size` trap condition for
-                // EVERY addr (the previous ADD-computed end address wrapped at
-                // the top of the address space and escaped the trap). Shape and
-                // soundness argument in [`Self::software_bounds_guard`]; the
-                // inline-UDF trap discipline is #377's.
-                let mut ops = Self::software_bounds_guard(addr_reg, offset, access_size);
+                // Exact, wraparound-safe guard (#752): [`Self::mem0_guard`].
+                let mut ops = self.mem0_guard(addr_reg, offset, access_size);
                 ops.push(store_op);
                 ops
             }
@@ -8335,13 +8462,8 @@ impl InstructionSelector {
         match self.bounds_check {
             BoundsCheckConfig::None | BoundsCheckConfig::Mpu => vec![load_op],
             BoundsCheckConfig::Software => {
-                // #752: wraparound-safe software bounds guard — exact against
-                // WASM's `addr + offset + size > mem_size` trap condition for
-                // EVERY addr (the previous ADD-computed end address wrapped at
-                // the top of the address space and escaped the trap). Shape and
-                // soundness argument in [`Self::software_bounds_guard`]; the
-                // inline-UDF trap discipline is #377's.
-                let mut ops = Self::software_bounds_guard(addr_reg, offset, access_size);
+                // Exact, wraparound-safe guard (#752): [`Self::mem0_guard`].
+                let mut ops = self.mem0_guard(addr_reg, offset, access_size);
                 ops.push(load_op);
                 ops
             }
@@ -8390,13 +8512,8 @@ impl InstructionSelector {
         match self.bounds_check {
             BoundsCheckConfig::None | BoundsCheckConfig::Mpu => vec![store_op],
             BoundsCheckConfig::Software => {
-                // #752: wraparound-safe software bounds guard — exact against
-                // WASM's `addr + offset + size > mem_size` trap condition for
-                // EVERY addr (the previous ADD-computed end address wrapped at
-                // the top of the address space and escaped the trap). Shape and
-                // soundness argument in [`Self::software_bounds_guard`]; the
-                // inline-UDF trap discipline is #377's.
-                let mut ops = Self::software_bounds_guard(addr_reg, offset, access_size);
+                // Exact, wraparound-safe guard (#752): [`Self::mem0_guard`].
+                let mut ops = self.mem0_guard(addr_reg, offset, access_size);
                 ops.push(store_op);
                 ops
             }
@@ -8443,13 +8560,8 @@ impl InstructionSelector {
         match self.bounds_check {
             BoundsCheckConfig::None | BoundsCheckConfig::Mpu => vec![load_op],
             BoundsCheckConfig::Software => {
-                // #752: wraparound-safe software bounds guard — exact against
-                // WASM's `addr + offset + size > mem_size` trap condition for
-                // EVERY addr (the previous ADD-computed end address wrapped at
-                // the top of the address space and escaped the trap). Shape and
-                // soundness argument in [`Self::software_bounds_guard`]; the
-                // inline-UDF trap discipline is #377's.
-                let mut ops = Self::software_bounds_guard(addr_reg, offset, access_size);
+                // Exact, wraparound-safe guard (#752): [`Self::mem0_guard`].
+                let mut ops = self.mem0_guard(addr_reg, offset, access_size);
                 ops.push(load_op);
                 ops
             }
@@ -8496,13 +8608,8 @@ impl InstructionSelector {
         match self.bounds_check {
             BoundsCheckConfig::None | BoundsCheckConfig::Mpu => vec![store_op],
             BoundsCheckConfig::Software => {
-                // #752: wraparound-safe software bounds guard — exact against
-                // WASM's `addr + offset + size > mem_size` trap condition for
-                // EVERY addr (the previous ADD-computed end address wrapped at
-                // the top of the address space and escaped the trap). Shape and
-                // soundness argument in [`Self::software_bounds_guard`]; the
-                // inline-UDF trap discipline is #377's.
-                let mut ops = Self::software_bounds_guard(addr_reg, offset, access_size);
+                // Exact, wraparound-safe guard (#752): [`Self::mem0_guard`].
+                let mut ops = self.mem0_guard(addr_reg, offset, access_size);
                 ops.push(store_op);
                 ops
             }
@@ -8562,13 +8669,8 @@ impl InstructionSelector {
         match self.bounds_check {
             BoundsCheckConfig::None | BoundsCheckConfig::Mpu => vec![load_op],
             BoundsCheckConfig::Software => {
-                // #752: wraparound-safe software bounds guard — exact against
-                // WASM's `addr + offset + size > mem_size` trap condition for
-                // EVERY addr (the previous ADD-computed end address wrapped at
-                // the top of the address space and escaped the trap). Shape and
-                // soundness argument in [`Self::software_bounds_guard`]; the
-                // inline-UDF trap discipline is #377's.
-                let mut ops = Self::software_bounds_guard(addr_reg, offset, access_size);
+                // Exact, wraparound-safe guard (#752): [`Self::mem0_guard`].
+                let mut ops = self.mem0_guard(addr_reg, offset, access_size);
                 ops.push(load_op);
                 ops
             }
@@ -8630,13 +8732,8 @@ impl InstructionSelector {
         match self.bounds_check {
             BoundsCheckConfig::None | BoundsCheckConfig::Mpu => vec![store_op],
             BoundsCheckConfig::Software => {
-                // #752: wraparound-safe software bounds guard — exact against
-                // WASM's `addr + offset + size > mem_size` trap condition for
-                // EVERY addr (the previous ADD-computed end address wrapped at
-                // the top of the address space and escaped the trap). Shape and
-                // soundness argument in [`Self::software_bounds_guard`]; the
-                // inline-UDF trap discipline is #377's.
-                let mut ops = Self::software_bounds_guard(addr_reg, offset, access_size);
+                // Exact, wraparound-safe guard (#752): [`Self::mem0_guard`].
+                let mut ops = self.mem0_guard(addr_reg, offset, access_size);
                 ops.push(store_op);
                 ops
             }
@@ -10524,149 +10621,369 @@ mod tests {
         }
     }
 
+    /// The four ops of the full guard with a shared trap, for `k`.
+    fn full_shared(addr: Reg, size: Reg, k: i32) -> Vec<ArmOp> {
+        let trap = |cond| ArmOp::Bcc {
+            cond,
+            label: OOB_TRAP_LABEL.to_string(),
+        };
+        vec![
+            ArmOp::Adds {
+                rd: Reg::R12,
+                rn: addr,
+                op2: Operand2::Imm(k),
+            },
+            trap(Condition::HS),
+            ArmOp::Cmp {
+                rn: Reg::R12,
+                op2: Operand2::Reg(size),
+            },
+            trap(Condition::HI),
+        ]
+    }
+
     #[test]
     fn test_bounds_check_software() {
-        // With BoundsCheckConfig::Software, loads generate the #752
-        // wraparound-safe bounds guard before the access.
+        // `select` has no epilogue to put a shared trap behind, so its guard
+        // is the full form with the trap inline (k = offset + size = 8):
+        //   ADDS R12, addr, #8 ; BCS +1 ; CMP R12, R10 ; BLS +0 ; UDF ; LDR
         let db = RuleDatabase::new();
         let mut selector = InstructionSelector::with_bounds_check(
             db.rules().to_vec(),
             BoundsCheckConfig::Software,
         );
+        let arm_instrs = selector
+            .select(&[WasmOp::I32Load {
+                offset: 4,
+                align: 4,
+            }])
+            .unwrap();
+        let ops: Vec<&ArmOp> = arm_instrs.iter().map(|i| &i.op).collect();
+        assert_eq!(ops.len(), 6, "{ops:?}");
+        assert!(matches!(
+            ops[0],
+            ArmOp::Adds {
+                rd: Reg::R12,
+                op2: Operand2::Imm(8),
+                ..
+            }
+        ));
+        assert_eq!(
+            ops[1],
+            &ArmOp::BCondOffset {
+                cond: Condition::HS,
+                offset: 1
+            }
+        );
+        assert_eq!(
+            ops[2],
+            &ArmOp::Cmp {
+                rn: Reg::R12,
+                op2: Operand2::Reg(Reg::R10)
+            }
+        );
+        assert_eq!(
+            ops[3],
+            &ArmOp::BCondOffset {
+                cond: Condition::LS,
+                offset: 0
+            }
+        );
+        assert_eq!(ops[4], &ArmOp::Udf { imm: 0 });
+        assert!(matches!(ops[5], ArmOp::Ldr { .. }));
+    }
 
-        let wasm_ops = vec![WasmOp::I32Load {
-            offset: 4,
-            align: 4,
-        }];
-        let arm_instrs = selector.select(&wasm_ops).unwrap();
+    /// The shared-trap full form: no UDF in the guard, two branches to the
+    /// function's trap label, neither taken in bounds.
+    #[test]
+    fn software_bounds_guard_full_form_shared_trap() {
+        let ops = InstructionSelector::software_bounds_guard(
+            Reg::R10,
+            Reg::R0,
+            4,
+            4,
+            0,
+            GuardTrap::Shared,
+        );
+        assert_eq!(ops, full_shared(Reg::R0, Reg::R10, 8));
+        // Memory k (#1619): the same function against another size register.
+        let ops = InstructionSelector::software_bounds_guard(
+            Reg::R3,
+            Reg::R1,
+            0,
+            1,
+            0,
+            GuardTrap::Shared,
+        );
+        assert_eq!(ops, full_shared(Reg::R1, Reg::R3, 1));
+    }
 
-        // #752 wraparound-safe shape (k = offset + access_size = 8):
-        // SUB R12, R10, #8 ; CMP R10, R12 ; BHS +0 ; UDF   (mem_size < k trap)
-        // CMP addr, R12    ; BLS +0       ; UDF            (addr > size-k trap)
-        // LDR
-        // The old shape ADD-computed the end address mod 2^32 and let
-        // top-of-address-space accesses escape the trap.
-        assert_eq!(arm_instrs.len(), 8);
-
-        // First: SUB R12, R10, #k with k = offset + access_size = 4 + 4 = 8.
-        match &arm_instrs[0].op {
+    /// The floor form is taken exactly when `k <= size_floor`, and never for
+    /// a floor of 0.
+    #[test]
+    fn software_bounds_guard_floor_form_only_within_the_floor() {
+        let g = |offset: i32, size: u32, floor: u32, trap| {
+            InstructionSelector::software_bounds_guard(Reg::R10, Reg::R0, offset, size, floor, trap)
+        };
+        let floor_shared = vec![
             ArmOp::Sub {
                 rd: Reg::R12,
                 rn: Reg::R10,
                 op2: Operand2::Imm(8),
-            } => {}
-            other => panic!("Expected SUB R12, R10, #8 (k = offset + size), got {other:?}"),
-        }
-
-        // Second: borrow check CMP R10, R12 (R12 >u R10 <=> mem_size < k).
-        match &arm_instrs[1].op {
+            },
             ArmOp::Cmp {
-                rn: Reg::R10,
+                rn: Reg::R0,
                 op2: Operand2::Reg(Reg::R12),
-            } => {}
-            other => panic!("Expected CMP R10, R12, got {other:?}"),
-        }
-
-        // Third/fourth: BHS +0 skip over the mem_size < k trap.
-        match &arm_instrs[2].op {
-            ArmOp::BCondOffset {
-                cond: Condition::HS,
-                offset: 0,
-            } => {}
-            other => panic!("Expected BCondOffset HS +0, got {other:?}"),
-        }
-        assert!(matches!(&arm_instrs[3].op, ArmOp::Udf { imm: 0 }));
-
-        // Fifth: the exact bound compare CMP addr, R12 (addr <= mem_size - k).
-        match &arm_instrs[4].op {
-            ArmOp::Cmp {
-                rn: _,
-                op2: Operand2::Reg(Reg::R12),
-            } => {}
-            other => panic!("Expected CMP addr, R12, got {other:?}"),
-        }
-
-        // Sixth/seventh: BLS +0 skip over the OOB trap.
-        match &arm_instrs[5].op {
-            ArmOp::BCondOffset {
-                cond: Condition::LS,
-                offset: 0,
-            } => {}
-            other => panic!("Expected BCondOffset LS +0, got {other:?}"),
-        }
-        assert!(matches!(&arm_instrs[6].op, ArmOp::Udf { imm: 0 }));
-
-        // Eighth: the actual LDR.
-        match &arm_instrs[7].op {
-            ArmOp::Ldr { .. } => {}
-            other => panic!("Expected Ldr instruction, got {other:?}"),
-        }
+            },
+            ArmOp::Bcc {
+                cond: Condition::HI,
+                label: OOB_TRAP_LABEL.to_string(),
+            },
+        ];
+        assert_eq!(g(4, 4, 65536, GuardTrap::Shared), floor_shared);
+        assert_eq!(g(4, 4, 8, GuardTrap::Shared), floor_shared, "k == floor");
+        assert_eq!(
+            g(4, 4, 7, GuardTrap::Shared),
+            full_shared(Reg::R0, Reg::R10, 8),
+            "k == floor + 1 must keep the overflow arm"
+        );
+        assert_eq!(
+            g(4, 4, 0, GuardTrap::Shared),
+            full_shared(Reg::R0, Reg::R10, 8)
+        );
+        let inline = g(4, 4, 65536, GuardTrap::Inline);
+        assert_eq!(inline[..2], floor_shared[..2]);
+        assert_eq!(
+            inline[2..],
+            [
+                ArmOp::BCondOffset {
+                    cond: Condition::LS,
+                    offset: 0
+                },
+                ArmOp::Udf { imm: 0 }
+            ]
+        );
     }
 
-    /// #752: `k = offset + access_size` past the SUBW imm12 reach is
-    /// materialized (MOVW[/MOVT]) and subtracted as a register — the guard
-    /// stays exact instead of erroring or wrapping.
+    /// A `k` with no immediate encoding is materialized into R12 (MOVW, and
+    /// MOVT above 16 bits) and added / subtracted as a register.
     #[test]
     fn test_bounds_check_software_large_offset_materializes_k_752() {
-        let db = RuleDatabase::new();
-        let mut selector = InstructionSelector::with_bounds_check(
-            db.rules().to_vec(),
-            BoundsCheckConfig::Software,
+        let g = |offset: u32, floor: u32| {
+            InstructionSelector::software_bounds_guard(
+                Reg::R10,
+                Reg::R0,
+                offset as i32,
+                4,
+                floor,
+                GuardTrap::Shared,
+            )
+        };
+        // k = 0x2004: not a modified immediate.
+        let ops = g(0x2000, 0);
+        assert_eq!(ops.len(), 5, "{ops:?}");
+        assert_eq!(
+            ops[0],
+            ArmOp::Movw {
+                rd: Reg::R12,
+                imm16: 0x2004
+            }
         );
-        // k = 0x2000 + 4 = 0x2004 > 0xFFF -> MOVW R12, #0x2004; SUB R12, R10, R12
-        let arm_instrs = selector
-            .select(&[WasmOp::I32Load {
-                offset: 0x2000,
-                align: 4,
-            }])
-            .unwrap();
-        assert_eq!(arm_instrs.len(), 9);
-        assert!(
-            matches!(
-                &arm_instrs[0].op,
-                ArmOp::Movw {
-                    rd: Reg::R12,
-                    imm16: 0x2004
-                }
-            ),
-            "got {:?}",
-            arm_instrs[0].op
+        assert_eq!(
+            ops[1],
+            ArmOp::Adds {
+                rd: Reg::R12,
+                rn: Reg::R0,
+                op2: Operand2::Reg(Reg::R12)
+            }
         );
-        assert!(matches!(
-            &arm_instrs[1].op,
+        // k = 0x12345 + 4: MOVW + MOVT.
+        let ops = g(0x12345, 0);
+        assert_eq!(ops.len(), 6, "{ops:?}");
+        assert_eq!(
+            ops[1],
+            ArmOp::Movt {
+                rd: Reg::R12,
+                imm16: 1
+            }
+        );
+        // The floor form subtracts: SUBW reaches 0xFFF, the rest materializes.
+        let ops = g(0xFFB, 0x10000);
+        assert_eq!(
+            ops[0],
             ArmOp::Sub {
                 rd: Reg::R12,
                 rn: Reg::R10,
-                op2: Operand2::Reg(Reg::R12)
+                op2: Operand2::Imm(0xFFF)
             }
-        ));
-        assert!(matches!(&arm_instrs[8].op, ArmOp::Ldr { .. }));
+        );
+        let ops = g(0x2000, 0x10000);
+        assert_eq!(
+            ops[..2],
+            [
+                ArmOp::Movw {
+                    rd: Reg::R12,
+                    imm16: 0x2004
+                },
+                ArmOp::Sub {
+                    rd: Reg::R12,
+                    rn: Reg::R10,
+                    op2: Operand2::Reg(Reg::R12)
+                }
+            ]
+        );
+        // k = 0x1000 is within the floor, but SUB would have to materialize
+        // it while ADDS takes it as an immediate: the full form is no longer
+        // and assumes nothing, so it is the one emitted.
+        let ops = g(0xFFC, 0x10000);
+        assert_eq!(ops.len(), 4, "{ops:?}");
+        assert_eq!(
+            ops[0],
+            ArmOp::Adds {
+                rd: Reg::R12,
+                rn: Reg::R0,
+                op2: Operand2::Imm(0x1000)
+            }
+        );
     }
 
     /// #752: `offset + access_size > u32::MAX` cannot be in bounds for ANY
     /// address (wasm32 memories cap at 2^32 bytes) — the guard degenerates to
-    /// an unconditional trap instead of wrapping k mod 2^32.
+    /// an unconditional trap instead of wrapping k mod 2^32, whatever the
+    /// floor and the trap placement.
     #[test]
     fn test_bounds_check_software_offset_overflow_always_traps_752() {
-        let ops = InstructionSelector::software_bounds_guard(Reg::R0, u32::MAX as i32, 4);
-        assert_eq!(ops.len(), 1);
-        assert!(matches!(&ops[0], ArmOp::Udf { imm: 0 }));
+        for (floor, trap) in [(0, GuardTrap::Shared), (u32::MAX, GuardTrap::Inline)] {
+            let ops = InstructionSelector::software_bounds_guard(
+                Reg::R10,
+                Reg::R0,
+                u32::MAX as i32,
+                4,
+                floor,
+                trap,
+            );
+            assert_eq!(ops, [ArmOp::Udf { imm: 0 }]);
+        }
     }
 
-    /// #752: the byte-at-offset-0 guard (k = 1) keeps the same shape — the
-    /// one access class that was already exact under the old ADD shape.
+    /// `select_with_stack` appends ONE trap pad, behind the epilogue, exactly
+    /// when a guard branches to it; the floor the backend states switches the
+    /// guard to its three-instruction form.
     #[test]
-    fn test_bounds_check_software_byte_guard_shape_752() {
-        let ops = InstructionSelector::software_bounds_guard(Reg::R0, 0, 1);
-        assert_eq!(ops.len(), 7);
-        assert!(matches!(
-            &ops[0],
-            ArmOp::Sub {
-                rd: Reg::R12,
-                rn: Reg::R10,
-                op2: Operand2::Imm(1)
-            }
-        ));
+    fn select_with_stack_shares_one_oob_trap_behind_the_epilogue() {
+        let load2 = [
+            WasmOp::LocalGet(0),
+            WasmOp::I32Load {
+                offset: 0,
+                align: 2,
+            },
+            WasmOp::LocalGet(0),
+            WasmOp::I32Load {
+                offset: 8,
+                align: 2,
+            },
+            WasmOp::I32Add,
+        ];
+        let select = |bounds, floor: u32| {
+            let db = RuleDatabase::new();
+            let mut selector = InstructionSelector::with_bounds_check(db.rules().to_vec(), bounds);
+            selector.set_memory0_size_floor(floor);
+            let v = selector.select_with_stack(&load2, 1).unwrap();
+            v.into_iter().map(|i| i.op).collect::<Vec<_>>()
+        };
+        let is_pad_label =
+            |op: &ArmOp| matches!(op, ArmOp::Label { name } if name == OOB_TRAP_LABEL);
+        let to_pad = |op: &ArmOp| matches!(op, ArmOp::Bcc { label, .. } if label == OOB_TRAP_LABEL);
+
+        let none = select(BoundsCheckConfig::None, 0);
+        assert!(!none.iter().any(|op| is_pad_label(op) || to_pad(op)));
+
+        let full = select(BoundsCheckConfig::Software, 0);
+        let n = full.len();
+        assert!(is_pad_label(&full[n - 2]), "{full:?}");
+        assert_eq!(full[n - 1], ArmOp::Udf { imm: 0 });
+        assert!(matches!(&full[n - 3], ArmOp::Pop { regs } if regs.contains(&Reg::PC)));
+        assert_eq!(full.iter().filter(|op| is_pad_label(op)).count(), 1);
+        assert_eq!(full.iter().filter(|op| to_pad(op)).count(), 4);
+        assert_eq!(
+            full.iter()
+                .filter(|op| matches!(op, ArmOp::Udf { .. }))
+                .count(),
+            1,
+            "one UDF for the whole function"
+        );
+        // Two guards of four ops each, plus the two-op pad.
+        assert_eq!(full.len(), none.len() + 2 * 4 + 2);
+
+        let floored = select(BoundsCheckConfig::Software, 65536);
+        assert_eq!(floored.iter().filter(|op| to_pad(op)).count(), 2);
+        assert_eq!(floored.len(), none.len() + 2 * 3 + 2);
+        assert!(!floored.iter().any(|op| matches!(op, ArmOp::Adds { .. })));
+    }
+
+    /// The pad is refused behind an instruction that can fall into it, and is
+    /// not added to a stream no guard branches out of.
+    #[test]
+    fn oob_trap_pad_is_never_reachable_by_fall_through() {
+        let ins = |op| ArmInstruction {
+            op,
+            source_line: None,
+        };
+        let branch = || {
+            ins(ArmOp::Bcc {
+                cond: Condition::HI,
+                label: OOB_TRAP_LABEL.to_string(),
+            })
+        };
+        let mut falls = vec![branch(), ins(ArmOp::Nop)];
+        assert!(InstructionSelector::append_oob_trap_pad(&mut falls).is_err());
+        assert_eq!(falls.len(), 2);
+        let mut label_last = vec![
+            branch(),
+            ins(ArmOp::Bx { rm: Reg::LR }),
+            ins(ArmOp::Label {
+                name: ".Lend".into(),
+            }),
+        ];
+        assert!(InstructionSelector::append_oob_trap_pad(&mut label_last).is_err());
+        let mut returns = vec![branch(), ins(ArmOp::Bx { rm: Reg::LR })];
+        InstructionSelector::append_oob_trap_pad(&mut returns).unwrap();
+        assert_eq!(returns.len(), 4);
+        let mut no_guard = vec![ins(ArmOp::Nop)];
+        InstructionSelector::append_oob_trap_pad(&mut no_guard).unwrap();
+        assert_eq!(no_guard.len(), 1);
+    }
+
+    /// The two immediate predicates, on values whose encodability is known
+    /// (the encoder-side pin sweeps them against the encoder's own tables).
+    #[test]
+    fn guard_immediate_predicates() {
+        for v in [
+            0,
+            1,
+            0xFF,
+            0x100,
+            0x3FC,
+            0x1FE,
+            0xFF00,
+            0x00AB_00AB,
+            0xAB00_AB00,
+            0xABAB_ABAB,
+        ] {
+            assert!(thumb_modified_imm(v), "{v:#x}");
+        }
+        for v in [0x101, 0x1FF, 0x2004, 0x1234_5678, 0xFFFF] {
+            assert!(!thumb_modified_imm(v), "{v:#x}");
+        }
+        for v in [0, 0xFF, 0x3FC, 0xFF00_0000, 0xF000_000F] {
+            assert!(a32_rotated_imm(v), "{v:#x}");
+        }
+        for v in [0x101, 0x1FE, 0x00AB_00AB] {
+            assert!(!a32_rotated_imm(v), "{v:#x}");
+        }
+        // Above 0xFFF the guard's ADDS immediate must suit both ISAs.
+        assert!(guard_adds_imm(0x1FE) && guard_adds_imm(0xFF00));
+        assert!(!guard_adds_imm(0x00AB_00AB) && !guard_adds_imm(0x1FE00));
     }
 
     #[test]
@@ -16115,37 +16432,41 @@ mod tests {
         }];
         let arm_instrs = selector.select(&wasm_ops).unwrap();
 
-        // With software bounds checking (#752 wraparound-safe shape, #377
-        // inline traps): SUB + CMP + BHS + UDF + CMP + BLS + UDF + LDRB.
+        // With software bounds checking (inline trap, `select` has no
+        // epilogue): ADDS + BCS + CMP + BLS + UDF + LDRB.
         // k = offset + access_size = 4 + 1 = 5.
-        assert_eq!(arm_instrs.len(), 8);
+        assert_eq!(arm_instrs.len(), 6);
         assert!(matches!(
             &arm_instrs[0].op,
-            ArmOp::Sub {
+            ArmOp::Adds {
                 rd: Reg::R12,
-                rn: Reg::R10,
-                op2: Operand2::Imm(5)
+                op2: Operand2::Imm(5),
+                ..
             }
         ));
-        assert!(matches!(&arm_instrs[1].op, ArmOp::Cmp { .. }));
         assert!(matches!(
-            &arm_instrs[2].op,
+            &arm_instrs[1].op,
             ArmOp::BCondOffset {
                 cond: Condition::HS,
-                offset: 0
+                offset: 1
             }
         ));
-        assert!(matches!(&arm_instrs[3].op, ArmOp::Udf { imm: 0 }));
-        assert!(matches!(&arm_instrs[4].op, ArmOp::Cmp { .. }));
         assert!(matches!(
-            &arm_instrs[5].op,
+            &arm_instrs[2].op,
+            ArmOp::Cmp {
+                rn: Reg::R12,
+                op2: Operand2::Reg(Reg::R10)
+            }
+        ));
+        assert!(matches!(
+            &arm_instrs[3].op,
             ArmOp::BCondOffset {
                 cond: Condition::LS,
                 offset: 0
             }
         ));
-        assert!(matches!(&arm_instrs[6].op, ArmOp::Udf { imm: 0 }));
-        assert!(matches!(&arm_instrs[7].op, ArmOp::Ldrb { .. }));
+        assert!(matches!(&arm_instrs[4].op, ArmOp::Udf { imm: 0 }));
+        assert!(matches!(&arm_instrs[5].op, ArmOp::Ldrb { .. }));
     }
 
     #[test]
@@ -16162,20 +16483,19 @@ mod tests {
         }];
         let arm_instrs = selector.select(&wasm_ops).unwrap();
 
-        // With software bounds checking (#752 wraparound-safe shape, #377
-        // inline traps): SUB + CMP + BHS + UDF + CMP + BLS + UDF + STRH.
-        assert_eq!(arm_instrs.len(), 8);
+        // With software bounds checking (inline trap): ADDS + BCS + CMP +
+        // BLS + UDF + STRH.
+        assert_eq!(arm_instrs.len(), 6);
         assert!(matches!(
             &arm_instrs[0].op,
-            ArmOp::Sub {
+            ArmOp::Adds {
                 rd: Reg::R12,
-                rn: Reg::R10,
-                op2: Operand2::Imm(2)
+                op2: Operand2::Imm(2),
+                ..
             }
         ));
-        assert!(matches!(&arm_instrs[3].op, ArmOp::Udf { imm: 0 }));
-        assert!(matches!(&arm_instrs[6].op, ArmOp::Udf { imm: 0 }));
-        assert!(matches!(&arm_instrs[7].op, ArmOp::Strh { .. }));
+        assert!(matches!(&arm_instrs[4].op, ArmOp::Udf { imm: 0 }));
+        assert!(matches!(&arm_instrs[5].op, ArmOp::Strh { .. }));
     }
 
     #[test]
