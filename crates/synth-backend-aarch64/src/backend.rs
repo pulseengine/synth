@@ -282,6 +282,9 @@ impl AArch64Backend {
             // No ArmInstruction stream on this backend -> no stack profile.
             // The CLI reports this as an explicit decline, never as 0 bytes.
             stack_frame: None,
+            // #1831: read only by the ARM (AAELF32) writers. AArch64's own
+            // `$x`/`$d` (AAELF64) are a separate follow-up.
+            data_ranges: Vec::new(),
         })
     }
 }

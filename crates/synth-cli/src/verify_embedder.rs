@@ -735,10 +735,11 @@ fn run_objdump(input: &Path, thumb: bool) -> Result<(String, String)> {
 // fail-closed way, since treating code as data would skip it: a region that
 // begins before any marker is decoded AS THUMB CODE, and where a `$d` and a
 // function symbol name the same address the function wins. The second case
-// is not hypothetical: synth's own objects carry function symbols but no
-// mapping symbols, so in a linked image a function of synth's that follows
-// another object's literal pool sits under that object's `$d` (GNU objdump
-// renders it as `.word` data). ARM-state code is itself a refusal: an
+// is not hypothetical: synth's own objects carried function symbols but no
+// mapping symbols before #1831, so in a linked image a function of synth's
+// that followed another object's literal pool sat under that object's `$d`
+// (GNU objdump rendered it as `.word` data). Objects from older synth
+// releases are still that shape. ARM-state code is itself a refusal: an
 // M-profile core has no ARM state.
 // ---------------------------------------------------------------------------
 

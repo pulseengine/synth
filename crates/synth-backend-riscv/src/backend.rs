@@ -557,6 +557,8 @@ fn compile_function_with_opts(
         // No ArmInstruction stream on this backend -> no stack profile.
         // The CLI reports this as an explicit decline, never as 0 bytes.
         stack_frame: None,
+        // #1831: mapping symbols are an ARM (AAELF32) feature; unused here.
+        data_ranges: Vec::new(),
     })
 }
 
@@ -905,6 +907,8 @@ mod tests {
             // No ArmInstruction stream on this backend -> no stack profile.
             // The CLI reports this as an explicit decline, never as 0 bytes.
             stack_frame: None,
+            // #1831: mapping symbols are an ARM (AAELF32) feature; unused here.
+            data_ranges: Vec::new(),
         };
         let cfg = CompileConfig {
             target: TargetSpec::riscv32imac(),
