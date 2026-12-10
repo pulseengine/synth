@@ -3243,6 +3243,88 @@ fn island_branch_over(at: usize, n: usize, enc: &ArmEncoder) -> Result<(Vec<u8>,
     }
 }
 
+/// #1830: which elements of a stream are POSITIONAL branches — `BOffset` /
+/// `BCondOffset` whose displacement a producer baked in against the
+/// island-FREE layout (the bounds-guard skips `BHS +0; UDF`, the div/rem trap
+/// guards, the optimized path's pre-resolved branches).
+///
+/// Taken from the stream BEFORE the label fixed point rewrites any label
+/// branch into the same two ops: those are re-resolved against island-
+/// INCLUSIVE positions every iteration, so an island inside their span is
+/// correct and must stay allowed. Only the producer's numeric branches are
+/// frozen, and the fixed point never touches them.
+fn positional_branch_mask(instrs: &[ArmInstruction]) -> Vec<bool> {
+    instrs
+        .iter()
+        .map(|i| matches!(i.op, ArmOp::BOffset { .. } | ArmOp::BCondOffset { .. }))
+        .collect()
+}
+
+/// #1830: the element indices before which NO literal island may be flushed,
+/// because the island would sit inside the span of a positional branch.
+///
+/// A positional branch's target is a fixed byte distance from the branch. An
+/// island moves only what comes AFTER it, so one placed strictly between a
+/// positional branch and its target moves the target and not the branch: the
+/// branch then lands inside the island, on its branch-over or a pooled word.
+/// cpetig's #1830 is exactly that, at the smallest span there is — the
+/// software bounds guard `BHS +0; UDF` with the island flushed after the
+/// `UDF`, so the skip lands on the island's branch-over and SC-5 refuses the
+/// function. The refusal was right; the placement was wrong.
+///
+/// Spans are measured in island-free positions, the coordinates the producer
+/// resolved them in:
+///   * forward (`T > branch`): every element after the branch at a position
+///     `<= T` — the island may not go before the target either, or the target
+///     instruction moves past the branch's fixed landing;
+///   * backward (`T <= branch`): every element up to and including the branch
+///     at a position `> T` — an island there moves the branch and not the
+///     target. An island before the target itself moves both, and is allowed.
+fn island_forbidden_sites(
+    sizes: &[usize],
+    positional: &[bool],
+    instrs: &[ArmInstruction],
+) -> Vec<bool> {
+    let n = sizes.len();
+    let mut forbidden = vec![false; n];
+    if positional.is_empty() {
+        return forbidden;
+    }
+    let mut free = Vec::with_capacity(n);
+    let mut p = 0i64;
+    for &s in sizes {
+        free.push(p);
+        p += s as i64;
+    }
+    for b in 0..n {
+        if !positional.get(b).copied().unwrap_or(false) {
+            continue;
+        }
+        let offset = match &instrs[b].op {
+            ArmOp::BOffset { offset } | ArmOp::BCondOffset { offset, .. } => *offset as i64,
+            _ => continue,
+        };
+        // Thumb branch semantics: target = branch_pc + 4 + 2*offset.
+        let target = free[b] + 4 + 2 * offset;
+        if target > free[b] {
+            for i in (b + 1)..n {
+                if free[i] > target {
+                    break;
+                }
+                forbidden[i] = true;
+            }
+        } else {
+            for i in (0..=b).rev() {
+                if free[i] <= target {
+                    break;
+                }
+                forbidden[i] = true;
+            }
+        }
+    }
+    forbidden
+}
+
 /// One left-to-right walk that decides island placements AND the byte position
 /// of every instruction, in the SAME coordinates (#1331).
 ///
@@ -3257,38 +3339,102 @@ fn island_branch_over(at: usize, n: usize, enc: &ArmEncoder) -> Result<(Vec<u8>,
 /// `LDR(literal)` window measured from the FIRST pending LDR, the pool must be
 /// flushed before this instruction.
 ///
+/// #1830: an island may not be flushed inside the span of a POSITIONAL branch
+/// (`positional`, see `island_forbidden_sites`). Where the window would close
+/// inside such a span, the flush moves EARLIER, to the last permitted site
+/// before it — decided by running the same window test over every element up
+/// to the end of the forbidden run. Where no earlier site can serve (the
+/// span's own literals would overflow the window inside it), the walk REFUSES
+/// rather than place an island the branch would land in.
+///
 /// Returns (position of each instruction, instruction index -> pooled words
 /// flushed immediately before it).
 fn island_walk(
     instrs: &[ArmInstruction],
     encoder: &ArmEncoder,
     enabled: bool,
+    positional: &[bool],
 ) -> Result<(Vec<usize>, std::collections::BTreeMap<usize, usize>), String> {
     let mut positions = Vec::with_capacity(instrs.len());
     let mut islands = std::collections::BTreeMap::new();
     let mut pending: Vec<usize> = Vec::new();
     let mut pos: usize = 0;
 
+    let sizes: Vec<usize> = instrs
+        .iter()
+        .map(|instr| {
+            encoder
+                .encode(&instr.op)
+                .map(|e| e.len())
+                .map_err(|e| format!("island-walk size probe failed: {}", e))
+        })
+        .collect::<Result<_, _>>()?;
+    let forbidden = if enabled {
+        island_forbidden_sites(&sizes, positional, instrs)
+    } else {
+        vec![false; instrs.len()]
+    };
+
+    // Worst case if we DON'T flush before an element of `size` at `at`: it
+    // lands, then a branch (<= 4 B) and alignment (<= 3 B) precede the words.
+    // Same arithmetic the emit loop used, in the same coordinates.
+    let window_closes = |at: usize, size: usize, first: usize, words: usize| -> bool {
+        let start = at + size + 4;
+        let pad = (4 - (start % 4)) % 4;
+        let last_word = (start + pad + 4 * (words - 1)) as u32;
+        let aligned_pc = ((first + 4) & !3usize) as u32;
+        last_word.saturating_sub(aligned_pc) > 0xFFF
+    };
+
     for (i, instr) in instrs.iter().enumerate() {
-        let size = encoder
-            .encode(&instr.op)
-            .map_err(|e| format!("island-walk size probe failed: {}", e))?
-            .len();
+        let size = sizes[i];
 
         if enabled && !pending.is_empty() {
-            // Worst case if we DON'T flush now: this instruction lands, then a
-            // branch (<= 4 B) and alignment (<= 3 B) precede the words. Same
-            // arithmetic the emit loop used, in the same coordinates.
-            let start = pos + size + 4;
-            let pad = (4 - (start % 4)) % 4;
-            let last_word = (start + pad + 4 * (pending.len() - 1)) as u32;
-            let aligned_pc = ((pending[0] + 4) & !3usize) as u32;
-            if last_word.saturating_sub(aligned_pc) > 0xFFF {
-                let n = pending.len();
-                let (b, pad2) = island_branch_over(pos, n, encoder)?;
-                islands.insert(i, n);
-                pos += b.len() + pad2 + 4 * n;
-                pending.clear();
+            if forbidden[i] {
+                // The run's first permitted site already looked ahead through
+                // this element; reaching a closing window here means no site
+                // could serve it. Refuse rather than land a branch in a pool.
+                if window_closes(pos, size, pending[0], pending.len()) {
+                    return Err(format!(
+                        "literal-pool island (#345/#1830): the 4 KB LDR(literal) \
+                         window closes at instruction {} inside the span of a \
+                         positional branch, and no island site before the span \
+                         can hold the pending literal(s). An island there would \
+                         move the branch's target. Refusing to emit a branch \
+                         that lands inside a literal pool.",
+                        i
+                    ));
+                }
+            } else {
+                // Look ahead through the forbidden run that follows: the next
+                // site after this one is past its end, so the window must hold
+                // until then. With no forbidden run this is exactly the
+                // single-element test the walk always applied.
+                let mut closes = false;
+                let mut at = pos;
+                let mut words = pending.len();
+                let mut j = i;
+                loop {
+                    if window_closes(at, sizes[j], pending[0], words) {
+                        closes = true;
+                        break;
+                    }
+                    if matches!(instrs[j].op, ArmOp::LdrSym { .. }) {
+                        words += 1;
+                    }
+                    at += sizes[j];
+                    j += 1;
+                    if j >= instrs.len() || !forbidden[j] {
+                        break;
+                    }
+                }
+                if closes {
+                    let n = pending.len();
+                    let (b, pad2) = island_branch_over(pos, n, encoder)?;
+                    islands.insert(i, n);
+                    pos += b.len() + pad2 + 4 * n;
+                    pending.clear();
+                }
             }
         }
 
@@ -3329,6 +3475,7 @@ fn place_literal_islands_fixedpoint(
     arm_instrs: Vec<ArmInstruction>,
     encoder: &ArmEncoder,
     islands_enabled: bool,
+    positional: &[bool],
 ) -> Result<
     (
         Vec<ArmInstruction>,
@@ -3357,7 +3504,7 @@ fn place_literal_islands_fixedpoint(
     if branches.is_empty() {
         // No label branches, but islands may still be needed — a 4 KB+
         // straight-line function is exactly the #345 case. Walk once.
-        let (_, islands) = island_walk(&arm_instrs, encoder, islands_enabled)?;
+        let (_, islands) = island_walk(&arm_instrs, encoder, islands_enabled, positional)?;
         return Ok((arm_instrs, islands));
     }
 
@@ -3373,7 +3520,8 @@ fn place_literal_islands_fixedpoint(
         // 1. Byte position of each instruction, ISLAND-INCLUSIVE. This is the
         //    whole change: the positions branches are resolved against are the
         //    ones the emitted stream will actually have.
-        let (pos_usize, islands_now) = island_walk(&resolved, encoder, islands_enabled)?;
+        let (pos_usize, islands_now) =
+            island_walk(&resolved, encoder, islands_enabled, positional)?;
         let positions: Vec<i64> = pos_usize.iter().map(|&p| p as i64).collect();
         islands = islands_now;
         // 2. Label name -> byte position (owned keys so the borrow ends here).
@@ -3433,7 +3581,7 @@ fn resolve_label_branches(
     arm_instrs: Vec<ArmInstruction>,
     encoder: &ArmEncoder,
 ) -> Result<Vec<ArmInstruction>, String> {
-    Ok(place_literal_islands_fixedpoint(arm_instrs, encoder, false)?.0)
+    Ok(place_literal_islands_fixedpoint(arm_instrs, encoder, false, &[])?.0)
 }
 
 /// SC-5 branch-target boundary gate (#740, #930): every emitted branch target
@@ -3471,6 +3619,7 @@ fn validate_branch_targets(
     instrs: &[ArmInstruction],
     encoder: &ArmEncoder,
     islands_enabled: bool,
+    positional: &[bool],
 ) -> Result<(), String> {
     use std::collections::HashSet;
 
@@ -3484,7 +3633,7 @@ fn validate_branch_targets(
     // correctly-resolved spanning branch ("targets 0x26c2, which is not an
     // instruction start"). A gate and the thing it gates must measure in the
     // same units; sharing `island_walk` is what guarantees they do.
-    let (pos_usize, _) = island_walk(instrs, encoder, islands_enabled)?;
+    let (pos_usize, _) = island_walk(instrs, encoder, islands_enabled, positional)?;
     let positions: Vec<i64> = pos_usize.iter().map(|&p| p as i64).collect();
     let starts: HashSet<i64> = positions.iter().copied().collect();
 
@@ -3551,15 +3700,25 @@ fn resolve_and_gate_thumb2_branches(
     // the instruction each branch was resolved to against the instruction it
     // actually reaches in the real-encoder layout.
     let estimated = estimator_resolved.then(|| EstimatedBranches::snapshot(&arm_instrs));
+    // #1830: the producers' positional branches, read BEFORE the fixed point
+    // rewrites label branches into the same ops. The placement and both gates
+    // take this one mask, so all three walk the same island layout.
+    let positional = positional_branch_mask(&arm_instrs);
     let (resolved, islands) =
-        place_literal_islands_fixedpoint(arm_instrs, encoder, islands_enabled)?;
+        place_literal_islands_fixedpoint(arm_instrs, encoder, islands_enabled, &positional)?;
     if let Some(estimated) = &estimated {
-        validate_estimated_branch_landings(estimated, &resolved, encoder, islands_enabled)?;
+        validate_estimated_branch_landings(
+            estimated,
+            &resolved,
+            encoder,
+            islands_enabled,
+            &positional,
+        )?;
     }
     // SC-5 (#740/#930): hard-gate every branch target onto the
     // instruction-start set of the final stream — both codegen paths
     // funnel through here. See `validate_branch_targets`.
-    validate_branch_targets(&resolved, encoder, islands_enabled)?;
+    validate_branch_targets(&resolved, encoder, islands_enabled, &positional)?;
     Ok((resolved, islands))
 }
 
@@ -3614,6 +3773,7 @@ fn validate_estimated_branch_landings(
     resolved: &[ArmInstruction],
     encoder: &ArmEncoder,
     islands_enabled: bool,
+    positional: &[bool],
 ) -> Result<(), String> {
     if estimated.branches.is_empty() {
         return Ok(());
@@ -3626,7 +3786,7 @@ fn validate_estimated_branch_landings(
             estimated.est_pos.len() - 1
         ));
     }
-    let (pos, _) = island_walk(resolved, encoder, islands_enabled)?;
+    let (pos, _) = island_walk(resolved, encoder, islands_enabled, positional)?;
     let mut real: Vec<i64> = pos.iter().map(|&p| p as i64).collect();
     let end = match resolved.last() {
         Some(last) => {
@@ -4044,6 +4204,110 @@ mod tests {
         assert!(resolve_and_gate_thumb2_branches(exact, true, &enc, true).is_ok());
     }
 
+    /// #1830: a literal island is never flushed inside a bounds guard's
+    /// positional skip span (`BHS +0; UDF`), whatever the filler length that
+    /// walks the window across the guard. The flush moves before the skip
+    /// branch and the SC-5 gate passes, UNCHANGED.
+    ///
+    /// Control: the same streams walked with no positional mask (the pre-fix
+    /// placement) put an island inside the span for some filler length, and
+    /// SC-5 refuses that — so the gate still rejects a mid-span target and
+    /// the fix is the placement, not a wider gate.
+    #[test]
+    fn test_island_never_inside_positional_guard_span_1830() {
+        use synth_synthesis::Condition;
+        let enc = ArmEncoder::new_thumb2();
+        let ins = |op: ArmOp| ArmInstruction {
+            op,
+            source_line: None,
+        };
+        let mov = || {
+            ins(ArmOp::Mov {
+                rd: Reg::R0,
+                op2: Operand2::Reg(Reg::R1),
+            })
+        };
+        let cmp = || {
+            ins(ArmOp::Cmp {
+                rn: Reg::R0,
+                op2: Operand2::Reg(Reg::R12),
+            })
+        };
+        let skip = |cond| ins(ArmOp::BCondOffset { cond, offset: 0 });
+        let udf = || ins(ArmOp::Udf { imm: 0 });
+        let ldr = || {
+            ins(ArmOp::LdrSym {
+                rd: Reg::R5,
+                symbol: "__synth_mem_size_1".into(),
+                addend: 0,
+            })
+        };
+        let mut old_refused = 0;
+        let mut moved = 0;
+        for fill in 2030..2060 {
+            let mut s = vec![ldr()];
+            s.extend((0..fill).map(|_| mov()));
+            let g = s.len();
+            s.extend([
+                cmp(),
+                skip(Condition::HS),
+                udf(),
+                cmp(),
+                skip(Condition::LS),
+                udf(),
+                mov(),
+            ]);
+            s.extend((0..8).map(|_| mov()));
+
+            let (resolved, islands) =
+                resolve_and_gate_thumb2_branches(s.clone(), false, &enc, true)
+                    .unwrap_or_else(|e| panic!("fill {fill}: {e}"));
+            assert_eq!(resolved.len(), s.len());
+            // The span of `BHS +0` at g+1 is {g+2, g+3}; of `BLS +0` at g+4,
+            // {g+5, g+6}. No island may sit before any of them.
+            for k in [g + 2, g + 3, g + 5, g + 6] {
+                assert!(
+                    !islands.contains_key(&k),
+                    "fill {fill}: island before element {k}, inside a guard skip span"
+                );
+            }
+            if islands.contains_key(&(g + 1)) || islands.contains_key(&(g + 4)) {
+                moved += 1;
+            }
+
+            // Pre-fix placement: no positional mask.
+            let (old, _) = place_literal_islands_fixedpoint(s.clone(), &enc, true, &[]).unwrap();
+            let (_, old_islands) = island_walk(&old, &enc, true, &[]).unwrap();
+            if [g + 2, g + 3, g + 5, g + 6]
+                .iter()
+                .any(|k| old_islands.contains_key(k))
+            {
+                let err = validate_branch_targets(&old, &enc, true, &[])
+                    .expect_err("an island inside the span must stay refused");
+                assert!(err.contains("SC-5 branch-target gate"), "{err}");
+                old_refused += 1;
+            }
+        }
+        assert!(
+            old_refused > 0,
+            "no filler length put the pre-fix island inside the guard — the sweep is vacuous"
+        );
+        assert!(
+            moved > 0,
+            "no filler length moved the flush before a skip branch"
+        );
+
+        // Where no site before the span can serve, the walk refuses: a
+        // positional forward branch over a span that itself issues the first
+        // literal and outgrows the window.
+        let mut s = vec![ins(ArmOp::BOffset { offset: 2100 }), ldr()];
+        s.extend((0..2100).map(|_| mov()));
+        s.push(mov());
+        let err = resolve_and_gate_thumb2_branches(s, false, &enc, true)
+            .expect_err("a window that closes inside a positional span has no legal island");
+        assert!(err.contains("#1830"), "{err}");
+    }
+
     /// #1639: A32 label branches resolve in A32 WORD units, forward and
     /// backward, and encode to the right `imm24`. Red on main: the A32 arm of
     /// the emit pipeline never resolved labels, so these encoded as
@@ -4223,7 +4487,7 @@ mod tests {
                 op2: Operand2::Reg(Reg::R3),
             }),
         ];
-        assert!(validate_branch_targets(&good, &enc, false).is_ok());
+        assert!(validate_branch_targets(&good, &enc, false, &[]).is_ok());
 
         // 2. The exact #930 shape: `b #0` (offset 0) -> target = pc+4 = 4,
         //    the SECOND halfword of the 4-byte movw spanning 2..6. Hard error.
@@ -4238,7 +4502,7 @@ mod tests {
                 op2: Operand2::Reg(Reg::R3),
             }),
         ];
-        let err = validate_branch_targets(&mid, &enc, false).unwrap_err();
+        let err = validate_branch_targets(&mid, &enc, false, &[]).unwrap_err();
         assert!(err.contains("SC-5"), "boundary violation names SC-5: {err}");
         assert!(err.contains("not an instruction boundary"), "{err}");
 
@@ -4257,7 +4521,7 @@ mod tests {
                 op2: Operand2::Reg(Reg::R3),
             }),
         ];
-        assert!(validate_branch_targets(&mid_cond, &enc, false).is_err());
+        assert!(validate_branch_targets(&mid_cond, &enc, false, &[]).is_err());
 
         // 4. A `.L`-local label branch that was never resolved (the dropped
         //    end label, #930's mechanism) is a hard error even though it
@@ -4271,7 +4535,7 @@ mod tests {
                 imm16: 1,
             }),
         ];
-        let err = validate_branch_targets(&dropped, &enc, false).unwrap_err();
+        let err = validate_branch_targets(&dropped, &enc, false, &[]).unwrap_err();
         assert!(err.contains(".Lblock_end_3"), "{err}");
         assert!(err.contains("dropped label"), "{err}");
 
@@ -4288,7 +4552,7 @@ mod tests {
                 imm16: 1,
             }),
         ];
-        assert!(validate_branch_targets(&external, &enc, false).is_ok());
+        assert!(validate_branch_targets(&external, &enc, false, &[]).is_ok());
 
         // 6. Labels are zero-width: a target on a Label position is the start
         //    of the instruction that follows it — OK.
@@ -4306,7 +4570,7 @@ mod tests {
                 op2: Operand2::Reg(Reg::R3),
             }),
         ];
-        assert!(validate_branch_targets(&labeled, &enc, false).is_ok());
+        assert!(validate_branch_targets(&labeled, &enc, false, &[]).is_ok());
     }
 
     /// SC-5 (#930) end-to-end at the backend seam: the labels.wast `br_if2`
