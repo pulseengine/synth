@@ -36,7 +36,11 @@ pub struct SafetyManifest {
     pub safety_div_overflow: bool,
     /// Linear-memory size in bytes that the bounds/mask check was sized for.
     /// Recorded so an auditor can spot a manifest/ELF mismatch.
-    pub linear_memory_bytes: u32,
+    ///
+    /// #1826: a u64 so an AArch64 object for a 65536-page memory can record
+    /// the 4294967296 bytes its code is sized for. Every value a u32 could
+    /// hold prints the same digits, so every other manifest is unchanged.
+    pub linear_memory_bytes: u64,
     /// RQ-68-MPUHONEST (#1284, #1145): WHO programs the MPU when
     /// `safety_bounds` is `mpu`. synth emits no MPU programming on any path,
     /// so the only accepted value is `"embedder"` — the caller acknowledged

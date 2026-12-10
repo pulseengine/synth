@@ -149,7 +149,12 @@ fn compile(wasm: &[u8], tag: &str, fact_spec: bool, software_bounds: bool) -> Co
         .filter(|s| {
             // Thumb function symbols may carry the interworking bit.
             let addr = s.address() & !1;
-            !s.name().unwrap_or("").is_empty() && addr >= text_addr && addr < text_end
+            // #1831: AAELF mapping symbols (`$t`/`$a`/`$d`) mark code/data runs, not
+            // functions; a function's extent still runs to the next FUNCTION symbol.
+            !s.name().unwrap_or("").is_empty()
+                && !s.name().unwrap_or("").starts_with('$')
+                && addr >= text_addr
+                && addr < text_end
         })
         .map(|s| {
             (

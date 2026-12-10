@@ -221,7 +221,12 @@ fn compile(tag: &str, software_bounds: bool, verdicts: Option<Option<&str>>) -> 
         .symbols()
         .filter(|s| {
             let a = s.address() & !1;
-            !s.name().unwrap_or("").is_empty() && a >= base && a < end
+            // #1831: AAELF mapping symbols (`$t`/`$a`/`$d`) mark code/data runs, not
+            // functions; a function's extent still runs to the next FUNCTION symbol.
+            !s.name().unwrap_or("").is_empty()
+                && !s.name().unwrap_or("").starts_with('$')
+                && a >= base
+                && a < end
         })
         .map(|s| (s.name().unwrap().to_string(), (s.address() & !1) - base))
         .collect();

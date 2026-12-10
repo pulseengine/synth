@@ -46,8 +46,12 @@ Moved from `CLAUDE.md`. Part of the phased **VCR-\*** rivet program (epic #242,
   per-frame` would under-count exponentially), an UNCAPPED runtime-param countdown
   (unbounded at one end of i32), mutual / indirect recursion → still LOUD-decline
   `recursion` + `hint-unverifiable-recursion`. Data-dependent loops, non-canonical
-  shapes, i64-software-div and non-M3/M4 cores (incl. the ambiguous `-eabihf`
-  M4F/M7 triple) still LOUD-DECLINE with a machine reason. Frozen-safe (`.text`
+  shapes, i64-software-div and cores outside the M3/M4 class (the M7s, and the
+  bare `thumbv7em-none-eabihf` triple, which names M4F and M7 parts alike) still
+  LOUD-DECLINE with a machine reason. `-t cortex-m4f` is the M4 class since
+  #1829 (the gate keys on `TargetSpec::cortex_m`, not the triple): integer code
+  gets the M4 bound, and every VFP instruction, VPUSH/VPOP included, declines
+  `unmodeled-op` with the op named. Frozen-safe (`.text`
   unchanged, hints/sidecar byte-invisible); gated by `wcet_bound_gate.rs` (bound ≥
   actual + trip-aware floor + red-first hint rejection + decline matrix + composed
   exact-literal chain + recursion/indirect decline honesty + masked-recursion

@@ -137,9 +137,10 @@ is why this object needs one precondition where the Cortex-M one needs three.
 
 - **The bounds limit is an IMMEDIATE, not a register.** Under the CLI default
   `--safety-bounds software`, the selector receives
-  `MemBounds::Software { limit_bytes: config.linear_memory_bytes }`
+  `MemBounds::Software { limit_bytes: memory0_limit_bytes(config) }`
   (`crates/synth-backend-aarch64/src/backend.rs:77-79`; the enum at
-  `selector.rs:193-204`) — the module's DECLARED initial memory in bytes —
+  `selector.rs:193-204`) — the module's DECLARED initial memory in bytes,
+  carried as a u64 so a 65536-page memory is exactly 2^32 (#1826) —
   and every access proves `uxtw(addr) + offset + size <= limit` before the
   dereference or executes `brk #0` (`:1399-1425`). `--safety-bounds none`
   emits no check (`MemBounds::Unchecked`); `mask`/`mpu` hard-error rather
@@ -268,11 +269,12 @@ sign extension would have sent below x28, and address-plus-offset sums past
   flag selects the bounds mode itself.
 - `--proven-safe`: there is no guard left to elide.
 - `--func-index` / `--func-name`: the flag is wired on the module path only.
-- A memory 0 whose size page protection cannot bound exactly
-  (`check_embedder_protects_memory`, `main.rs:1957`). Today that is a
-  65536-page memory, whose size synth's 32-bit `linear_memory_bytes`
-  saturates to 4294967295. `(pagesize 1)` memories are refused earlier, on
-  every aarch64 compile (#1339).
+- A memory 0 whose size page protection cannot bound exactly, one that is
+  not a whole number of 64 KiB (`check_embedder_protects_memory`). No module
+  reaches it today: `(pagesize 1)` memories, the only such shape, are refused
+  earlier, on every aarch64 compile (#1339). A 65536-page (4 GiB) memory is
+  accepted: its size is carried exactly, as 2^32 bytes (#1826; it was refused
+  while synth carried the size as a u32 that saturated to 4294967295).
 - More than one memory: the multi-memory gate refuses those modules on
   aarch64 with or without the flag (#406).
 

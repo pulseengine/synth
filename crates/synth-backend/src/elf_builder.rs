@@ -474,6 +474,67 @@ pub fn arm_attributes_section(
         .with_data(blob)
 }
 
+/// #1831 — the three AAELF32 mapping-symbol classes ("Mapping symbols",
+/// ELF for the Arm Architecture): `$a` starts a run of A32 instructions,
+/// `$t` a run of Thumb instructions, `$d` a run of data inside a code section.
+/// A disassembler that honours them (GNU and LLVM objdump, gdb) decodes each
+/// run in the state its symbol names, so a literal pool reads as `.word` and
+/// the code after it as instructions again. Plain names, as GNU `as` and LLVM
+/// emit them (AAELF also permits a `$t.<suffix>` spelling; synth does not use
+/// it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MappingKind {
+    /// `$t`: Thumb (T32) instructions.
+    Thumb,
+    /// `$a`: A32 instructions.
+    Arm,
+    /// `$d`: data.
+    Data,
+}
+
+impl MappingKind {
+    /// The symbol name AAELF32 assigns this class.
+    pub fn symbol_name(self) -> &'static str {
+        match self {
+            MappingKind::Thumb => "$t",
+            MappingKind::Arm => "$a",
+            MappingKind::Data => "$d",
+        }
+    }
+
+    /// The code class of an ARM object's functions: `$t` when they are
+    /// Thumb-encoded, `$a` when they are A32 (the cortex-r5 path).
+    pub fn code(thumb: bool) -> Self {
+        if thumb {
+            MappingKind::Thumb
+        } else {
+            MappingKind::Arm
+        }
+    }
+}
+
+/// #1831: the mapping marks for one blob of code placed at `base` in its
+/// section: `code` at `base`, `$d` at the start of every range in
+/// `data_ranges` (offsets relative to the blob), and `code` again at the end
+/// of every range that ends before `len`, where instructions resume. A blob
+/// that is all instructions yields one mark. The ranges are the ones the
+/// encoder recorded as it wrote the data (`CompiledFunction::data_ranges`).
+pub fn code_blob_mapping(
+    base: u32,
+    len: u32,
+    data_ranges: &[std::ops::Range<u32>],
+    code: MappingKind,
+) -> Vec<(u32, MappingKind)> {
+    let mut marks = vec![(base, code)];
+    for r in data_ranges.iter().filter(|r| r.start < r.end) {
+        marks.push((base + r.start, MappingKind::Data));
+        if r.end < len {
+            marks.push((base + r.end, code));
+        }
+    }
+    marks
+}
+
 /// ELF file builder
 pub struct ElfBuilder {
     /// File class (32 or 64 bit)
@@ -588,6 +649,43 @@ impl ElfBuilder {
         let index = self.symbols.len() as u32 + 1;
         self.symbols.push(symbol);
         index
+    }
+
+    /// #1831: add the AAELF32 mapping symbols for section `section` —
+    /// `STB_LOCAL`, `STT_NOTYPE`, size 0, value = the section offset (or
+    /// address) where that class of content starts; a Thumb mark carries no
+    /// interworking bit (only `STT_FUNC` values get one). Marks are applied in
+    /// address order; when two name the same address the later one given
+    /// wins, and a mark that names the class already in force at its address
+    /// is still emitted (every function keeps its own `$t`/`$a`).
+    ///
+    /// CALL IT AFTER EVERY OTHER SYMBOL. The symbols are appended, so the
+    /// 1-based indices callers already hold (`add_symbol_indexed`,
+    /// `add_undefined_symbol`) and every existing `.strtab` offset stay where
+    /// they were; the locals-first permutation in [`Self::build`] then places
+    /// them after the existing locals and before the first global, and
+    /// rewrites every relocation's symbol index through it (#656).
+    pub fn add_mapping_symbols(&mut self, section: u16, marks: &[(u32, MappingKind)]) {
+        // `sort_by_key` is stable, so at one address the caller's order decides.
+        let mut by_addr = marks.to_vec();
+        by_addr.sort_by_key(|m| m.0);
+        let mut sorted: Vec<(u32, MappingKind)> = Vec::with_capacity(by_addr.len());
+        for (at, kind) in by_addr {
+            match sorted.last_mut() {
+                Some(last) if last.0 == at => last.1 = kind,
+                _ => sorted.push((at, kind)),
+            }
+        }
+        for (at, kind) in sorted {
+            self.symbols.push(
+                Symbol::new(kind.symbol_name())
+                    .with_value(at)
+                    .with_size(0)
+                    .with_binding(SymbolBinding::Local)
+                    .with_type(SymbolType::NoType)
+                    .with_section(section),
+            );
+        }
     }
 
     /// Add a program header (segment)
@@ -1834,6 +1932,84 @@ mod tests {
         assert_eq!(sh_info, 1, "no locals ⇒ sh_info stays 1 (pre-#656 layout)");
         assert_eq!(syms[1].0, 1, "a first (insertion order preserved)");
         assert_eq!(syms[2].0, 5, "b second");
+    }
+
+    /// #1831: `code_blob_mapping` marks the code class at the blob start, `$d`
+    /// at each data range and the code class again only where code RESUMES
+    /// (a range that runs to the blob end gets no resume mark).
+    #[test]
+    fn test_code_blob_mapping_marks_resume_only_inside_1831() {
+        let island_then_tail = [0x10..0x14, 0x30..0x38];
+        assert_eq!(
+            code_blob_mapping(0x100, 0x38, &island_then_tail, MappingKind::Thumb),
+            vec![
+                (0x100, MappingKind::Thumb),
+                (0x110, MappingKind::Data),
+                (0x114, MappingKind::Thumb),
+                (0x130, MappingKind::Data),
+            ]
+        );
+        assert_eq!(
+            code_blob_mapping(0, 8, &[], MappingKind::Arm),
+            vec![(0, MappingKind::Arm)],
+            "a pool-free blob is one code mark"
+        );
+    }
+
+    /// #1831: mapping symbols are LOCAL NOTYPE size-0 with no Thumb bit, land
+    /// after the existing locals and before the first global (so `sh_info`
+    /// moves by exactly their count and a held index's relocation still
+    /// resolves to the same symbol), and at one address the later mark wins.
+    #[test]
+    fn test_mapping_symbols_local_notype_before_globals_1831() {
+        let mut builder = ElfBuilder::new_arm32().with_type(ElfType::Rel);
+        builder.add_section(Section::new(".text", SectionType::ProgBits).with_data(vec![0; 16]));
+        let g = builder.add_symbol_indexed(
+            Symbol::new("g")
+                .with_value(0)
+                .with_binding(SymbolBinding::Global)
+                .with_type(SymbolType::Func)
+                .with_section(4),
+        );
+        builder.add_symbol(Symbol::new("l").with_value(0).with_section(4));
+        builder.add_relocation(Relocation {
+            offset: 0,
+            symbol_index: g,
+            reloc_type: ArmRelocationType::Abs32,
+        });
+        builder.add_mapping_symbols(
+            4,
+            &[
+                (8, MappingKind::Data),
+                (0, MappingKind::Thumb),
+                (8, MappingKind::Thumb), // same address: the later one wins
+                (12, MappingKind::Data),
+            ],
+        );
+        let elf = builder.build().unwrap();
+        let (syms, sh_info) = read_symtab(&elf);
+        // null, l, $t@0, $t@8, $d@12, g
+        assert_eq!(sh_info, 5, "first global follows the 1 + 3 mapping locals");
+        let local_notype = (SymbolBinding::Local as u8) << 4;
+        assert_eq!(
+            &syms[2..5],
+            &[
+                (0, local_notype, 4),
+                (8, local_notype, 4),
+                (12, local_notype, 4)
+            ],
+            "three marks, address-ordered, LOCAL NOTYPE, in .text, no Thumb bit"
+        );
+        assert_eq!(syms[5].1 >> 4, SymbolBinding::Global as u8, "g is last");
+        // The relocation held index 1 (g); it must now name index 5.
+        let headers = read_section_headers(&elf);
+        let &(_, off, _, _, _) = headers
+            .iter()
+            .find(|h| h.0 == SectionType::Rel as u32)
+            .expect(".rel.text present");
+        let r_info =
+            u32::from_le_bytes(elf[off as usize + 4..off as usize + 8].try_into().unwrap());
+        assert_eq!(r_info >> 8, 5, "relocation rewritten to g's new index");
     }
 
     /// #637: `.ARM.attributes` blob structure — format version 'A', "aeabi"

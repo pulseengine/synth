@@ -363,15 +363,22 @@ fn op_cost(op: &ArmOp) -> OpCost {
         Push { regs } => Cycles(1 + regs.len() as u64 + 3),
         Pop { regs } => Cycles(1 + regs.len() as u64 + 3),
 
-        // RQ-67-VFPREACH (#1267): VPUSH/VPOP {d8-d15} move EIGHT doubles =
-        // SIXTEEN 32-bit words, so the same `1 + N` transfer model gives
-        // 1 + 16, and we keep the `+ 3` refill margin the core PUSH/POP pair
-        // carries. 20 cycles is therefore a SOUND OVER-ESTIMATE for VPUSH (no
-        // refill) and for VPOP (not a branch — unlike POP-to-PC, the VFP pop
-        // never writes PC, so the margin is pure slack here). Sound-critical:
-        // this bound feeds `--emit-wcet`, where a number that is too LOW is a
-        // defect and one that is too high is only pessimism.
-        VPushCalleeSavedVfp | VPopCalleeSavedVfp => Cycles(1 + 16 + 3),
+        // RQ-67-VFPREACH (#1267) priced VPUSH/VPOP {d8-d15} at 1 + 16 + 3
+        // (sixteen 32-bit words through the `1 + N` transfer model). That
+        // price was never reachable while every FPU core declined
+        // `unsupported-core`; #1829 makes the Cortex-M4F summable, and there
+        // it is NOT a sound per-instruction number. With lazy FP stacking on
+        // (FPCCR.LSPEN, the reset default) the FIRST floating-point
+        // instruction a handler executes after preempting FP-active code
+        // performs the deferred state preservation (S0-S15 + FPSCR) and pays
+        // for it; the per-op table cannot see that, so pricing any FP
+        // instruction alone would under-count it. So every VFP instruction —
+        // these two included — declines `unmodeled-op` with the op named, and
+        // a function the M4F class BOUNDS contains no FP instruction at all.
+        // Measured reach: both ops are emitted only on the GI-FPU-002 wide-VFP
+        // rung, i.e. only in functions whose f32 ops already decline, so this
+        // moves no bound on any core.
+        VPushCalleeSavedVfp | VPopCalleeSavedVfp => Unmodeled,
 
         // === off-path pseudo-ops ===
         // Label/Nop are zero-cost real placeholders. The rest are verification-only
@@ -420,6 +427,15 @@ fn op_cost(op: &ArmOp) -> OpCost {
         | I64GeU { .. } => Unmodeled,
 
         // === all F32/F64 scalar VFP + all MVE vector: not on the sound integer path ===
+        // #1829: on the Cortex-M4F (the one FPU core `sound_core_class` now
+        // accepts) these reach the op scan and decline `unmodeled-op` with the
+        // op NAMED in the decline site, never an integer price. They stay
+        // unpriced on purpose: several are multi-instruction pseudo-op
+        // expansions (min/max/nearest/trunc-sat NaN handling), VDIV/VSQRT have
+        // their own 14-cycle worst case, and the lazy-stacking cost of a first
+        // FP instruction (see VPushCalleeSavedVfp above) is outside the table.
+        // Scalar f64 never reaches here on the M4F: the selector refuses it on
+        // a single-precision FPU (GI-FPU-002, #369) before WCET runs.
         F32Add { .. }
         | F32Sub { .. }
         | F32Mul { .. }
@@ -543,26 +559,53 @@ pub fn op_worst_case_cycles(op: &ArmOp) -> u64 {
     }
 }
 
-/// Map a target `triple` to the SOUND core class the zero-wait per-op table holds
-/// for, or `None` if the core is not soundly summable and must be declined.
+/// Map a WCET core KEY (see [`wcet_core_key`]: the CPU name when the target
+/// knows its CPU, else the triple) to the SOUND core class the zero-wait per-op
+/// table holds for, or `None` if the core is not soundly summable and must be
+/// declined.
 ///
-/// SOUNDNESS NOTE — the `-eabihf` ambiguity: the Cortex-M4F, Cortex-M7 and
-/// Cortex-M7dp `TargetSpec`s ALL carry the triple `thumbv7em-none-eabihf`, so once
-/// inside compilation the triple alone CANNOT distinguish the in-order M4F (sound
-/// to sum) from the dual-issue M7 (NOT sound: cache wait-states can make actual
-/// cycles exceed a zero-wait sum). Rather than risk pricing an M7 with the M4
-/// table, this DECLINES the ambiguous `-eabihf` triple entirely. Only the two
-/// unambiguous integer triples are accepted: `thumbv7m-none-eabi` → Cortex-M3
-/// (ARMv7-M, in-order, no FPU) and `thumbv7em-none-eabi` → Cortex-M4 no-FPU
-/// (ARMv7E-M, in-order). This is conservative for M4F (which is soundly summable)
-/// but never unsound — distinguishing M4F from M7 needs a discriminator the config
-/// does not carry here (a named follow-up: thread the `CortexMVariant` so M4F is
-/// bounded too).
-pub fn sound_core_class(triple: &str) -> Option<&'static str> {
-    match triple {
+/// SOUNDNESS NOTE — the `-eabihf` ambiguity (#1829): the Cortex-M4F, Cortex-M7
+/// and Cortex-M7dp `TargetSpec`s ALL carry the triple `thumbv7em-none-eabihf`,
+/// so the triple alone CANNOT distinguish the in-order M4F (sound to sum) from
+/// the dual-issue M7 (NOT sound: cache wait-states can make actual cycles exceed
+/// a zero-wait sum). The triple therefore stays declined. The CPU travels
+/// separately, as [`synth_core::target::TargetSpec::cortex_m`], and
+/// [`wcet_core_key`] turns it into a name:
+///
+///  - `cortex-m3` / `thumbv7m-none-eabi` → Cortex-M3 (ARMv7-M, in-order);
+///  - `cortex-m4` / `thumbv7em-none-eabi` → Cortex-M4 (ARMv7E-M, in-order);
+///  - `cortex-m4f` → the SAME Cortex-M4 class. The M4F is the M4 core with
+///    the FPv4-SP unit; integer instructions retire exactly as on the M4, and
+///    for integer code the emitted `.text` is byte-identical to `cortex-m4`.
+///    FP instructions are not priced (`op_cost` declines each `unmodeled-op`
+///    with the op named), so a bounded M4F function contains no FP instruction.
+///  - `cortex-m7`, `cortex-m7dp`, the bare `thumbv7em-none-eabihf` triple
+///    (whose CPU is unknown: LLVM/Rust use it for M4F and M7 parts alike) and
+///    everything else → `None`.
+pub fn sound_core_class(core: &str) -> Option<&'static str> {
+    match core {
         "thumbv7m-none-eabi" | "cortex-m3" => Some("cortex-m3"),
-        "thumbv7em-none-eabi" | "cortex-m4" => Some("cortex-m4"),
+        "thumbv7em-none-eabi" | "cortex-m4" | "cortex-m4f" => Some("cortex-m4"),
         _ => None,
+    }
+}
+
+/// The key the WCET gate classifies a target by (#1829): the Cortex-M CPU's
+/// name when the [`TargetSpec`](synth_core::target::TargetSpec) knows it, else
+/// the triple. Exhaustive over the variants, no wildcard, so a new Cortex-M
+/// variant has to be named here before it compiles; [`sound_core_class`] then
+/// decides whether that name is summable (an unlisted name declines).
+pub fn wcet_core_key(target: &synth_core::target::TargetSpec) -> &str {
+    use synth_core::target::CortexMVariant;
+    match target.cortex_m {
+        Some(CortexMVariant::M3) => "cortex-m3",
+        Some(CortexMVariant::M4) => "cortex-m4",
+        Some(CortexMVariant::M4F) => "cortex-m4f",
+        Some(CortexMVariant::M7) => "cortex-m7",
+        Some(CortexMVariant::M7DP) => "cortex-m7dp",
+        Some(CortexMVariant::M33) => "cortex-m33",
+        Some(CortexMVariant::M55) => "cortex-m55",
+        None => &target.triple,
     }
 }
 
@@ -698,8 +741,9 @@ fn scan_for_decline(instrs: &[ArmInstruction]) -> Option<(WcetDecline, Option<Wc
 }
 
 /// Compute the sound per-function WCET result over the FINAL Thumb-2 instruction
-/// stream `instrs` (the list the encoder consumes). `triple` is
-/// `config.target.triple`; a non-soundly-summable core (see [`sound_core_class`])
+/// stream `instrs` (the list the encoder consumes). `triple` is the WCET core
+/// key, [`wcet_core_key`] of `config.target`; a non-soundly-summable core (see
+/// [`sound_core_class`])
 /// declines with [`WcetDecline::UnsupportedCore`].
 ///
 /// Returns a [`WcetFunction::Bounded`] with the summed worst-case cycles when the
@@ -776,7 +820,8 @@ pub fn function_wcet_with_hints(
 /// its proven execution count, with the direct call sites recorded for the composer
 /// to resolve against the whole module.
 ///
-/// `triple` is `config.target.triple`; a non-soundly-summable core declines
+/// `triple` is [`wcet_core_key`] of `config.target` (#1829: the CPU name when
+/// known, else the triple); a non-soundly-summable core declines
 /// [`WcetDecline::UnsupportedCore`]. Loop trip counts are proven exactly as in
 /// phase 2 (unproven loops → `loop` decline); the ONLY phase-3 change is that a
 /// direct local `BL func_N` is a recorded call site instead of an immediate decline.
@@ -1215,5 +1260,152 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    // ---- #1829: the CPU, not the triple, picks the core class ----
+
+    /// The pre-#1829 gate, kept verbatim as the reference: it classified the
+    /// TRIPLE. The new gate must agree with it on every target name except
+    /// `cortex-m4f`, which is the one behaviour this change moves.
+    fn pre_1829_class(triple: &str) -> Option<&'static str> {
+        match triple {
+            "thumbv7m-none-eabi" | "cortex-m3" => Some("cortex-m3"),
+            "thumbv7em-none-eabi" | "cortex-m4" => Some("cortex-m4"),
+            _ => None,
+        }
+    }
+
+    const EVERY_TARGET_NAME_1829: &[&str] = &[
+        "thumbv6m-none-eabi",
+        "cortex-m0",
+        "cortex-m0plus",
+        "thumbv7m-none-eabi",
+        "cortex-m3",
+        "thumbv7em-none-eabi",
+        "cortex-m4",
+        "thumbv7em-none-eabihf",
+        "cortex-m4f",
+        "cortex-m7",
+        "cortex-m7dp",
+        "thumbv8.1m.main-none-eabi",
+        "cortex-m55",
+        "armv7r-none-eabihf",
+        "cortex-r5",
+        "aarch64-none-elf",
+        "cortex-a53",
+        "x86_64",
+        "rv32imac",
+        "rv32gc",
+    ];
+
+    #[test]
+    fn core_gate_moves_only_cortex_m4f_1829() {
+        use synth_core::target::TargetSpec;
+        for name in EVERY_TARGET_NAME_1829 {
+            let spec = TargetSpec::from_triple(name).unwrap();
+            let new = sound_core_class(wcet_core_key(&spec));
+            let old = pre_1829_class(&spec.triple);
+            if *name == "cortex-m4f" {
+                assert_eq!(old, None, "pre-#1829 declined cortex-m4f");
+                assert_eq!(new, Some("cortex-m4"), "cortex-m4f is the M4 class");
+            } else {
+                assert_eq!(new, old, "{name}: only cortex-m4f may move");
+            }
+        }
+        // The CLI's no-`--target` Arm32 default keeps its pre-#1829 class too.
+        let default = TargetSpec {
+            isa: synth_core::target::IsaVariant::Arm32,
+            ..TargetSpec::cortex_m4()
+        };
+        assert_eq!(
+            sound_core_class(wcet_core_key(&default)),
+            pre_1829_class(&default.triple)
+        );
+    }
+
+    #[test]
+    fn m7_and_bare_eabihf_triple_still_decline_1829() {
+        use synth_core::target::TargetSpec;
+        let instrs = vec![insn(ArmOp::Bx { rm: Reg::LR })];
+        for name in ["cortex-m7", "cortex-m7dp", "thumbv7em-none-eabihf"] {
+            let spec = TargetSpec::from_triple(name).unwrap();
+            assert!(
+                matches!(
+                    function_wcet("f", &instrs, wcet_core_key(&spec)),
+                    WcetFunction::Declined {
+                        reason: WcetDecline::UnsupportedCore,
+                        ..
+                    }
+                ),
+                "{name} must keep declining unsupported-core"
+            );
+        }
+    }
+
+    #[test]
+    fn m4f_integer_bound_equals_m4_bound_1829() {
+        use synth_core::target::TargetSpec;
+        let instrs = vec![
+            insn(ArmOp::Add {
+                rd: Reg::R0,
+                rn: Reg::R0,
+                op2: Operand2::Reg(Reg::R1),
+            }),
+            insn(ArmOp::Sdiv {
+                rd: Reg::R0,
+                rn: Reg::R0,
+                rm: Reg::R1,
+            }),
+            insn(ArmOp::Bx { rm: Reg::LR }),
+        ];
+        let (m4_spec, m4f_spec) = (TargetSpec::cortex_m4(), TargetSpec::cortex_m4f());
+        let m4 = function_wcet("f", &instrs, wcet_core_key(&m4_spec));
+        let m4f = function_wcet("f", &instrs, wcet_core_key(&m4f_spec));
+        assert!(
+            matches!(m4, WcetFunction::Bounded { cycles: 17, .. }),
+            "{m4:?}"
+        );
+        assert_eq!(m4, m4f);
+    }
+
+    /// Every VFP instruction declines on the M4F with the op NAMED — never an
+    /// integer price, and never the callee-saved VPUSH/VPOP's old 20-cycle
+    /// price either (lazy FP stacking is outside the table).
+    #[test]
+    fn m4f_vfp_ops_decline_by_name_1829() {
+        use synth_core::target::TargetSpec;
+        use synth_synthesis::VfpReg;
+        let m4f = TargetSpec::cortex_m4f();
+        let key = wcet_core_key(&m4f);
+        let cases = [
+            (
+                ArmOp::F32Add {
+                    sd: VfpReg::S0,
+                    sn: VfpReg::S0,
+                    sm: VfpReg::S1,
+                },
+                "F32Add",
+            ),
+            (ArmOp::VPushCalleeSavedVfp, "VPushCalleeSavedVfp"),
+            (ArmOp::VPopCalleeSavedVfp, "VPopCalleeSavedVfp"),
+        ];
+        for (op, name) in cases {
+            let instrs = vec![
+                insn(ArmOp::Mov {
+                    rd: Reg::R0,
+                    op2: Operand2::Imm(1),
+                }),
+                insn(op),
+                insn(ArmOp::Bx { rm: Reg::LR }),
+            ];
+            match function_wcet("f", &instrs, key) {
+                WcetFunction::Declined {
+                    reason: WcetDecline::UnmodeledOp,
+                    op: Some(op),
+                    ..
+                } => assert_eq!(op, name),
+                other => panic!("{name}: expected a named unmodeled-op decline, got {other:?}"),
+            }
+        }
     }
 }

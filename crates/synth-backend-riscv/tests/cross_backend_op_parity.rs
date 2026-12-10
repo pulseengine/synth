@@ -825,7 +825,8 @@ fn all_wasm_op_representatives() -> Vec<WasmOp> {
 /// globals (get/set), memory management (size/grow), bulk memory (copy/fill),
 /// br_table, and the nine sub-word i64 loads/stores (load8/16/32_s/u,
 /// store8/16/32 — the full-word i64.load/i64.store DO lower on both; only the
-/// sub-word extend/truncate variants are the gap). Each is a TRACKED
+/// sub-word extend/truncate variants were the gap; all nine are CLOSED by
+/// rv32-i64-load-narrow). Each is a TRACKED
 /// RV32-selector DEFERRAL under VCR-SEL-005, not a permanent ISA limit.
 ///
 /// CLOSED v0.50 (#242): `memory.size` + `memory.grow` now lower on RV32
@@ -843,7 +844,8 @@ fn all_wasm_op_representatives() -> Vec<WasmOp> {
 /// `la` HI20/LO12_I relocations; full-boot execution differential vs
 /// wasmtime under unicorn, red-first).
 ///
-/// Ledger total: 5 Zbb + 16 − 5 closed = **16 entries** — the number below.
+/// Ledger total: 5 Zbb + 16 − 5 closed − 9 closed (sub-word i64 memory) = **7 entries**
+/// — the number below.
 /// Keep this line in step with the array: a count that drifts from the array is
 /// exactly the stale-claim class this ledger exists to prevent (#893).
 fn known_divergences() -> &'static [(&'static str, &'static str)] {
@@ -909,53 +911,8 @@ fn known_divergences() -> &'static [(&'static str, &'static str)] {
         //  directions exactly like this ledger does. Execution differential:
         //  scripts/repro/rv32_br_table_882_differential.py.)
         // ---- sub-word i64 memory (measured 2026-07-17; the full-word i64.load /
-        //      i64.store DO lower on both — only the sub-word extend/truncate
-        //      variants are the gap) ----
-        (
-            "i64.load8_s",
-            "RV32 selector has no I64Load8S arm (loud Unsupported); sub-word→i64 \
-             load-extend not yet lowered on RV32 — deferred, VCR-SEL-005",
-        ),
-        (
-            "i64.load8_u",
-            "RV32 selector has no I64Load8U arm (loud Unsupported); sub-word→i64 \
-             load-extend not yet lowered on RV32 — deferred, VCR-SEL-005",
-        ),
-        (
-            "i64.load16_s",
-            "RV32 selector has no I64Load16S arm (loud Unsupported); sub-word→i64 \
-             load-extend not yet lowered on RV32 — deferred, VCR-SEL-005",
-        ),
-        (
-            "i64.load16_u",
-            "RV32 selector has no I64Load16U arm (loud Unsupported); sub-word→i64 \
-             load-extend not yet lowered on RV32 — deferred, VCR-SEL-005",
-        ),
-        (
-            "i64.load32_s",
-            "RV32 selector has no I64Load32S arm (loud Unsupported); sub-word→i64 \
-             load-extend not yet lowered on RV32 — deferred, VCR-SEL-005",
-        ),
-        (
-            "i64.load32_u",
-            "RV32 selector has no I64Load32U arm (loud Unsupported); sub-word→i64 \
-             load-extend not yet lowered on RV32 — deferred, VCR-SEL-005",
-        ),
-        (
-            "i64.store8",
-            "RV32 selector has no I64Store8 arm (loud Unsupported); i64 sub-word \
-             store not yet lowered on RV32 — deferred, VCR-SEL-005",
-        ),
-        (
-            "i64.store16",
-            "RV32 selector has no I64Store16 arm (loud Unsupported); i64 sub-word \
-             store not yet lowered on RV32 — deferred, VCR-SEL-005",
-        ),
-        (
-            "i64.store32",
-            "RV32 selector has no I64Store32 arm (loud Unsupported); i64 sub-word \
-             store not yet lowered on RV32 — deferred, VCR-SEL-005",
-        ),
+        //      i64.store DO lower on both). All nine i64.load{8,16,32}_{s,u} /
+        //      i64.store{8,16,32} CLOSED (rv32-i64-load-narrow): no entry left. ----
     ]
 }
 
