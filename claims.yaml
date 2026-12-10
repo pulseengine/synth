@@ -6142,7 +6142,7 @@ claims:
   # is worse than a red one.
   # ---------------------------------------------------------------------------
   - id: SYNTH-COVERAGE-SCOPE-910
-    doc: .github/workflows/ci.yml
+    doc: .github/workflows/nightly.yml  # moved from ci.yml with the job (rust-cpu-capacity, 2026-12-10)
     text: "name: Rust-test Line Coverage (unit + integration only)"
     evidence:
       - kind: verbatim                       # the caveat travels WITH the number
