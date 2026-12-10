@@ -303,13 +303,14 @@ jobs:
           # same functions; every call relocation of every ARM and RV32
           # object read back from the relocation and symbol tables; AArch64
           # must REFUSE the four fixtures with an import call and bind the
-          # fifth. One of the two test binaries that report 5 passed (the
-          # other is tests/aarch64_embedder_protects_kiln_oracle.rs, below).
+          # fifth. One of the three test binaries that report 5 passed (the
+          # others are tests/aarch64_embedder_protects_kiln_oracle.rs and
+          # tests/proven_safe_guard_elision_kiln_oracle.rs, below).
           grep -qx 'ORACLE wast-merge-1761 execution: 98 steps agree across 14 objects, 48 host calls matched' "$log"
           grep -qx 'ORACLE wast-merge-1761 structure: 47 call sites bound to their own module across 20 objects' "$log"
           grep -qx 'ORACLE wast-merge-1761 a64: 4 fixtures with an import call refused, 1 call site bound in the fixture without one' "$log"
           grep -qx 'ORACLE wast-merge-1761 control: 28 steps agree and 5 import call sites are bound on single-module input' "$log"
-          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 2
+          test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 3
           # RQ-91-M0I32 (#1301): the ARMv6-M i32 lowering on the Cortex-M0 model.
           # The two shapes pinned wrong for #1754 are accepted probes since the
           # fix (RQ-92-WDGTHIN: 0 of 216 vectors wrong each), inside these counts.
@@ -459,3 +460,25 @@ jobs:
           grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: the widest access at the highest address and offset spans x28\+0x1fffffffe\.\.=x28\+0x200000005, the last byte of the 8589934598-byte window$' "$log"
           grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: 10 straight-line functions = default minus 7 cmp guards and 3 always-trap brk; 3 more byte-identical$' "$log"
           grep -qx 'test a_wrapping_or_sign_extending_address_is_caught ... ok' "$log"
+          # VCR-MEM-004 on RV32 and AArch64 (Refs #901,
+          # tests/proven_safe_guard_elision_kiln_oracle.rs): --proven-safe
+          # guard elision under software bounds, on the #901 fixture (8
+          # accesses, 5 attested). Per target: 242 in-bounds steps agree with
+          # kiln on the 5-site object and on the guarded object (memory
+          # compared every step); 33 out-of-bounds accesses at the 3 unlisted
+          # sites still trap; a document with a stale module_sha256 moves no
+          # byte, and the fixture's document offered for a module whose
+          # `$base` is unbounded is refused, so 5 out-of-bounds accesses trap;
+          # the probe's guard traps fall 8 -> 3, each site alone 8 -> 7, and
+          # all 8 attested is the --safety-bounds none body byte for byte.
+          # Potency: with all 8 sites listed, every out-of-bounds case is
+          # caught. Its result line is one of the three "5 passed" above.
+          for t in rv32 aarch64; do
+            grep -qE "(^|\.\.\. )ORACLE proven-safe $t: 242 in-bounds steps agree with kiln on the 5-site object and on the guarded object, memory compared after each\$" "$log"
+            grep -qE "(^|\.\.\. )ORACLE proven-safe $t: 33 out-of-bounds accesses at unlisted sites trap on the 5-site object, kiln agrees, memory compared\$" "$log"
+            grep -qE "(^|\.\.\. )ORACLE proven-safe $t: a stale module_sha256 elides nothing \(\.text identical, 0 attested\); 5 unbounded accesses of the mutated module trap, kiln agrees\$" "$log"
+          done
+          grep -qE '(^|\.\.\. )ORACLE proven-safe rv32: probe carries 8 guard traps in 352 B, 3 in 252 B with 5 sites attested, 7 with each of 5 sites alone, 0 in 192 B with all 8 \(= --safety-bounds none\)$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE proven-safe aarch64: probe carries 8 guard traps in 316 B, 3 in 236 B with 5 sites attested, 7 with each of 5 sites alone, 0 in 188 B with all 8 \(= --safety-bounds none\)$' "$log"
+          grep -qx 'test a_wrongly_listed_site_is_caught ... ok' "$log"
+          awk '/Running.*tests\/proven_safe_guard_elision_kiln_oracle\.rs/{f=1} f&&/^test result:/{print; exit}' "$log" | grep -qE '^test result: ok\. 5 passed; 0 failed'

@@ -553,78 +553,158 @@ fn flag_absent_writes_no_attestation_and_no_marks_901() {
 // Never silently do nothing — the #865 shape
 // =============================================================================
 
-/// Only the ARM direct selector consumes the marks. RISC-V and aarch64 accept
-/// `--safety-bounds software` but emit their own guards from their own
-/// selectors, so nothing is stripped there. The attestation must record ZERO
-/// elisions and NAME the backend — a sidecar claiming elisions the backend
-/// never performed is worse than no sidecar at all.
-///
-/// (This is exactly what shipped before the gate: `-b riscv` and
-/// `-b aarch64` both wrote `sites_elided: 5` while the ELF was byte-identical
-/// to the guarded baseline.)
-#[test]
-fn non_arm_backends_attest_zero_elisions_901() {
+/// Compile `wasm` for `backend` under `--safety-bounds software`, with
+/// `--proven-safe <doc>` when given. Returns the ELF, stderr and the
+/// attestation (when one was written).
+fn compile_for(
+    backend: &str,
+    target: &str,
+    tag: &str,
+    wasm: &[u8],
+    doc: Option<&str>,
+) -> (Vec<u8>, String, Option<serde_json::Value>) {
     let d = dir();
-    let input = d.join("xback.wasm");
-    std::fs::write(&input, fixture_wasm()).expect("write wasm");
-    let json = d.join("xback.safe-accesses.json");
-    std::fs::write(&json, safe_accesses(&module_hash(), 65536, PROVEN)).expect("write");
+    let input = d.join(format!("{tag}.wasm"));
+    std::fs::write(&input, wasm).expect("write wasm");
+    // #977: unique per call; the sidecar derives from the elf path.
+    let elf = artifact_guard::unique_artifact(&format!("psb901_{backend}_{tag}"), "elf");
+    let mut cmd = Command::new(synth());
+    cmd.args([
+        "compile",
+        input.to_str().unwrap(),
+        "-o",
+        elf.to_str().unwrap(),
+        "-b",
+        backend,
+        "--target",
+        target,
+        "--all-exports",
+        "--safety-bounds",
+        "software",
+    ]);
+    if let Some(body) = doc {
+        let json = d.join(format!("{tag}.safe-accesses.json"));
+        std::fs::write(&json, body).expect("write verdicts");
+        cmd.args(["--proven-safe", json.to_str().unwrap()]);
+    }
+    cmd.env_remove("SYNTH_FACT_SPEC");
+    cmd.env_remove("SYNTH_FACT_SPEC_FORCE_ADMIT");
+    let (bytes, out) = artifact_guard::compile_artifact_with_output(&mut cmd, &elf)
+        .unwrap_or_else(|e| panic!("{backend} compile '{tag}' failed: {e}"));
+    let att_path = synth_core::proven_safe::ElisionAttestation::sidecar_path(&elf);
+    let attestation = std::fs::read_to_string(&att_path)
+        .ok()
+        .map(|s| serde_json::from_str(&s).expect("attestation is valid JSON"));
+    let _ = std::fs::remove_file(&elf);
+    let _ = std::fs::remove_file(&att_path);
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(!stderr.contains("skipping function"), "{backend}: {stderr}");
+    (bytes, stderr, attestation)
+}
 
-    for (backend, target) in [("riscv", "rv32imac"), ("aarch64", "cortex-a53")] {
-        let run = |with_verdicts: bool, tag: &str| -> (Vec<u8>, String, PathBuf) {
-            // #977: unique per call; the sidecar derives from the elf path.
-            let elf =
-                artifact_guard::unique_artifact(&format!("psb901_xback_{backend}_{tag}"), "elf");
-            let mut cmd = Command::new(synth());
-            cmd.args([
-                "compile",
-                input.to_str().unwrap(),
-                "-o",
-                elf.to_str().unwrap(),
-                "-b",
-                backend,
-                "--target",
-                target,
-                "--all-exports",
-                "--safety-bounds",
-                "software",
-            ]);
-            if with_verdicts {
-                cmd.args(["--proven-safe", json.to_str().unwrap()]);
-            }
-            let (bytes, out) = artifact_guard::compile_artifact_with_output(&mut cmd, &elf)
-                .unwrap_or_else(|e| panic!("{backend} compile failed: {e}"));
-            (
-                bytes,
-                String::from_utf8_lossy(&out.stderr).into_owned(),
-                elf,
-            )
-        };
-        let (base, _, _) = run(false, "base");
-        let (with, stderr, with_elf) = run(true, "with");
+/// How many 4-byte words of `.text` equal `word`.
+fn text_words(elf: &[u8], word: u32) -> usize {
+    let obj = object::File::parse(elf).expect("parse elf");
+    let text = obj.section_by_name(".text").expect(".text");
+    text.data()
+        .expect("read .text")
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|c| u32::from_le_bytes(**c) == word)
+        .count()
+}
 
-        assert_eq!(
-            base, with,
-            "{backend}: --proven-safe must not move a byte on a backend that does \
-             not consume the marks"
-        );
-        assert!(
-            stderr.contains(&format!("`{backend}` backend does not consume")),
-            "{backend}: the zero-elision reason must name the backend: {stderr}"
-        );
-        let att: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(synth_core::proven_safe::ElisionAttestation::sidecar_path(
-                &with_elf,
-            ))
-            .expect("attestation written"),
-        )
-        .expect("valid JSON");
-        assert_eq!(
-            att["sites_elided"],
-            serde_json::json!(0),
-            "{backend}: the attestation must NOT claim elisions the backend never made"
-        );
+/// The RV32 and AArch64 selectors consume the marks: the guard's trap
+/// instruction (`ebreak`, `brk #0`) disappears at exactly the attested sites,
+/// and a stale document moves no byte. Execution evidence (kiln vs unicorn)
+/// is `crates/synth-oracle/tests/proven_safe_guard_elision_kiln_oracle.rs`.
+///
+/// (Before these backends consumed marks they attested ZERO elisions and
+/// named themselves; before THAT gate, `-b riscv` and `-b aarch64` both wrote
+/// `sites_elided: 5` while the ELF was byte-identical to the guarded
+/// baseline. The count below is what makes the attestation checkable.)
+#[test]
+fn rv32_and_aarch64_strip_exactly_the_attested_guards_901() {
+    let wasm = fixture_wasm();
+    let proven = safe_accesses(&module_hash(), 65536, PROVEN);
+    let stale = safe_accesses(&"0".repeat(64), 65536, PROVEN);
+    for (backend, target, trap) in [
+        ("riscv", "rv32imac", 0x0010_0073u32),
+        ("aarch64", "cortex-a53", 0xD420_0000),
+    ] {
+        let (base, _, none) = compile_for(backend, target, "base", &wasm, None);
+        assert!(none.is_none(), "{backend}: no flag, no sidecar");
+        let (with, stderr, att) = compile_for(backend, target, "with", &wasm, Some(&proven));
+        let att = att.expect("attestation written");
         assert_eq!(att["sites_offered"], serde_json::json!(5), "{backend}");
+        assert_eq!(att["sites_elided"], serde_json::json!(5), "{backend}");
+        assert_eq!(
+            text_words(&base, trap) - text_words(&with, trap),
+            5,
+            "{backend}: guards removed from .text != elisions attested\n{stderr}"
+        );
+        assert_eq!(text_words(&base, trap), 8, "{backend}: one trap per access");
+        assert!(!stderr.contains("does not consume"), "{backend}: {stderr}");
+
+        let (refused, stderr, att) = compile_for(backend, target, "stale", &wasm, Some(&stale));
+        assert_eq!(refused, base, "{backend}: a stale document moved a byte");
+        let att = att.expect("attestation written on refusal");
+        assert_eq!(att["accepted"], serde_json::json!(false), "{backend}");
+        assert_eq!(att["sites_elided"], serde_json::json!(0), "{backend}");
+        assert!(
+            stderr.contains("module_sha256 mismatch"),
+            "{backend}: {stderr}"
+        );
+    }
+}
+
+/// A key-valid mark on an access class no backend strips (here `i64.load`)
+/// is DROPPED before it reaches the backend: the guard stays, and the
+/// attestation does not list it. On ARM this used to be attested as an
+/// elision although the i64 guard was never removed.
+#[test]
+fn a_mark_outside_the_strip_scope_is_dropped_not_attested_901() {
+    let wasm = wat::parse_str(
+        r#"(module (memory 1)
+             (func (export "wide") (param i32) (result i64) local.get 0 i64.load)
+             (func (export "narrow") (param i32) (result i32) local.get 0 i32.load))"#,
+    )
+    .expect("wat parses");
+    let hash = hex_sha256(&wasm);
+    let doc = |entries: &str| {
+        format!(
+            r#"{{ "schema": "scry/safe-accesses/v1", "scry_version": "3.2.4",
+                  "module_sha256": "{hash}", "memory_min_bytes": 65536,
+                  "proven_safe": [{entries}] }}"#
+        )
+    };
+    let narrow = r#"{"func":1,"pc":1,"op":"i32.load","width":4}"#;
+    let wide = r#"{"func":0,"pc":1,"op":"i64.load","width":8}"#;
+    for (backend, target) in [
+        ("arm", "cortex-m4"),
+        ("riscv", "rv32imac"),
+        ("aarch64", "cortex-a53"),
+    ] {
+        let (base, _, _) = compile_for(backend, target, "scope_base", &wasm, None);
+        let (one, _, _) = compile_for(backend, target, "scope_one", &wasm, Some(&doc(narrow)));
+        let both = doc(&format!("{wide},{narrow}"));
+        let (two, stderr, att) = compile_for(backend, target, "scope_two", &wasm, Some(&both));
+        assert_ne!(one, base, "{backend}: the i32 mark must strip its guard");
+        assert_eq!(two, one, "{backend}: the i64 mark must not move a byte");
+        let att = att.expect("attestation written");
+        assert_eq!(att["sites_offered"], serde_json::json!(2), "{backend}");
+        assert_eq!(att["sites_elided"], serde_json::json!(1), "{backend}");
+        assert_eq!(
+            att["elisions"][0]["func"],
+            serde_json::json!(1),
+            "{backend}"
+        );
+        assert_eq!(att["elisions"][0]["op"], serde_json::json!("i32.load"));
+        assert!(
+            stderr.contains("outside the strip scope"),
+            "{backend}: {stderr}"
+        );
     }
 }
 

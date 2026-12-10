@@ -501,7 +501,11 @@ pub struct CompileConfig {
     /// the two strip the same guard at the same consumption point, but on
     /// different AUTHORITIES (a per-site ordeal certificate vs a whole-module
     /// external AI), and the `synth-proven-safe-elisions-v1` attestation
-    /// records which one covered each site. The ARM backend unions them.
+    /// records which one covered each site. The ARM backend unions them;
+    /// the RV32 and AArch64 backends consume this list alone, through
+    /// [`crate::proven_safe::marks_for_selection`]. The driver narrows it to
+    /// the accesses a backend strips
+    /// ([`crate::proven_safe::strippable_marks`]).
     /// Empty (the default) ⇒ every guard is emitted, byte-identical to today.
     pub proven_safe_mem_elide: Vec<usize>,
     /// #642: `call_indirect` guard inputs — the compile-time table size for

@@ -259,6 +259,112 @@ pub fn access_width(op: &WasmOp) -> Option<u32> {
     })
 }
 
+/// **The strip scope**, as the access's memarg offset: the i32 load/store
+/// family on memory 0. These are the accesses whose `--safety-bounds
+/// software` guard a mark removes on every consuming backend (the ARM direct
+/// selector's `apply_mem_bounds_elision` call sites, the RV32 selector's
+/// `emit_bounds_check`, the AArch64 selector's `form_ea`).
+///
+/// [`access_width`] is wider on purpose: it validates the KEY, and a document
+/// may list an i64, float or v128 access. No backend strips those guards, so
+/// [`strippable_marks`] drops such a mark instead of letting the attestation
+/// record an elision that did not happen. A memory-k access
+/// (`WasmOp::MultiMemory`) and the bulk operations are not accesses to
+/// [`access_width`] at all and never reach this point.
+pub fn strip_scope_offset(op: &WasmOp) -> Option<u32> {
+    match op {
+        WasmOp::I32Load { offset, .. }
+        | WasmOp::I32Load8S { offset, .. }
+        | WasmOp::I32Load8U { offset, .. }
+        | WasmOp::I32Load16S { offset, .. }
+        | WasmOp::I32Load16U { offset, .. }
+        | WasmOp::I32Store { offset, .. }
+        | WasmOp::I32Store8 { offset, .. }
+        | WasmOp::I32Store16 { offset, .. } => Some(*offset),
+        _ => None,
+    }
+}
+
+/// Narrow the key-validated `marks` of one function
+/// ([`ProvenSafeIngest::validate_function`]) to the ones a backend strips, so
+/// that the attestation lists exactly the guards that were removed. A mark is
+/// DROPPED (with a diagnostic pushed into `notes`, guard retained) when:
+/// - the operator is outside the strip scope ([`strip_scope_offset`]);
+/// - `offset + width` exceeds `memory_min_bytes`: no address makes that
+///   access in-bounds against the floor the document was proven for, so the
+///   verdict contradicts synth's own arithmetic. The guard there is an
+///   unconditional trap, and it stays.
+pub fn strippable_marks(
+    func: u32,
+    ops: &[WasmOp],
+    marks: Vec<usize>,
+    memory_min_bytes: u32,
+    notes: &mut Vec<String>,
+) -> Vec<usize> {
+    marks
+        .into_iter()
+        .filter(|&pc| {
+            let Some(op) = ops.get(pc) else {
+                return false;
+            };
+            let Some(offset) = strip_scope_offset(op) else {
+                notes.push(format!(
+                    "func {func} pc {pc} — {op:?} is outside the strip scope (the i32 \
+                     load/store family on memory 0); entry DROPPED, guard retained"
+                ));
+                return false;
+            };
+            let width = access_width(op).unwrap_or(u32::MAX);
+            if u64::from(offset) + u64::from(width) > u64::from(memory_min_bytes) {
+                notes.push(format!(
+                    "func {func} pc {pc} — {op:?} cannot be in bounds: offset + width \
+                     exceeds the {memory_min_bytes} B floor; entry DROPPED, guard retained"
+                ));
+                return false;
+            }
+            true
+        })
+        .collect()
+}
+
+/// The marks a backend may consume for the stream it is about to SELECT.
+/// `marks` index `driver_ops`, the stream the driver validated them against;
+/// a backend that rewrites that stream before selection passes the rewritten
+/// one as `selected_ops` (the `memory.grow(0)` fold on RV32, as on ARM), a
+/// backend that does not passes the same slice twice.
+///
+/// ALL OR NOTHING, loudly: if the two streams differ in length, or any mark
+/// does not name a strip-scope access of the selected stream, every mark is
+/// dropped and every guard is emitted. A shifted index would strip the guard
+/// off an access nobody proved.
+pub fn marks_for_selection(
+    driver_ops: &[WasmOp],
+    selected_ops: &[WasmOp],
+    marks: &[usize],
+    backend: &str,
+) -> Vec<usize> {
+    if marks.is_empty() {
+        return Vec::new();
+    }
+    let why = if selected_ops.len() != driver_ops.len() {
+        "a pre-selection rewrite (the memory.grow(0) fold) shifted op indices"
+    } else if marks
+        .iter()
+        .any(|&pc| selected_ops.get(pc).and_then(strip_scope_offset).is_none())
+    {
+        "a mark does not name an i32 load/store of the stream being selected"
+    } else {
+        return marks.to_vec();
+    };
+    eprintln!(
+        "proven-safe: DECLINE {} bounds-guard elision mark(s) dropped on the {backend} \
+         backend — {why}, so the (func, pc) keys no longer name the accesses scry proved \
+         (VCR-MEM-004 defensive gate, #901); every guard is retained",
+        marks.len()
+    );
+    Vec::new()
+}
+
 /// Ingest a `safe-accesses.json`, binding it to `module_bytes` (the EXACT
 /// bytes synth is compiling) and to `memory_min_bytes` (synth's own declared
 /// linear-memory minimum). Total: every input yields a verdict, never an error.
@@ -744,6 +850,45 @@ mod tests {
         let mut notes = Vec::new();
         assert_eq!(r.validate_function(0, &ops(), &mut notes), vec![1, 3, 5]);
         assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    /// A key-valid mark outside the strip scope (here the i64 store), or on
+    /// an access no address makes in-bounds, is not handed to a backend: the
+    /// guard stays, so the attestation must not list it.
+    #[test]
+    fn strippable_marks_keep_only_what_a_backend_strips_901() {
+        let mut notes = Vec::new();
+        assert_eq!(
+            strippable_marks(0, &ops(), vec![1, 3, 5], 65536, &mut notes),
+            vec![1, 3]
+        );
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("pc 5") && notes[0].contains("outside the strip scope"));
+
+        // A 2-byte floor: `i32.load` (4 B at offset 0) and `i32.load8_u
+        // offset=1` (ends at byte 2) — only the second can be in bounds.
+        let mut notes = Vec::new();
+        assert_eq!(strippable_marks(0, &ops(), vec![1, 3], 2, &mut notes), [3]);
+        assert!(notes[0].contains("pc 1") && notes[0].contains("cannot be in bounds"));
+        let mut notes = Vec::new();
+        assert!(strippable_marks(0, &ops(), vec![1, 3], 1, &mut notes).is_empty());
+        assert_eq!(notes.len(), 2);
+    }
+
+    /// The backend-side gate drops EVERY mark when the stream it selects is
+    /// not the one the marks were validated against.
+    #[test]
+    fn marks_for_selection_is_all_or_nothing_901() {
+        let o = ops();
+        assert_eq!(marks_for_selection(&o, &o, &[1, 3], "test"), [1, 3]);
+        assert!(marks_for_selection(&o, &o, &[], "test").is_empty());
+        // A shorter selected stream: an index shift.
+        assert!(marks_for_selection(&o, &o[1..], &[1, 3], "test").is_empty());
+        // Same length, but a mark on a non-access, on the i64 store, or out
+        // of range.
+        assert!(marks_for_selection(&o, &o, &[1, 2], "test").is_empty());
+        assert!(marks_for_selection(&o, &o, &[1, 5], "test").is_empty());
+        assert!(marks_for_selection(&o, &o, &[1, 6], "test").is_empty());
     }
 
     /// If the producer ever emits wasm BYTE OFFSETS instead of operator

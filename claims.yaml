@@ -3958,9 +3958,30 @@ claims:
       - kind: ratchet
         name: rv32_selector_lines_code
         direction: down
-        value: 6636
+        value: 6663
         baseline: 6242
         waivers:
+          - to: 6663
+            reason: >-
+              VCR-MEM-004 on RV32 (Refs #901): 6636 -> 6663 (+27).
+              `--proven-safe` guard elision reaches the RV32 selector:
+              `select_with_declared_locals` takes the op indices proven in
+              bounds, the selector records the index of the op it is lowering,
+              and `emit_bounds_check` returns before the `Software` guard at a
+              marked index (after the unconditional trap of an access no
+              address makes in-bounds, which a mark never removes). The growth
+              is that parameter threaded through `select_inner` and
+              `select_attempt`, two fields and the seven-line skip; the mark
+              validation is shared code in synth-core
+              (`proven_safe::marks_for_selection`). With no mark the emitted
+              ops are unchanged. Green in
+              crates/synth-oracle/tests/proven_safe_guard_elision_kiln_oracle.rs
+              and red there under four mutants of this change, one per check
+              (kiln vs unicorn: elided sites agree in bounds, unlisted
+              out-of-bounds accesses still trap, a stale document moves no
+              byte, the guard count falls by exactly the attested marks). No
+              hand-written arm was replaced by a verified rule, so none could
+              be deleted.
           - to: 6636
             reason: >-
               VCR-RA-003 RV32 local homes: 6629 -> 6636 (+7). The selector now
@@ -4038,9 +4059,26 @@ claims:
       - kind: ratchet
         name: aarch64_selector_lines_code
         direction: down
-        value: 3330
+        value: 3345
         baseline: 3067
         waivers:
+          - to: 3345
+            reason: >-
+              VCR-MEM-004 on AArch64 (Refs #901): 3330 -> 3345 (+15).
+              `--proven-safe` guard elision reaches the AArch64 selector:
+              `select_with_declared_locals` takes the op indices proven in
+              bounds, the main loop sets a per-op flag from them, and the
+              `MemBounds::Software` check returns before `mov K; cmp; b.ls;
+              brk` when it is set (after the lone `brk` of an access no address
+              makes in-bounds, which a mark never removes). The mark validation
+              is shared code in synth-core
+              (`proven_safe::marks_for_selection`). With no mark the emitted
+              words are unchanged. Green in
+              crates/synth-oracle/tests/proven_safe_guard_elision_kiln_oracle.rs
+              and red there under the same four mutants as RV32 (kiln vs
+              unicorn cortex-a53). No
+              hand-written arm was replaced by a verified rule, so none could
+              be deleted.
           - to: 3330
             reason: >-
               RQ-92-EMBEDPROT (Refs #1811): 3293 -> 3330 (+37). The
@@ -5284,6 +5322,24 @@ claims:
       - kind: count-eq
         pattern: "REFUSED — module_sha256 mismatch"
         glob: "crates/synth-core/src/proven_safe.rs"
+        expect: 1
+
+  # VCR-MEM-004 on RV32 and AArch64 (Refs #901): the feature-matrix sizes are
+  # the ones the kiln oracle prints and oracle-kiln.yml asserts exactly, so a
+  # lowering change that moves them reds the CI pin and, through it, this one.
+  - id: SYNTH-PROVEN-SAFE-901-RV32-A64
+    doc: scripts/templates/feature_matrix.md.tmpl
+    text: "Same fixture, `probe` body: RV32 352 → 252 B, AArch64 316 → 236 B, 8 → 3 guard traps on each"
+    evidence:
+      - kind: file-exists
+        path: crates/synth-oracle/tests/proven_safe_guard_elision_kiln_oracle.rs
+      - kind: count-eq
+        pattern: 'ORACLE proven-safe rv32: probe carries 8 guard traps in 352 B, 3 in 252 B with 5 sites attested'
+        glob: ['.github/workflows/oracle-kiln.yml']
+        expect: 1
+      - kind: count-eq
+        pattern: 'ORACLE proven-safe aarch64: probe carries 8 guard traps in 316 B, 3 in 236 B with 5 sites attested'
+        glob: ['.github/workflows/oracle-kiln.yml']
         expect: 1
 
   # ---------------------------------------------------------------------------

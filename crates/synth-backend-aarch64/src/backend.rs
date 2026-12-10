@@ -236,6 +236,21 @@ impl AArch64Backend {
         // Its `substrate_emitted` flag is FAIL-SAFE — false unless the driver
         // has actually placed `__synth_globals` / `__synth_func_table`.
         let ctx = module_ctx(config);
+        // VCR-MEM-004 (#901): the proven-safe bounds-guard elision marks.
+        // This backend selects the driver's stream as it is (no rewrite
+        // precedes selection), so the index-shift gate has nothing to catch
+        // today; it still refuses every mark if one does not name an i32
+        // access of `ops`. Only `Software` emits a per-access check.
+        let guard_elide = if matches!(bounds, selector::MemBounds::Software { .. }) {
+            synth_core::proven_safe::marks_for_selection(
+                ops,
+                ops,
+                &config.proven_safe_mem_elide,
+                "aarch64",
+            )
+        } else {
+            Vec::new()
+        };
         let (words, call_sites, sym_relocs) = selector::select_with_declared_locals(
             ops,
             num_params,
@@ -249,6 +264,7 @@ impl AArch64Backend {
             &ctx,
             // #1763: a float local lives in the FP register file.
             &config.current_func_declared_float_locals,
+            &guard_elide,
         )
         .map_err(|e| BackendError::CompilationFailed(e.to_string()))?;
         let code: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
