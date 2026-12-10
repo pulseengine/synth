@@ -2066,3 +2066,406 @@ fn refused_hint_is_byte_invisible_in_the_elf() {
         "a refused --wcet-hints entry must never move a byte of the object"
     );
 }
+
+// ---------------------------------------------------------------------------
+// #1846 — forward control flow outside loops + synth's own `memory.fill` byte
+// loops (register counters), on gale's WCET fixture and on planted shapes.
+//
+// Before this lane EVERY function with a loop AND an `if` outside it declined
+// `loop` at the branch-discipline check, before its induction was looked at;
+// and no `memory.fill` loop could be proven at all (its counter lives in a
+// register, not an SP slot). Both are now proven from the final stream with no
+// caller premise. The bound is fully static: a hint is cross-checked, never
+// what bounds the loop.
+// ---------------------------------------------------------------------------
+
+/// gale's WCET fixture (`drivers/measurements/wcet-fixture/gustos.loom.wasm`
+/// at gale a0e9d47, sha256 62acd3a9…c031 — the hash is checked by
+/// `scripts/repro/wcet_phase8_1846_fill_soundness.py`, which executes it).
+const GUSTOS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../scripts/repro/wcet_fill_1846/gustos.loom.wasm"
+);
+
+/// The six functions whose loops are ALL constant-length fills: two loops each,
+/// 40 then 64 bytes, at these `.text`-relative head offsets.
+const FILL_FUNCS: [(&str, [u64; 2]); 6] = [
+    ("gust:sched/tasks@0.1.0#state", [76, 116]),
+    ("func_22", [76, 116]),
+    ("func_25", [94, 146]),
+    ("func_27", [88, 140]),
+    ("func_28", [88, 140]),
+    ("exec_state", [56, 100]),
+];
+
+/// Compile gale's fixture the way gale does (#1846's command) and return the
+/// sidecar and the object bytes.
+fn compile_gustos(hints_json: Option<&str>) -> (Value, Vec<u8>) {
+    let dir = std::env::temp_dir().join(format!(
+        "synth_wcet_gate_gustos_{}_{}",
+        std::process::id(),
+        unique_id(),
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out_path = dir.join("gustos.o");
+    let mut args: Vec<String> = [
+        "compile",
+        GUSTOS,
+        "--target",
+        "cortex-m3",
+        "--all-exports",
+        "--relocatable",
+        "--native-pointer-abi",
+        "--emit-wcet",
+        "-o",
+        out_path.to_str().unwrap(),
+    ]
+    .iter()
+    .map(|s| (*s).to_string())
+    .collect();
+    if let Some(h) = hints_json {
+        let hints_path = dir.join("hints.json");
+        std::fs::write(&hints_path, h).unwrap();
+        args.push("--wcet-hints".to_string());
+        args.push(hints_path.to_str().unwrap().to_string());
+    }
+    let out = Command::new(synth())
+        .args(&args)
+        .output()
+        .expect("failed to run synth compile");
+    assert!(
+        out.status.success(),
+        "synth compile of gale's fixture failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let object = std::fs::read(&out_path).unwrap();
+    let sidecar = {
+        let mut s = out_path.into_os_string();
+        s.push(".wcet.json");
+        std::path::PathBuf::from(s)
+    };
+    let json = std::fs::read_to_string(&sidecar).unwrap();
+    (
+        serde_json::from_str(&json).expect("sidecar is not valid JSON"),
+        object,
+    )
+}
+
+/// A hints file giving loops 0 and 1 of every fill function `(a, b)`.
+fn fill_hints(a: u64, b: u64) -> String {
+    let entries: Vec<String> = FILL_FUNCS
+        .iter()
+        .map(|(name, _)| format!(r#""{name}":{{"loop_bounds":[{a},{b}]}}"#))
+        .collect();
+    format!(
+        r#"{{"schema":"synth-wcet-hints-v1","functions":{{{}}}}}"#,
+        entries.join(",")
+    )
+}
+
+/// `(loop_index, head_offset, hint, reason)` of every hint rejection of `name`.
+fn hint_rejections(report: &Value, name: &str) -> Vec<(u64, u64, u64, String)> {
+    func(report, name)
+        .get("hint_rejections")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            (
+                r.get("loop_index").and_then(Value::as_u64).unwrap(),
+                r.get("head_offset").and_then(Value::as_u64).unwrap(),
+                r.get("hint").and_then(Value::as_u64).unwrap(),
+                r.get("reason").and_then(Value::as_str).unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+/// Names of every `bounded` function, in sidecar order.
+fn bounded_names(report: &Value) -> Vec<String> {
+    report
+        .get("functions")
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter(|f| f.get("status").and_then(Value::as_str) == Some("bounded"))
+        .map(|f| f.get("name").and_then(Value::as_str).unwrap().to_string())
+        .collect()
+}
+
+/// (a) The 12 fill loops are proven, and the functions that hold nothing else
+/// become bounded. Exact literals: the fixture's lowering is frozen, so a moved
+/// number is a conscious re-derivation (same discipline as the loop-free pins).
+#[test]
+fn fill_1846_gale_fixture_fill_loops_are_bounded() {
+    let (report, _) = compile_gustos(None);
+
+    // Five of the six fill functions make no call that blocks them.
+    for (name, cycles) in [
+        ("gust:sched/tasks@0.1.0#state", 1369),
+        ("func_22", 1383),
+        ("func_27", 1547),
+        ("func_28", 1581),
+        ("exec_state", 1354),
+    ] {
+        assert_bounded(&report, name, cycles);
+        assert_loop(&report, name, 0, 40, "static");
+        assert_loop(&report, name, 1, 64, "static");
+        assert_trip_floor(&report, name);
+        let f = func(&report, name);
+        let loops = f.get("loops").and_then(Value::as_array).unwrap();
+        assert_eq!(loops.len(), 2, "{name}: exactly the two fill loops");
+        let heads: Vec<u64> = loops
+            .iter()
+            .map(|l| l.get("head_offset").and_then(Value::as_u64).unwrap())
+            .collect();
+        let want = FILL_FUNCS.iter().find(|(n, _)| *n == name).unwrap().1;
+        assert_eq!(heads, want, "{name}: loop head offsets");
+        // 6 region instructions, executed at most trip + 1 times (head-test).
+        for l in loops {
+            assert_eq!(
+                l.get("region_instr_count").and_then(Value::as_u64),
+                Some(6),
+                "{name}: the fill byte loop is label + cmp + bhs + strb + add + b"
+            );
+        }
+    }
+
+    // func_25's two fill loops are proven too, but it calls func_26 (the
+    // scheduler loop, class F): its decline MOVED from `loop` to the honest
+    // `callee-unbounded`. That its loops are DERIVED is pinned by the hint
+    // test below (a too-low hint is rejected against the derived 40 / 64).
+    assert_declined(&report, "func_25", "callee-unbounded");
+
+    // Three callers were `callee-unbounded` only because of the fill functions
+    // and are now composed. Nothing else became bounded.
+    assert_bounded(&report, "gust:sched/tasks@0.1.0#set-deadline", 1585);
+    assert_bounded(&report, "gust:sched/tasks@0.1.0#slept-status", 1619);
+    assert_bounded(&report, "gust:sched/tasks@0.1.0#wake", 1413);
+    assert_eq!(
+        bounded_names(&report),
+        [
+            "gust:os/time@0.1.0#deadline",   // bounded before #1846
+            "gust:os/time@0.1.0#elapsed",    // bounded before #1846
+            "gust:os/time@0.1.0#resolution", // bounded before #1846
+            "gust:sched/tasks@0.1.0#state",
+            "func_22",
+            "func_27",
+            "func_28",
+            "exec_state",
+            "gust:sched/tasks@0.1.0#set-deadline",
+            "gust:sched/tasks@0.1.0#slept-status",
+            "gust:sched/tasks@0.1.0#wake",
+        ],
+        "exactly 3 + 5 + 3 functions are bounded on gale's fixture"
+    );
+    assert_eq!(
+        report
+            .get("functions")
+            .and_then(Value::as_array)
+            .unwrap()
+            .len(),
+        31
+    );
+}
+
+/// (b) The hint seam on a statically-proven fill: a hint at or above the
+/// derived trip is accepted silently, one below it is REJECTED
+/// `hint-below-derived-trip` — and the emitted trip stays synth's own.
+#[test]
+fn fill_1846_hint_40_64_accepted_39_63_rejected_below_derived() {
+    let (unhinted, object) = compile_gustos(None);
+    for (a, b) in [(40, 64), (1 << 20, 1 << 20)] {
+        let (report, obj) = compile_gustos(Some(&fill_hints(a, b)));
+        for (name, _) in FILL_FUNCS {
+            assert!(
+                hint_rejections(&report, name).is_empty(),
+                "{name}: hint ({a}, {b}) respects the derived trips: {}",
+                func(&report, name)
+            );
+            assert_eq!(func(&report, name), func(&unhinted, name), "{name}");
+        }
+        assert_eq!(obj, object, "hints never move a byte of the object");
+    }
+    for (a, b) in [(39, 63), (39, 64), (40, 63), (0, 0)] {
+        let (report, obj) = compile_gustos(Some(&fill_hints(a, b)));
+        for (name, heads) in FILL_FUNCS {
+            let mut want = Vec::new();
+            if a < 40 {
+                want.push((0, heads[0], a, "hint-below-derived-trip".to_string()));
+            }
+            if b < 64 {
+                want.push((1, heads[1], b, "hint-below-derived-trip".to_string()));
+            }
+            assert_eq!(
+                hint_rejections(&report, name),
+                want,
+                "{name}: hint ({a}, {b})"
+            );
+            // The wrong hint changes NOTHING about the bound: the static proof
+            // stands, with synth's derived trips.
+            let (f, u) = (func(&report, name), func(&unhinted, name));
+            assert_eq!(f.get("status"), u.get("status"), "{name}");
+            assert_eq!(f.get("cycles"), u.get("cycles"), "{name}");
+            assert_eq!(f.get("loops"), u.get("loops"), "{name}");
+        }
+        assert_eq!(obj, object, "hints never move a byte of the object");
+    }
+}
+
+/// (c) The OTHER 16 loops of the fixture — classes B to G of the #1846 sizing —
+/// still decline exactly as before: `loop`, every offered hint
+/// `hint-unverifiable-induction`, at the same head offsets. None is bounded.
+#[test]
+fn fill_1846_the_other_16_loops_still_decline_unchanged() {
+    // (function, head offsets of its loops, the sizing's class).
+    let others: [(&str, &[u64]); 7] = [
+        ("gust:os/log@0.1.0#line", &[58]),                // E
+        ("cabi_realloc_wit_bindgen_0_52_0", &[202, 238]), // B
+        ("exec_admit", &[76, 128, 188]),                  // A, A, C/D
+        ("exec_poll_round", &[184, 236, 304]),            // A, A, C/D
+        ("func_24", &[64, 104, 134]),                     // A, A, C/D
+        ("func_26", &[8, 8, 42]),                         // F (shared head)
+        ("func_32", &[2]),                                // G: `loop br 0`
+    ];
+    assert_eq!(others.iter().map(|(_, h)| h.len()).sum::<usize>(), 16);
+    let hint: u64 = 1 << 20;
+    let entries: Vec<String> = others
+        .iter()
+        .map(|(name, heads)| {
+            let bounds = vec![hint.to_string(); heads.len()].join(",");
+            format!(r#""{name}":{{"loop_bounds":[{bounds}]}}"#)
+        })
+        .collect();
+    let hints = format!(
+        r#"{{"schema":"synth-wcet-hints-v1","functions":{{{}}}}}"#,
+        entries.join(",")
+    );
+    for report in [compile_gustos(None).0, compile_gustos(Some(&hints)).0] {
+        for (name, _) in others {
+            assert_declined(&report, name, "loop");
+        }
+    }
+    let (report, _) = compile_gustos(Some(&hints));
+    for (name, heads) in others {
+        let want: Vec<(u64, u64, u64, String)> = heads
+            .iter()
+            .enumerate()
+            .map(|(i, &h)| (i as u64, h, hint, "hint-unverifiable-induction".to_string()))
+            .collect();
+        assert_eq!(hint_rejections(&report, name), want, "{name}");
+    }
+}
+
+/// Planted shapes for the path merge and the fill proof, through the real
+/// backend (self-contained image, default flags).
+const MERGE_1846_WAT: &str = r#"
+    (module
+      (memory (export "memory") 1)
+      ;; The counter (local 1) is set to 5 on ONE arm only. With param == 0 it
+      ;; stays 0 and the loop runs 10 times; a merge that kept the `then`
+      ;; value would derive 5.
+      (func (export "onearm") (param i32) (result i32)
+        (local i32 i32)
+        (if (local.get 0) (then (local.set 1 (i32.const 5))))
+        (block
+          (loop
+            local.get 1 i32.const 10 i32.lt_s i32.eqz br_if 1
+            local.get 2 i32.const 1 i32.add local.set 2
+            local.get 1 i32.const 1 i32.add local.set 1
+            br 0))
+        local.get 2)
+      ;; Control: BOTH arms set the counter to 5 — a fact after the join.
+      (func (export "botharms") (param i32) (result i32)
+        (local i32 i32)
+        (if (local.get 0)
+          (then (local.set 1 (i32.const 5)))
+          (else (local.set 1 (i32.const 5))))
+        (block
+          (loop
+            local.get 1 i32.const 10 i32.lt_s i32.eqz br_if 1
+            local.get 2 i32.const 1 i32.add local.set 2
+            local.get 1 i32.const 1 i32.add local.set 1
+            br 0))
+        local.get 2)
+      ;; Control: the one-armed store hits a DIFFERENT local; the counter keeps
+      ;; its zero init on every path.
+      (func (export "sidearm") (param i32) (result i32)
+        (local i32 i32)
+        (if (local.get 0) (then (local.set 2 (i32.const 5))))
+        (block
+          (loop
+            local.get 1 i32.const 10 i32.lt_s i32.eqz br_if 1
+            local.get 2 i32.const 1 i32.add local.set 2
+            local.get 1 i32.const 1 i32.add local.set 1
+            br 0))
+        local.get 2)
+      (func (export "fill40") (param i32)
+        (memory.fill (local.get 0) (i32.const 0xAB) (i32.const 40)))
+      (func (export "fillif") (param i32 i32) (result i32)
+        (if (local.get 1)
+          (then (memory.fill (local.get 0) (i32.const 7) (i32.const 64))))
+        (i32.const 3))
+      ;; A fill whose LENGTH is a runtime value has no constant distance.
+      (func (export "filldyn") (param i32 i32)
+        (memory.fill (local.get 0) (i32.const 1) (local.get 1))))
+"#;
+
+/// (d) The planted path-merge case: a value set on only one arm must not seed
+/// a counter. `onearm` MUST decline; its two controls show the walk does reach
+/// and prove the loop when the init really is the same on every path — so the
+/// decline is the merge's doing, not a blanket refusal of the shape.
+#[test]
+fn merge_1846_value_set_on_one_arm_does_not_seed_a_counter() {
+    let report = compile_wcet(MERGE_1846_WAT, "cortex-m4");
+    assert_declined(&report, "onearm", "loop");
+    assert_bounded(&report, "botharms", 211);
+    assert_loop(&report, "botharms", 0, 5, "static");
+    assert_bounded(&report, "sidearm", 346);
+    assert_loop(&report, "sidearm", 0, 10, "static");
+    assert_trip_floor(&report, "botharms");
+    assert_trip_floor(&report, "sidearm");
+
+    // No hint talks the one-armed loop into a bound — not the fall-through
+    // arm's 5, not the real 10, not a loose one.
+    for hint in [5u64, 10, 1 << 20] {
+        let hints = format!(
+            r#"{{"schema":"synth-wcet-hints-v1","functions":{{"onearm":{{"loop_bounds":[{hint}]}}}}}}"#
+        );
+        let report = compile_wcet_hinted(MERGE_1846_WAT, "cortex-m4", Some(&hints));
+        assert_declined(&report, "onearm", "loop");
+        assert_hint_rejection(&report, "onearm", "hint-unverifiable-induction", hint);
+    }
+}
+
+/// The fill proof on freshly compiled modules: constant length bounded with or
+/// without an `if` around it; a runtime length stays declined.
+#[test]
+fn fill_1846_const_length_fill_is_bounded_runtime_length_is_not() {
+    let report = compile_wcet(MERGE_1846_WAT, "cortex-m4");
+    assert_bounded(&report, "fill40", 509);
+    assert_loop(&report, "fill40", 0, 40, "static");
+    assert_trip_floor(&report, "fill40");
+    assert_bounded(&report, "fillif", 804);
+    assert_loop(&report, "fillif", 0, 64, "static");
+    assert_trip_floor(&report, "fillif");
+    assert_declined(&report, "filldyn", "loop");
+
+    let hints = r#"{"schema":"synth-wcet-hints-v1","functions":{
+        "fill40":{"loop_bounds":[39]},
+        "fillif":{"loop_bounds":[64]},
+        "filldyn":{"loop_bounds":[1048576]}}}"#;
+    let report = compile_wcet_hinted(MERGE_1846_WAT, "cortex-m4", Some(hints));
+    assert_bounded(&report, "fill40", 509);
+    assert_hint_rejection(&report, "fill40", "hint-below-derived-trip", 39);
+    assert_bounded(&report, "fillif", 804);
+    assert!(
+        func(&report, "fillif")
+            .get("hint_rejections")
+            .and_then(Value::as_array)
+            .is_none_or(Vec::is_empty),
+        "hint 64 == derived 64 is accepted"
+    );
+    assert_declined(&report, "filldyn", "loop");
+    assert_hint_rejection(&report, "filldyn", "hint-unverifiable-induction", 1 << 20);
+}

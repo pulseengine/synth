@@ -5005,6 +5005,30 @@ claims:
         pattern: 'let \(hi, lo\) = \(at\(ceiling\)\?, at\(0\)\?\);'
         glob: ['crates/synth-backend/src/wcet_loops.rs']
         expect: 1
+      # #1846 phase 8 — the two SOUND-critical lines of the register-counter
+      # (`memory.fill`) proof and of the path join it depends on.
+      #  (1) The step must divide the entry distance EXACTLY. A remainder lets
+      #      the pointer step OVER `end`; if the overshoot also crosses 2^32 the
+      #      pointer lands below `end` again and the loop keeps running, so a
+      #      rounded-up `ceil(dist / step)` would be a bound BELOW a real
+      #      execution. Refused, never rounded.
+      #  (2) Where two paths rejoin, a frame slot keeps a value only if BOTH
+      #      paths wrote the identical symbol; every other written slot is
+      #      tainted. Keeping one side's value would seed a loop counter with an
+      #      init that the other path never stored (the planted `onearm` case).
+      - kind: count-eq
+        pattern: 'if step == 0 \|\| !dist\.is_multiple_of\(step\) \{'
+        glob: ['crates/synth-backend/src/wcet_loops.rs']
+        expect: 1
+      - kind: count-eq
+        pattern: '(?s)if other\.written\.get\(&off\) == Some\(&v\) \{\s*written\.insert\(off, v\);\s*\} else \{\s*tainted\.insert\(off\);'
+        glob: ['crates/synth-backend/src/wcet_loops.rs']
+        expect: 1
+      # The oracle that EXECUTES the newly bounded functions stays wired.
+      - kind: count-eq
+        pattern: 'wcet_phase8_1846_fill_soundness\.py'
+        glob: ['.github/workflows/ci.yml']
+        expect: 1
 
   # ---------------------------------------------------------------------------
   # #880 — FEATURE_MATRIX template prose pins. The staleness gate only proves

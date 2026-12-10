@@ -494,6 +494,45 @@ frozen and oracle-gated every step:
   narrow shape + still-declines pins) and the
   `wcet_phase6_936_i64_leaf_soundness.py` +
   `wcet_phase7_936_i64_conv_soundness.py` unicorn cross-checks.
+  Phase 8 (#1846): FORWARD CONTROL FLOW OUTSIDE LOOPS + REGISTER-COUNTER
+  (`memory.fill`) LOOPS (`wcet_loops.rs`). Until it, a function holding a loop
+  AND an `if` outside that loop declined `loop` at the branch-discipline check
+  before any induction was examined (gale's fixture: 25 of 28 loop regions),
+  and no `memory.fill` byte loop could be proven at all, its counter being a
+  register and not an SP slot. Two changes, neither needing a caller premise.
+  (1) A forward branch that sits OUTSIDE every loop region and does not land
+  inside a region's body is admitted, and the function-level entry walk is a
+  forward dataflow with a SOUND join (`WalkState::merge`): after paths rejoin a
+  fact survives only if EVERY incoming path agrees on it, so a value assigned
+  on one arm only is unknown, never one side's value; a return (`pop {…,pc}` /
+  `bx lr`) ends its path; paths meeting at different SP depths decline. Exits
+  from INSIDE a region are unchanged (exactly the resume point). (2) synth's
+  own fill loop `cmp ptr,end; bhs done; strb; add ptr,ptr,#step; b head` is
+  proven from a linear form over unknown register values (`Sym::Lin`, mod
+  2^32): `end − ptr` is the constant `len` at entry whatever the base and the
+  address hold, so the loop runs at most `len / step` times from ANY entry
+  state — if `ptr + len` wraps past 2^32 the unsigned exit fires at once and it
+  runs 0 times (`reg_trip`, pinned in `claims.yaml`). The step must divide the
+  distance EXACTLY; every other step is refused (`loop`, and
+  `hint-unverifiable-induction` for an offered hint), never rounded up — an
+  overshoot that also crosses 2^32 lands below `end` again. Register facts are
+  dropped after any op that is not a SINGLE machine instruction, read off the
+  real encoder's bytes (an expansion may write a scratch register the op does
+  not name — the #1021 class), and R12, the encoder's own scratch, loses even a
+  constant across one; SP and PC never carry a tracked value (the walk re-bases
+  slots on SP motion but never updates a value held for SP). The bound is
+  fully static (source `static`): a hint is cross-checked, one below the
+  derived trip is rejected
+  `hint-below-derived-trip`, and the emitted trip is always synth's own.
+  Decline-honesty MOVED not deleted: a runtime-length fill, a counter or
+  distance set on one arm only, a branch into a region body, and every exit
+  from inside a region other than the resume point still LOUD-decline `loop`.
+  Frozen-safe (`.text` unchanged). Gated by `wcet_loops.rs` unit tests,
+  `wcet_bound_gate.rs` (gale's fixture `scripts/repro/wcet_fill_1846/`: the 12
+  constant-length fill loops proven, the other 16 loops' declines pinned
+  unchanged, the planted one-armed-init case) and the
+  `wcet_phase8_1846_fill_soundness.py` unicorn cross-check, which executes
+  the newly bounded functions over entry states that include wrapping bases.
 - **Gate `VCR-VER-001`:** DEMONSTRATED (implemented, evidence in
   `scripts/repro/vcr_ver_001_gate.md`) — the v0.11.20 reciprocal-mult
   cost-gate was deleted outright (PR #322, differential bit-identical); the
