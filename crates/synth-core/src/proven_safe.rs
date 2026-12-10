@@ -69,6 +69,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+use crate::wasm_decoder::{RawOpIndex, decoded_index_of_raw};
 use crate::wasm_op::WasmOp;
 
 /// The producer schema this consumer understands (scry#114).
@@ -213,43 +214,36 @@ impl ProvenSafeIngest {
         notes: &mut Vec<String>,
     ) -> Vec<usize> {
         let mut marks = Vec::new();
-        let sites = self.offered_for_func(func);
-        if op_raw_index.len() != ops.len() {
-            for site in sites {
-                notes.push(format!(
-                    "func {func} pc {} — no raw-operator-index table for this function \
-                     ({} entries for {} decoded operators), so the raw pc cannot be \
-                     translated; entry DROPPED, guard retained",
-                    site.pc,
-                    op_raw_index.len(),
-                    ops.len()
-                ));
-            }
-            return marks;
-        }
-        for site in sites {
-            let idx = match op_raw_index.binary_search(&site.pc) {
-                Ok(i) => i,
-                Err(_) => {
-                    // Past the last decoded op (`end` is decoded, so this is
-                    // past the body), or a raw operator the decoder dropped.
-                    let last = op_raw_index.last().copied();
-                    if last.is_none_or(|l| site.pc > l) {
-                        notes.push(format!(
-                            "func {func} pc {} — out of range (function has {} operators); \
-                             entry DROPPED, guard retained. If the producer emitted wasm BYTE \
-                             OFFSETS, the key space is wrong: `pc` is the 0-based OPERATOR index",
-                            site.pc,
-                            last.map_or(0, |l| l + 1)
-                        ));
-                    } else {
-                        notes.push(format!(
-                            "func {func} pc {} — names an operator the decoder drops (nop), \
-                             not a linear-memory access; entry DROPPED, guard retained \
-                             (claimed op '{}')",
-                            site.pc, site.op
-                        ));
-                    }
+        for site in self.offered_for_func(func) {
+            let idx = match decoded_index_of_raw(ops.len(), op_raw_index, site.pc) {
+                RawOpIndex::Decoded(i) => i,
+                RawOpIndex::NoTable => {
+                    notes.push(format!(
+                        "func {func} pc {} — no raw-operator-index table for this function \
+                         ({} entries for {} decoded operators), so the raw pc cannot be \
+                         translated; entry DROPPED, guard retained",
+                        site.pc,
+                        op_raw_index.len(),
+                        ops.len()
+                    ));
+                    continue;
+                }
+                RawOpIndex::PastEnd { raw_len } => {
+                    notes.push(format!(
+                        "func {func} pc {} — out of range (function has {raw_len} operators); \
+                         entry DROPPED, guard retained. If the producer emitted wasm BYTE \
+                         OFFSETS, the key space is wrong: `pc` is the 0-based OPERATOR index",
+                        site.pc
+                    ));
+                    continue;
+                }
+                RawOpIndex::DroppedByDecoder => {
+                    notes.push(format!(
+                        "func {func} pc {} — names an operator the decoder drops (nop), \
+                         not a linear-memory access; entry DROPPED, guard retained \
+                         (claimed op '{}')",
+                        site.pc, site.op
+                    ));
                     continue;
                 }
             };

@@ -122,6 +122,7 @@ use crate::term::{BV, Bool};
 use crate::wasm_semantics::WasmSemantics;
 use std::collections::{HashMap, HashSet};
 use synth_core::WasmOp;
+use synth_core::wasm_decoder::{RawOpIndex, decoded_index_of_raw};
 use synth_core::wsc_facts::{FactKind, WscFact};
 
 /// Outcome of specializing one function. `ops`/`block_arity`/`kept` are only
@@ -197,6 +198,7 @@ struct Val {
 pub fn specialize_function(
     func_name: &str,
     ops: &[WasmOp],
+    op_raw_index: &[u32],
     block_arity: &[(u8, u8)],
     facts: &[WscFact],
     params_i64: &[bool],
@@ -205,6 +207,7 @@ pub fn specialize_function(
     let mut pass = Pass::new(
         func_name,
         ops,
+        op_raw_index,
         block_arity,
         facts,
         params_i64,
@@ -271,6 +274,7 @@ impl<'a> Pass<'a> {
     fn new(
         func: &'a str,
         ops: &'a [WasmOp],
+        op_raw_index: &[u32],
         block_arity: &'a [(u8, u8)],
         facts: &'a [WscFact],
         params_i64: &'a [bool],
@@ -286,9 +290,43 @@ impl<'a> Pass<'a> {
         }
         let mut range_facts = HashMap::new();
         let mut nonzero_facts = HashSet::new();
+        // Facts the raw→decoded translation could not place: DROPPED, never
+        // applied, and each one is a loud decline line.
+        let mut dropped: Vec<String> = Vec::new();
+        // `value_id` (and `other_value_id`) is a RAW wasmparser operator index
+        // — loom counts `nop` — while `ops` is the decoder's `nop`-free stream.
+        // Translate through the decoder's `op_raw_index` table; a fact naming a
+        // dropped operator, one past the body, or any fact when the table is
+        // not parallel to `ops`, names no decoded value and is DROPPED.
+        let translate = |raw: u32, dropped: &mut Vec<String>| -> Option<usize> {
+            let why = match decoded_index_of_raw(ops.len(), op_raw_index, raw) {
+                RawOpIndex::Decoded(i) => return Some(i),
+                RawOpIndex::DroppedByDecoder => {
+                    "names an operator the decoder drops (nop), not a value".to_string()
+                }
+                RawOpIndex::PastEnd { raw_len } => {
+                    format!("is past the end of the body ({raw_len} operators)")
+                }
+                RawOpIndex::NoTable => format!(
+                    "cannot be translated: no raw-operator-index table ({} entries for {} \
+                     decoded operators)",
+                    op_raw_index.len(),
+                    ops.len()
+                ),
+            };
+            dropped.push(format!(
+                "{func}: wsc.facts value_id {raw} (raw operator index) {why}; fact DROPPED, \
+                 never applied"
+            ));
+            None
+        };
         for f in facts {
-            // Out-of-range value_id is vacuous (encoding doc's rule).
-            if (f.value_id as usize) >= ops.len() {
+            let Some(idx) = translate(f.value_id, &mut dropped) else {
+                continue;
+            };
+            if let FactKind::MemoryDisjointness { other_value_id } = f.kind
+                && translate(other_value_id, &mut dropped).is_none()
+            {
                 continue;
             }
             match f.kind {
@@ -296,12 +334,12 @@ impl<'a> Pass<'a> {
                     // Raw s64 bounds; clamped to the value's width when the
                     // walk attaches the premise. An inverted bound is vacuous.
                     if lo <= hi {
-                        range_facts.insert(f.value_id as usize, (lo, hi));
+                        range_facts.insert(idx, (lo, hi));
                     }
                 }
                 // #494 phase 2b: divisor-nonzero (kind 3) — `value ≠ 0`.
                 FactKind::DivisorNonZero => {
-                    nonzero_facts.insert(f.value_id as usize);
+                    nonzero_facts.insert(idx);
                 }
                 _ => {}
             }
@@ -327,7 +365,7 @@ impl<'a> Pass<'a> {
             premise_desc: Vec::new(),
             deletions: Vec::new(),
             admitted: Vec::new(),
-            declined: Vec::new(),
+            declined: dropped,
             zero_marks: Vec::new(),
             ovf_marks: Vec::new(),
             mem_marks: Vec::new(),
@@ -1565,6 +1603,20 @@ mod tests {
     use super::*;
     use WasmOp::*;
 
+    /// `specialize_function` over a `nop`-free stream: the raw-operator-index
+    /// table is the identity (raw == decoded).
+    fn spec(
+        name: &str,
+        ops: &[WasmOp],
+        arity: &[(u8, u8)],
+        facts: &[WscFact],
+        params_i64: &[bool],
+        mem: u32,
+    ) -> FactSpecResult {
+        let raw: Vec<u32> = (0..ops.len() as u32).collect();
+        specialize_function(name, ops, &raw, arity, facts, params_i64, mem)
+    }
+
     fn fact(value_id: u32, lo: i64, hi: i64) -> WscFact {
         WscFact {
             func_index: 0,
@@ -1605,7 +1657,7 @@ mod tests {
     #[test]
     fn clamp_shape_elides_both_branches_under_the_proven_bound_494() {
         let ops = clamp_ops();
-        let r = specialize_function("gust_mix", &ops, CLAMP_ARITY, &[fact(0, 524, 1524)], &[], 0);
+        let r = spec("gust_mix", &ops, CLAMP_ARITY, &[fact(0, 524, 1524)], &[], 0);
         assert_eq!(r.admitted.len(), 2, "declines: {:?}", r.declined);
         assert!(r.changed());
         assert_eq!(
@@ -1635,7 +1687,7 @@ mod tests {
         // ch ∈ [0, 4000] does NOT make the clamp dead (ch=0 → v=476 < 1000):
         // the obligation is Sat and BOTH sites decline with a counterexample.
         let ops = clamp_ops();
-        let r = specialize_function("gust_mix", &ops, CLAMP_ARITY, &[fact(0, 0, 4000)], &[], 0);
+        let r = spec("gust_mix", &ops, CLAMP_ARITY, &[fact(0, 0, 4000)], &[], 0);
         assert_eq!(r.admitted.len(), 0);
         assert!(!r.changed());
         assert_eq!(r.ops, ops, "declined ⇒ byte-identical op stream");
@@ -1654,7 +1706,7 @@ mod tests {
         // ch ∈ [524, 4000]: v ≥ 1000 so the LOW clamp is dead, but v can
         // exceed 2000 so the HIGH clamp must survive.
         let ops = clamp_ops();
-        let r = specialize_function("gust_mix", &ops, CLAMP_ARITY, &[fact(0, 524, 4000)], &[], 0);
+        let r = spec("gust_mix", &ops, CLAMP_ARITY, &[fact(0, 524, 4000)], &[], 0);
         assert_eq!(r.admitted.len(), 1, "declines: {:?}", r.declined);
         assert_eq!(r.declined.len(), 1);
         assert_eq!(
@@ -1681,7 +1733,7 @@ mod tests {
     #[test]
     fn no_facts_changes_nothing_494() {
         let ops = clamp_ops();
-        let r = specialize_function("gust_mix", &ops, CLAMP_ARITY, &[], &[], 0);
+        let r = spec("gust_mix", &ops, CLAMP_ARITY, &[], &[], 0);
         assert!(!r.changed());
         assert_eq!(r.ops, ops);
         assert!(!r.declined.is_empty(), "the no-fact case is a loud decline");
@@ -1718,7 +1770,7 @@ mod tests {
     #[test]
     fn select_clamp_collapses_both_selects_under_the_proven_bound_494() {
         let ops = select_clamp_ops();
-        let r = specialize_function("gust_mix", &ops, &[], &[fact(0, 524, 1524)], &[], 0);
+        let r = spec("gust_mix", &ops, &[], &[fact(0, 524, 1524)], &[], 0);
         assert_eq!(r.admitted.len(), 2, "declines: {:?}", r.declined);
         assert!(r.changed());
         assert_eq!(
@@ -1749,7 +1801,7 @@ mod tests {
         // ch ∈ [0, 4000]: ch=0 → v=476 < 1000 so the low clamp genuinely
         // fires; both selects are non-constant ⇒ loud Sat decline, no rewrite.
         let ops = select_clamp_ops();
-        let r = specialize_function("gust_mix", &ops, &[], &[fact(0, 0, 4000)], &[], 0);
+        let r = spec("gust_mix", &ops, &[], &[fact(0, 0, 4000)], &[], 0);
         assert_eq!(r.admitted.len(), 0);
         assert!(!r.changed());
         assert_eq!(r.ops, ops, "declined ⇒ byte-identical op stream");
@@ -1772,7 +1824,7 @@ mod tests {
             Select,        // 3  → val1
             End,           // 4
         ];
-        let r = specialize_function("f", &ops, &[], &[fact(2, 1, 1)], &[], 0);
+        let r = spec("f", &ops, &[], &[fact(2, 1, 1)], &[], 0);
         assert_eq!(r.admitted.len(), 1, "declines: {:?}", r.declined);
         assert_eq!(r.ops, vec![I32Const(111), End]);
         assert!(
@@ -1794,7 +1846,7 @@ mod tests {
             Select,        // 3
             End,           // 4
         ];
-        let r = specialize_function("f", &ops, &[], &[fact(0, 111, 111)], &[], 0);
+        let r = spec("f", &ops, &[], &[fact(0, 111, 111)], &[], 0);
         assert_eq!(r.admitted.len(), 0);
         assert!(!r.changed());
         assert_eq!(r.ops, ops);
@@ -1826,7 +1878,7 @@ mod tests {
             LocalGet(1),    // 16
             End,            // 17
         ];
-        let r = specialize_function("f", &ops, CLAMP_ARITY, &[fact(0, 524, 1524)], &[], 0);
+        let r = spec("f", &ops, CLAMP_ARITY, &[fact(0, 524, 1524)], &[], 0);
         assert_eq!(
             r.admitted.len(),
             0,
@@ -1850,7 +1902,7 @@ mod tests {
             LocalGet(1), // 8
             End,         // 9
         ];
-        let r = specialize_function("f", &ops, &[(0, 0)], &[fact(0, 0, 0)], &[], 0);
+        let r = spec("f", &ops, &[(0, 0)], &[fact(0, 0, 0)], &[], 0);
         assert_eq!(r.admitted.len(), 0);
         assert!(
             r.declined.iter().any(|d| d.contains("else")),
@@ -1879,7 +1931,7 @@ mod tests {
             End,         // 11
         ];
         let arity = &[(0, 0), (0, 0), (0, 1)];
-        let r = specialize_function("f", &ops, arity, &[fact(0, 5, 5)], &[], 0);
+        let r = spec("f", &ops, arity, &[fact(0, 5, 5)], &[], 0);
         assert_eq!(r.admitted.len(), 1, "declines: {:?}", r.declined);
         // The condition slice starts at op 0 (LocalGet feeds the eqz), so the
         // whole deleted range is [0..=8]; only the trailing block survives.
@@ -1906,7 +1958,7 @@ mod tests {
             End,         // 6
             End,         // 7
         ];
-        let r = specialize_function("f", &ops, &[(0, 0)], &[fact(0, 1, 1)], &[], 0);
+        let r = spec("f", &ops, &[(0, 0)], &[fact(0, 1, 1)], &[], 0);
         assert_eq!(r.admitted.len(), 0);
         assert!(
             r.declined
@@ -1926,7 +1978,7 @@ mod tests {
             Drop,          // 2
             End,           // 3
         ];
-        let r = specialize_function("f", &ops, &[], &[fact(0, 1, 2)], &[], 0);
+        let r = spec("f", &ops, &[], &[fact(0, 1, 2)], &[], 0);
         assert!(!r.changed());
         assert!(
             r.declined.iter().any(|d| d.contains("outside the tracked")),
@@ -1965,7 +2017,7 @@ mod tests {
             End,         // 11
         ];
         let facts = [fact(1, 1, 100), fact(5, 1, 100), fact(9, 1, 100)];
-        let r = specialize_function("f", &ops, &[], &facts, &[], 0);
+        let r = spec("f", &ops, &[], &facts, &[], 0);
         assert_eq!(
             r.elide_div_zero,
             vec![2, 6, 10],
@@ -1999,7 +2051,7 @@ mod tests {
             I32DivS,     // 2
             End,         // 3
         ];
-        let r = specialize_function("f", &ops, &[], &[nonzero_fact(1)], &[], 0);
+        let r = spec("f", &ops, &[], &[nonzero_fact(1)], &[], 0);
         assert_eq!(r.elide_div_zero, vec![2], "declines: {:?}", r.declined);
         assert_eq!(
             r.elide_div_ovf,
@@ -2020,7 +2072,7 @@ mod tests {
         // divisor ∈ [1, 100] excludes BOTH 0 and -1 — the two obligations
         // are discharged independently and both guards fall.
         let ops = vec![LocalGet(0), LocalGet(1), I32DivS, End];
-        let r = specialize_function("f", &ops, &[], &[fact(1, 1, 100)], &[], 0);
+        let r = spec("f", &ops, &[], &[fact(1, 1, 100)], &[], 0);
         assert_eq!(r.elide_div_zero, vec![2], "declines: {:?}", r.declined);
         assert_eq!(r.elide_div_ovf, vec![2]);
         assert_eq!(r.admitted.len(), 2, "one certificate line per obligation");
@@ -2039,7 +2091,7 @@ mod tests {
         // divisor ∈ [0, 100]: divisor == 0 is P-admissible — the obligation
         // is Sat, the decline is loud and carries a model, no mark is set.
         let ops = vec![LocalGet(0), LocalGet(1), I32DivU, End];
-        let r = specialize_function("f", &ops, &[], &[fact(1, 0, 100)], &[], 0);
+        let r = spec("f", &ops, &[], &[fact(1, 0, 100)], &[], 0);
         assert_eq!(r.elide_div_zero, Vec::<usize>::new());
         assert!(
             r.declined
@@ -2056,7 +2108,7 @@ mod tests {
         // carrying a divisor-nonzero fact — the zero guard is proven dead,
         // the INT64_MIN/-1 overflow guard (#633/#634) is RETAINED.
         let ops = vec![LocalGet(0), LocalGet(1), I64DivS, End];
-        let r = specialize_function("f", &ops, &[], &[nonzero_fact(1)], &[true, true], 0);
+        let r = spec("f", &ops, &[], &[nonzero_fact(1)], &[true, true], 0);
         assert_eq!(r.elide_div_zero, vec![2], "declines: {:?}", r.declined);
         assert_eq!(
             r.elide_div_ovf,
@@ -2073,7 +2125,7 @@ mod tests {
     #[test]
     fn i64_div_s_positive_range_discharges_both_obligations_494() {
         let ops = vec![LocalGet(0), LocalGet(1), I64DivS, End];
-        let r = specialize_function("f", &ops, &[], &[fact(1, 1, 1000)], &[true, true], 0);
+        let r = spec("f", &ops, &[], &[fact(1, 1, 1000)], &[true, true], 0);
         assert_eq!(r.elide_div_zero, vec![2], "declines: {:?}", r.declined);
         assert_eq!(r.elide_div_ovf, vec![2]);
     }
@@ -2084,7 +2136,7 @@ mod tests {
         // 32-bit — the width check declines rather than building a
         // wrong-width obligation.
         let ops = vec![LocalGet(0), LocalGet(1), I64DivU, End];
-        let r = specialize_function("f", &ops, &[], &[nonzero_fact(1)], &[], 0);
+        let r = spec("f", &ops, &[], &[nonzero_fact(1)], &[], 0);
         assert_eq!(r.elide_div_zero, Vec::<usize>::new());
         assert!(
             r.declined.iter().any(|d| d.contains("unexpected width")),
@@ -2105,7 +2157,7 @@ mod tests {
         ];
         // A fact on op 0 (the dividend): premises exist but do not constrain
         // the divisor — Sat, decline.
-        let r = specialize_function("f", &ops, &[], &[fact(0, 1, 5)], &[], 0);
+        let r = spec("f", &ops, &[], &[fact(0, 1, 5)], &[], 0);
         assert_eq!(r.elide_div_zero, Vec::<usize>::new());
         assert!(
             r.declined
@@ -2138,7 +2190,7 @@ mod tests {
             I32DivU,        // 13  → zero mark (rewritten index 6)
             End,            // 14
         ];
-        let r = specialize_function("f", &ops, &[(0, 0)], &[fact(0, 524, 1524)], &[], 0);
+        let r = spec("f", &ops, &[(0, 0)], &[fact(0, 524, 1524)], &[], 0);
         assert!(r.changed(), "declines: {:?}", r.declined);
         assert_eq!(r.kept, vec![0, 1, 2, 3, 11, 12, 13, 14]);
         assert_eq!(
@@ -2186,7 +2238,7 @@ mod tests {
         // lo, hi ∈ [0, 2047] ⇒ `x & 0x7FF == x`: both masks fall to
         // UNSAT(P ∧ (value & mask) ≠ value); each deletes its `const;and` pair.
         let ops = pack_lanes_ops();
-        let r = specialize_function(
+        let r = spec(
             "gust_kernel",
             &ops,
             &[],
@@ -2222,7 +2274,7 @@ mod tests {
         // so `x & 0x7FF != x` is Sat — the mask is genuinely live. BOTH sites
         // decline loudly with a counterexample; the stream is byte-identical.
         let ops = pack_lanes_ops();
-        let r = specialize_function(
+        let r = spec(
             "gust_kernel",
             &ops,
             &[],
@@ -2253,7 +2305,7 @@ mod tests {
             I32And,          // 2
             End,             // 3
         ];
-        let r = specialize_function("f", &ops, &[], &[fact(1, 0x7FF, 0x7FF)], &[], 0);
+        let r = spec("f", &ops, &[], &[fact(1, 0x7FF, 0x7FF)], &[], 0);
         assert_eq!(r.admitted.len(), 0);
         assert!(!r.changed());
         assert_eq!(r.ops, ops);
@@ -2270,7 +2322,7 @@ mod tests {
             I32And,          // 2
             End,             // 3
         ];
-        let r = specialize_function("f", &ops, &[], &[fact(0, -1, 2047)], &[], 0);
+        let r = spec("f", &ops, &[], &[fact(0, -1, 2047)], &[], 0);
         assert_eq!(
             r.admitted.len(),
             0,
@@ -2283,7 +2335,7 @@ mod tests {
     #[test]
     fn mask_elision_no_facts_changes_nothing_494() {
         let ops = pack_lanes_ops();
-        let r = specialize_function("gust_kernel", &ops, &[], &[], &[], 0);
+        let r = spec("gust_kernel", &ops, &[], &[], &[], 0);
         assert!(!r.changed());
         assert_eq!(r.ops, ops);
         assert!(!r.declined.is_empty(), "the no-fact case is a loud decline");
@@ -2292,7 +2344,7 @@ mod tests {
     #[test]
     fn out_of_range_value_id_is_vacuous_494() {
         let ops = clamp_ops();
-        let r = specialize_function("f", &ops, CLAMP_ARITY, &[fact(999, 524, 1524)], &[], 0);
+        let r = spec("f", &ops, CLAMP_ARITY, &[fact(999, 524, 1524)], &[], 0);
         assert!(!r.changed());
         assert_eq!(r.ops, ops);
     }
@@ -2336,7 +2388,7 @@ mod tests {
         // < 65536, so all three obligations fall to
         // UNSAT(P ∧ trap_mem_oob(...)). Marks only — the stream is untouched.
         let ops = poll_ops();
-        let r = specialize_function("poll", &ops, &[], &[fact(0, 0, 63)], &[], 65536);
+        let r = spec("poll", &ops, &[], &[fact(0, 0, 63)], &[], 65536);
         assert_eq!(
             r.elide_mem_bounds,
             vec![7, 9, 13],
@@ -2359,7 +2411,7 @@ mod tests {
         // slot ∈ [0, 8192]: slot = 4096 ⇒ base = 65792 > 65536 — the access
         // can genuinely escape, the obligation is Sat, the guard stays.
         let ops = poll_ops();
-        let r = specialize_function("poll", &ops, &[], &[fact(0, 0, 8192)], &[], 65536);
+        let r = spec("poll", &ops, &[], &[fact(0, 0, 8192)], &[], 65536);
         assert_eq!(r.elide_mem_bounds, Vec::<usize>::new());
         assert_eq!(r.admitted.len(), 0);
         assert!(
@@ -2376,7 +2428,7 @@ mod tests {
         // linear_memory_bytes == 0 (no module memory context): the bound of
         // the obligation does not exist — decline loudly, never guess.
         let ops = poll_ops();
-        let r = specialize_function("poll", &ops, &[], &[fact(0, 0, 63)], &[], 0);
+        let r = spec("poll", &ops, &[], &[fact(0, 0, 63)], &[], 0);
         assert_eq!(r.elide_mem_bounds, Vec::<usize>::new());
         assert!(
             r.declined
@@ -2400,12 +2452,93 @@ mod tests {
             }, // 2
             End,         // 3
         ];
-        let r = specialize_function("f", &ops, &[], &[fact(1, 0, 63)], &[], 65536);
+        let r = spec("f", &ops, &[], &[fact(1, 0, 63)], &[], 65536);
         assert_eq!(r.elide_mem_bounds, Vec::<usize>::new());
         assert!(
             r.declined
                 .iter()
                 .any(|d| d.contains("bounds-guard obligation Sat")),
+            "{:?}",
+            r.declined
+        );
+    }
+
+    /// `nop; local.get 1; local.get 0; i32.load; i32.add; end` as DECODED (the
+    /// nop dropped) — raw indices 1..=5. The fact names raw 1 = `local.get 1`,
+    /// which does not constrain the load address. Indexing `ops[value_id]`
+    /// put the premise on `local.get 0` (the address) and elided the guard.
+    #[test]
+    fn raw_value_id_after_nop_attaches_to_the_named_value() {
+        let ops = vec![
+            LocalGet(1), // raw 1 ← fact names this
+            LocalGet(0), // raw 2  address — unconstrained
+            I32Load {
+                offset: 0,
+                align: 2,
+            }, // raw 3
+            I32Add,      // raw 4
+            End,         // raw 5
+        ];
+        let raw = [1, 2, 3, 4, 5];
+        let r = specialize_function("f", &ops, &raw, &[], &[fact(1, 0, 63)], &[], 65536);
+        assert_eq!(
+            r.elide_mem_bounds,
+            Vec::<usize>::new(),
+            "the fact is about local.get 1, not the address: {:?}",
+            r.admitted
+        );
+        // ...and naming the ADDRESS by its raw index (2) does elide it.
+        let r = specialize_function("f", &ops, &raw, &[], &[fact(2, 0, 63)], &[], 65536);
+        assert_eq!(r.elide_mem_bounds, vec![2], "declines: {:?}", r.declined);
+    }
+
+    /// A fact naming the dropped `nop` (raw 0), one past the body (raw 6),
+    /// and any fact when the table is not parallel to `ops`: DROPPED, never
+    /// applied, each a loud decline line.
+    #[test]
+    fn untranslatable_value_ids_are_dropped_never_applied() {
+        let ops = vec![
+            LocalGet(0),
+            I32Load {
+                offset: 0,
+                align: 2,
+            },
+            End,
+        ];
+        let raw = [1, 2, 3]; // nop at raw 0
+        let r = specialize_function(
+            "f",
+            &ops,
+            &raw,
+            &[],
+            &[fact(0, 0, 63), fact(6, 0, 63)],
+            &[],
+            65536,
+        );
+        assert_eq!(r.elide_mem_bounds, Vec::<usize>::new());
+        assert!(r.admitted.is_empty(), "{:?}", r.admitted);
+        let drops: Vec<&String> = r
+            .declined
+            .iter()
+            .filter(|d| d.contains("DROPPED"))
+            .collect();
+        assert_eq!(drops.len(), 2, "{:?}", r.declined);
+        assert!(
+            drops[0].contains("value_id 0") && drops[0].contains("nop"),
+            "{drops:?}"
+        );
+        assert!(
+            drops[1].contains("value_id 6") && drops[1].contains("past the end"),
+            "{drops:?}"
+        );
+
+        // No table: even a value_id that WOULD be right is not applied.
+        let r = specialize_function("f", &ops, &[], &[], &[fact(0, 0, 63)], &[], 65536);
+        assert_eq!(r.elide_mem_bounds, Vec::<usize>::new());
+        assert!(
+            r.declined
+                .iter()
+                .any(|d| d.contains("no raw-operator-index table") && d.contains("DROPPED")),
             "{:?}",
             r.declined
         );
@@ -2426,7 +2559,7 @@ mod tests {
             }, // 1
             End,         // 2
         ];
-        let r = specialize_function("f", &ops, &[], &[fact(0, -256, -256)], &[], 65536);
+        let r = spec("f", &ops, &[], &[fact(0, -256, -256)], &[], 65536);
         assert_eq!(
             r.elide_mem_bounds,
             Vec::<usize>::new(),
@@ -2456,9 +2589,9 @@ mod tests {
             }, // 1
             End,         // 2
         ];
-        let ok = specialize_function("f", &ops, &[], &[fact(0, 0, 65532)], &[], 65536);
+        let ok = spec("f", &ops, &[], &[fact(0, 0, 65532)], &[], 65536);
         assert_eq!(ok.elide_mem_bounds, vec![1], "declines: {:?}", ok.declined);
-        let over = specialize_function("f", &ops, &[], &[fact(0, 0, 65533)], &[], 65536);
+        let over = spec("f", &ops, &[], &[fact(0, 0, 65533)], &[], 65536);
         assert_eq!(over.elide_mem_bounds, Vec::<usize>::new());
     }
 
@@ -2485,7 +2618,7 @@ mod tests {
             }, // 12  → mark (rewritten index 5)
             End,            // 13
         ];
-        let r = specialize_function("f", &ops, &[(0, 0)], &[fact(0, 524, 1524)], &[], 65536);
+        let r = spec("f", &ops, &[(0, 0)], &[fact(0, 524, 1524)], &[], 65536);
         assert!(r.changed(), "declines: {:?}", r.declined);
         assert_eq!(r.kept, vec![0, 1, 2, 3, 11, 12, 13]);
         assert_eq!(
@@ -2510,7 +2643,7 @@ mod tests {
     #[test]
     fn const_rem_u_identity_elided_under_proven_narrow_dividend_494() {
         let ops = const_rem_ops();
-        let r = specialize_function("gust_scale", &ops, &[], &[fact(0, 0, 999)], &[], 0);
+        let r = spec("gust_scale", &ops, &[], &[fact(0, 0, 999)], &[], 0);
         assert_eq!(r.admitted.len(), 1, "declines: {:?}", r.declined);
         assert!(r.changed());
         assert_eq!(
@@ -2540,7 +2673,7 @@ mod tests {
         // zero guard? no — divisor is a nonzero literal, so the zero-guard
         // obligation is discharged by the guard elision, but the OP survives).
         let ops = const_rem_ops();
-        let r = specialize_function("gust_scale", &ops, &[], &[fact(0, 0, 4000)], &[], 0);
+        let r = spec("gust_scale", &ops, &[], &[fact(0, 0, 4000)], &[], 0);
         assert_eq!(
             r.admitted
                 .iter()
@@ -2574,7 +2707,7 @@ mod tests {
             End,         // 3
         ];
         let facts = [fact(0, 0, 999), nonzero_fact(1)];
-        let r = specialize_function("f", &ops, &[], &facts, &[], 0);
+        let r = spec("f", &ops, &[], &facts, &[], 0);
         assert!(!r.stream_changed, "variable divisor ⇒ op never deleted");
         assert_eq!(r.ops, ops);
         assert_eq!(
@@ -2598,7 +2731,7 @@ mod tests {
         // ONLY with a fact — here there's none, so nothing is admitted and the
         // stream is untouched.
         let ops = const_rem_ops();
-        let r = specialize_function("gust_scale", &ops, &[], &[fact(99, 0, 0)], &[], 0);
+        let r = spec("gust_scale", &ops, &[], &[fact(99, 0, 0)], &[], 0);
         assert!(!r.stream_changed, "no dividend fact ⇒ op stream untouched");
         assert_eq!(r.ops, ops);
         assert_eq!(
@@ -2621,7 +2754,7 @@ mod tests {
             I32RemU,       // 2
             End,           // 3
         ];
-        let r = specialize_function("f", &ops, &[], &[fact(0, 0, 255)], &[], 0);
+        let r = spec("f", &ops, &[], &[fact(0, 0, 255)], &[], 0);
         assert_eq!(r.admitted.len(), 1, "declines: {:?}", r.declined);
         assert_eq!(r.ops, vec![LocalGet(0), End]);
     }

@@ -30,14 +30,17 @@ pub const WSC_FACTS_SECTION_NAME: &str = "wsc.facts";
 pub const WSC_FACTS_SCHEMA_VERSION: u8 = 1;
 
 /// One proven invariant forwarded by loom, keyed by `(function index, value
-/// id)`. `value_id` is the 0-based index of the producing operator within the
-/// function body's operator sequence — the same index space as
-/// [`FunctionOps::ops`]/[`FunctionOps::op_offsets`] (loom#231 Q1; see the
-/// encoding doc's "Value identification"). Phase 1 stores facts verbatim; an
-/// out-of-range `value_id` is vacuous and a Phase-2 consumer must ignore it.
+/// id)`. `value_id` is the 0-based RAW wasmparser operator index of the
+/// producing operator — its position among every operator the body yields,
+/// `nop` and the final `end` included (loom#231 Q1; see the encoding doc's
+/// "Value identification"). It is NOT an index into [`FunctionOps::ops`],
+/// which drops `nop`: a consumer maps it through [`FunctionOps::op_raw_index`]
+/// ([`crate::wasm_decoder::decoded_index_of_raw`]). Phase 1 stores facts
+/// verbatim; a `value_id` that names no decoded operator (a `nop`, or past the
+/// body) is vacuous and a Phase-2 consumer must drop it, never apply it.
 ///
 /// [`FunctionOps::ops`]: crate::wasm_decoder::FunctionOps::ops
-/// [`FunctionOps::op_offsets`]: crate::wasm_decoder::FunctionOps::op_offsets
+/// [`FunctionOps::op_raw_index`]: crate::wasm_decoder::FunctionOps::op_raw_index
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WscFact {
     /// Full wasm function index (imported functions first, then local ones) —
@@ -45,7 +48,8 @@ pub struct WscFact {
     ///
     /// [`FunctionOps::index`]: crate::wasm_decoder::FunctionOps::index
     pub func_index: u32,
-    /// 0-based producing-operator index within the function body (see above).
+    /// 0-based RAW producing-operator index within the function body (see
+    /// above) — `nop` counted.
     pub value_id: u32,
     /// The invariant itself.
     pub kind: FactKind,

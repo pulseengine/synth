@@ -1862,6 +1862,8 @@ jobs:
       # Rationale: docs/ci/fact-spec-oracle.md#note-8
       - name: Run bounds-elision gates (#494 bounds byte evidence)
         run: cargo test -p synth-cli --features verify --test fact_spec_bounds_494
+      - name: Run raw value_id translation gate (a nop must not skew a wsc.facts key)
+        run: cargo test -p synth-cli --features verify --test fact_spec_raw_value_id_nop
       - name: Run bounds-elision in-bounds differential (green)
         run: python scripts/oracle_run.py scripts/repro/fact_spec_bounds_494_differential.py
       - name: Run bounds-including-OOB loud-decline path
@@ -1898,6 +1900,8 @@ jobs:
       # canary, and the attestation contents.
       - name: Run --proven-safe byte gates (#901)
         run: cargo test -p synth-cli --test proven_safe_bounds_901
+      - name: Run --proven-safe raw-pc translation gate (a nop must not skew the key)
+        run: cargo test -p synth-cli --test proven_safe_raw_pc_nop
       # The fact-spec combination refusal needs the solver-carrying build (the
       # pass is inert without it), so it is a separate feature-gated run.
       - name: Run the fact-spec-combination refusal gate (verify feature)

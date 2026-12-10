@@ -2220,6 +2220,45 @@ fn export_aliases_of(
         .unwrap_or_default()
 }
 
+/// Where a RAW wasmparser operator index lands in a decoded
+/// [`FunctionOps::ops`] stream — see [`decoded_index_of_raw`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RawOpIndex {
+    /// The raw operator decoded to `ops[i]`.
+    Decoded(usize),
+    /// The raw operator exists but the decoder dropped it (`nop`): it names
+    /// no decoded operator and no value.
+    DroppedByDecoder,
+    /// Past the end of the body; `raw_len` is the body's raw operator count
+    /// as far as the table knows (the final `end` is decoded, so it is
+    /// `last + 1`).
+    PastEnd { raw_len: u32 },
+    /// `op_raw_index` is not parallel to `ops` (a hand-built `FunctionOps`),
+    /// so no raw index can be translated.
+    NoTable,
+}
+
+/// Translate a RAW wasmparser operator index — the space external producers
+/// key operators in (scry's `safe-accesses.json` `pc`, loom's `wsc.facts`
+/// `value_id`) — into an index into the decoded `ops` stream, through the
+/// decoder's [`FunctionOps::op_raw_index`] table (strictly increasing, so a
+/// binary search). The ONE translation both consumers share: anything but
+/// [`RawOpIndex::Decoded`] must be dropped by the caller, never applied.
+pub fn decoded_index_of_raw(ops_len: usize, op_raw_index: &[u32], raw: u32) -> RawOpIndex {
+    if op_raw_index.len() != ops_len {
+        return RawOpIndex::NoTable;
+    }
+    match op_raw_index.binary_search(&raw) {
+        Ok(i) => RawOpIndex::Decoded(i),
+        Err(_) => match op_raw_index.last() {
+            Some(&last) if raw < last => RawOpIndex::DroppedByDecoder,
+            last => RawOpIndex::PastEnd {
+                raw_len: last.map_or(0, |l| l + 1),
+            },
+        },
+    }
+}
+
 /// Decoded function with its WasmOp sequence
 #[derive(Debug, Clone)]
 pub struct FunctionOps {
