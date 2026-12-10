@@ -211,14 +211,13 @@ impl AArch64Backend {
                 config.effective_safety_bounds().as_str()
             )));
         }
+        let limit_bytes = memory0_limit_bytes(config);
         let bounds = match config.effective_safety_bounds() {
-            synth_core::backend::SafetyBounds::Software => selector::MemBounds::Software {
-                limit_bytes: config.linear_memory_bytes as u64,
-            },
+            synth_core::backend::SafetyBounds::Software => {
+                selector::MemBounds::Software { limit_bytes }
+            }
             synth_core::backend::SafetyBounds::None if config.embedder_protects => {
-                selector::MemBounds::EmbedderProtected {
-                    limit_bytes: config.linear_memory_bytes as u64,
-                }
+                selector::MemBounds::EmbedderProtected { limit_bytes }
             }
             synth_core::backend::SafetyBounds::None => selector::MemBounds::Unchecked,
             other => {
@@ -285,6 +284,32 @@ impl AArch64Backend {
             stack_frame: None,
         })
     }
+}
+
+/// #1826: memory 0's size in bytes as this backend bakes it — the
+/// `memory.size`/`memory.grow` page count, the per-access bound and the
+/// bulk-op range checks. The exact 64-bit figure when the driver supplied
+/// one; otherwise the u32 `linear_memory_bytes`, which saturates a 65536-page
+/// memory to 4294967295 (one byte, and after `/ 65536` one page, short).
+fn memory0_limit_bytes(config: &CompileConfig) -> u64 {
+    config
+        .memory0_bytes
+        .unwrap_or(u64::from(config.linear_memory_bytes))
+}
+
+/// #1826: the exact memory-0 size for [`AArch64Backend::compile_module`]. A
+/// caller that supplied `memory0_bytes` is taken at its word. Otherwise the
+/// caller's u32 is kept, except where it is the SATURATED reading of this
+/// module's own memory 0 (`initial_bytes()` of a 4 GiB memory is
+/// `u32::MAX`): no u32 can say 4294967296, so the module's exact size is the
+/// only reading of that number that is the memory's. Any other caller
+/// figure, including a deliberately smaller one, is left as it was.
+fn module_memory0_bytes(module: &DecodedModule, config: &CompileConfig) -> Option<u64> {
+    if config.memory0_bytes.is_some() {
+        return config.memory0_bytes;
+    }
+    let exact = module.memory_index_space().first()?.initial_bytes_u64();
+    (exact > u64::from(u32::MAX) && config.linear_memory_bytes == u32::MAX).then_some(exact)
 }
 
 /// #851 lane L3 — build the selector's module context from the driver-supplied
@@ -477,6 +502,9 @@ impl Backend for AArch64Backend {
             })
             .collect();
 
+        // #1826: memory 0's exact size, once for the module.
+        let memory0_bytes = module_memory0_bytes(module, config);
+
         let mut functions = Vec::new();
         let mut elf_funcs = Vec::new();
         for func in &locals {
@@ -525,6 +553,7 @@ impl Backend for AArch64Backend {
                 type_ret_f32: module.type_ret_f32.clone(),
                 type_ret_f64: module.type_ret_f64.clone(),
                 global_widths: module.globals.iter().map(|g| g.slot_bytes).collect(),
+                memory0_bytes,
                 ..config.for_function(module, func)
             };
             let compiled = self.compile_function_with_results(

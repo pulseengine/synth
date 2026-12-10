@@ -3155,8 +3155,9 @@ impl ArmEncoder {
                         )
                     }
                 } else {
-                    // 32-bit Thumb-2 ADDS with immediate
-                    self.encode_thumb32_adds(rd, rn, 0)
+                    // 32-bit Thumb-2 ADDS with immediate. #1828: the immediate
+                    // was dropped here (`#0` whatever the operand said).
+                    self.encode_thumb32_adds(rd, rn, flag_setting_imm(op2)?)
                 }
             }
 
@@ -3207,8 +3208,8 @@ impl ArmEncoder {
                         )
                     }
                 } else {
-                    // 32-bit Thumb-2 SUBS with immediate
-                    self.encode_thumb32_subs(rd, rn, 0)
+                    // 32-bit Thumb-2 SUBS with immediate (#1828, as ADDS above).
+                    self.encode_thumb32_subs(rd, rn, flag_setting_imm(op2)?)
                 }
             }
 
@@ -6052,6 +6053,8 @@ impl ArmEncoder {
                 if !elide_zero_guard {
                     emit_i64_divisor_zero_trap(&mut bytes);
                 }
+                // Both high words zero -> one UDIV (see the helper).
+                let fast_skip = emit_i64_udiv_fast_path(&mut bytes, false);
 
                 // PUSH {R4-R7} - save scratch registers (NO LR — this is inline code)
                 // 16-bit PUSH: 1011 010 M rrrrrrrr where M=0 (no LR), r=R4-R7 = 0xF0
@@ -6164,6 +6167,7 @@ impl ArmEncoder {
                 // Encoding: 1011 1100 1111 0000 = 0xBCF0
                 bytes.extend_from_slice(&0xBCF0u16.to_le_bytes());
 
+                patch_i64_udiv_fast_skip(&mut bytes, fast_skip)?;
                 emit_i64_fixed_abi_exit(&mut bytes, rdlo, rdhi)?;
                 Ok(bytes)
             }
@@ -6331,6 +6335,8 @@ impl ArmEncoder {
                 if !elide_zero_guard {
                     emit_i64_divisor_zero_trap(&mut bytes);
                 }
+                // Both high words zero -> UDIV + MLS (see the helper).
+                let fast_skip = emit_i64_udiv_fast_path(&mut bytes, true);
 
                 // PUSH {R4-R8} - save scratch registers (NO LR — inline code)
                 bytes.extend_from_slice(&0xE92Du16.to_le_bytes());
@@ -6399,6 +6405,7 @@ impl ArmEncoder {
                 bytes.extend_from_slice(&0xE8BDu16.to_le_bytes());
                 bytes.extend_from_slice(&0x01F0u16.to_le_bytes());
 
+                patch_i64_udiv_fast_skip(&mut bytes, fast_skip)?;
                 emit_i64_fixed_abi_exit(&mut bytes, rdlo, rdhi)?;
                 Ok(bytes)
             }
@@ -9090,6 +9097,58 @@ fn emit_i64_fixed_abi_exit(bytes: &mut Vec<u8>, rdlo: &Reg, rdhi: &Reg) -> Resul
     Ok(())
 }
 
+/// 32-bit fast path of the UNSIGNED i64 `div_u` / `rem_u` expansions.
+///
+/// Emitted after marshaling (dividend in R0:R1, divisor in R2:R3) and after
+/// the zero-divisor trap. When BOTH high words are zero the operation is a
+/// 32-bit unsigned one: `div_u` is `UDIV R0, R0, R2` and `rem_u` is
+/// `UDIV R12, R0, R2; MLS R0, R12, R2, R0`, the high result word R1 being the
+/// zero it already holds. Any other operand pair falls through to the
+/// unchanged 64-iteration long-division core. On this path the low divisor
+/// word is nonzero: the 64-bit divisor is nonzero (trapped just above, or
+/// certified by the fact-spec pass when that guard is elided) and its high
+/// word is zero. R12 is the expansion's own scratch and the flags are already
+/// expansion-clobbered (`nzcv.rs`).
+///
+/// Returns the byte index of the `B.N` placeholder that skips the slow core;
+/// [`patch_i64_udiv_fast_skip`] resolves it once the core has been emitted.
+/// Every core that reaches this Thumb-2 arm has hardware divide (ARMv7-M and
+/// up); ARMv6-M never reaches it (`armv6m_lower` has no rule for these ops).
+fn emit_i64_udiv_fast_path(bytes: &mut Vec<u8>, remainder: bool) -> usize {
+    bytes.extend_from_slice(&0xEA51u16.to_le_bytes()); // ORRS.W R12, R1, R3
+    bytes.extend_from_slice(&0x0C03u16.to_le_bytes());
+    // BNE.N slow — over the fast block and its trailing B.N.
+    let fast_len: u16 = if remainder { 8 } else { 4 };
+    bytes.extend_from_slice(&(0xD100u16 | (fast_len / 2)).to_le_bytes());
+    if remainder {
+        bytes.extend_from_slice(&0xFBB0u16.to_le_bytes()); // UDIV R12, R0, R2
+        bytes.extend_from_slice(&0xFCF2u16.to_le_bytes());
+        bytes.extend_from_slice(&0xFB0Cu16.to_le_bytes()); // MLS R0, R12, R2, R0
+        bytes.extend_from_slice(&0x0012u16.to_le_bytes());
+    } else {
+        bytes.extend_from_slice(&0xFBB0u16.to_le_bytes()); // UDIV R0, R0, R2
+        bytes.extend_from_slice(&0xF0F2u16.to_le_bytes());
+    }
+    let skip = bytes.len();
+    bytes.extend_from_slice(&0xE000u16.to_le_bytes()); // B.N done (patched)
+    skip
+}
+
+/// Resolve the `B.N` emitted by [`emit_i64_udiv_fast_path`] to the current
+/// end of `bytes` (the first byte after the slow core's POP).
+fn patch_i64_udiv_fast_skip(bytes: &mut [u8], skip: usize) -> Result<()> {
+    // B.N target = address of the branch + 4 + imm11 * 2.
+    let delta = bytes.len() - skip - 4;
+    if !delta.is_multiple_of(2) || delta / 2 > 0x3FF {
+        return Err(synth_core::Error::synthesis(
+            "i64 div/rem expansion: fast-path skip out of B.N range",
+        ));
+    }
+    let enc = 0xE000u16 | (delta / 2) as u16;
+    bytes[skip..skip + 2].copy_from_slice(&enc.to_le_bytes());
+    Ok(())
+}
+
 /// WASM `i64.div_*` / `i64.rem_*` by zero must trap, matching the i32 path's
 /// cmp/bne/udf guard. Emitted after marshaling, when the divisor pair is in
 /// R2:R3: `ORRS R12, R2, R3` — `BNE` over a `UDF #0` when nonzero.
@@ -9257,6 +9316,18 @@ fn try_encode_rotated_imm(val: u32) -> Option<(u32, u32)> {
 /// For ARM32 mode, immediates use the rotated-immediate encoding (imm8 ROR 2*rot4).
 /// Panics if an immediate value cannot be represented. Callers that need large
 /// immediates should use MOVW/MOVT instead of Operand2::Imm.
+/// The immediate of a Thumb-2 `ADDS`/`SUBS` whose operand is not a plain
+/// register. A shifted register has no encoding in those arms: refused, not
+/// encoded as `#0`.
+fn flag_setting_imm(op2: &Operand2) -> Result<u32> {
+    match op2 {
+        Operand2::Imm(imm) => Ok(*imm as u32),
+        other => Err(synth_core::Error::synthesis(format!(
+            "Thumb-2 ADDS/SUBS with operand {other:?} is not encoded here (Reg and Imm are)"
+        ))),
+    }
+}
+
 fn encode_operand2(op2: &Operand2) -> Result<(u32, u32)> {
     match op2 {
         Operand2::Imm(val) => {
@@ -13809,6 +13880,62 @@ mod tests {
                 .encode_thumb32_adds(&Reg::R0, &Reg::R0, 0x80)
                 .is_ok()
         );
+    }
+
+    /// #1828: Thumb-2 `ADDS`/`SUBS` with an immediate operand encode THAT
+    /// immediate. Both arms passed a literal 0 to the encoding helper, so
+    /// every immediate came out as `#0`. Expected bytes are GNU as's
+    /// (`adds.w`/`subs.w`, arm-none-eabi-as 2.x, `.cpu cortex-m4`).
+    #[test]
+    fn thumb2_adds_subs_encode_their_immediate_1828() {
+        let enc = ArmEncoder::new_thumb2();
+        let adds = |rd, rn, imm| ArmOp::Adds {
+            rd,
+            rn,
+            op2: Operand2::Imm(imm),
+        };
+        let subs = |rd, rn, imm| ArmOp::Subs {
+            rd,
+            rn,
+            op2: Operand2::Imm(imm),
+        };
+        // (op, first halfword, second halfword)
+        let cases = [
+            (adds(Reg::R2, Reg::R2, 4), 0xF112u16, 0x0204u16),
+            (subs(Reg::R2, Reg::R2, 4), 0xF1B2, 0x0204),
+            (subs(Reg::R0, Reg::R1, 1), 0xF1B1, 0x0001),
+            (adds(Reg::R0, Reg::R0, 0x100), 0xF510, 0x7080),
+            (subs(Reg::R12, Reg::R8, 0xFF), 0xF1B8, 0x0CFF),
+            (adds(Reg::R3, Reg::R5, 0xFF00), 0xF515, 0x437F),
+            (subs(Reg::R7, Reg::R7, 0), 0xF1B7, 0x0700),
+        ];
+        for (op, hw1, hw2) in cases {
+            let mut want = hw1.to_le_bytes().to_vec();
+            want.extend_from_slice(&hw2.to_le_bytes());
+            assert_eq!(enc.encode(&op).unwrap(), want, "{op:?}");
+        }
+        // Not a modified immediate: refused, as before.
+        assert!(enc.encode(&adds(Reg::R0, Reg::R0, 0x101)).is_err());
+        // A shifted-register operand has no encoding in these arms.
+        let shifted = Operand2::RegShift {
+            rm: Reg::R1,
+            shift: ShiftType::LSL,
+            amount: 2,
+        };
+        for op in [
+            ArmOp::Adds {
+                rd: Reg::R0,
+                rn: Reg::R0,
+                op2: shifted.clone(),
+            },
+            ArmOp::Subs {
+                rd: Reg::R0,
+                rn: Reg::R0,
+                op2: shifted,
+            },
+        ] {
+            assert!(enc.encode(&op).is_err(), "{op:?}");
+        }
     }
 
     /// #257: MLA (multiply-accumulate) encodes as MLS without the bit-4 op flag.

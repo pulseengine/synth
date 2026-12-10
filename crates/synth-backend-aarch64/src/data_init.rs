@@ -155,6 +155,21 @@ pub fn plan(
                 bytes.len()
             ));
         }
+        // #1826: a 65536-page memory is 2^32 bytes, so a segment may end AT
+        // 2^32. The VCR-VER-003 read-back below rebuilds the served image as
+        // a u32-indexed byte array (`served_image_from_records`), which cannot
+        // hold byte 0xFFFFFFFF, so it would report a "compiler bug" that is
+        // not one. Refused by name instead: unvalidated records are not shipped.
+        if end > u64::from(u32::MAX) {
+            return Err(format!(
+                "active data segment {k} writes {} byte(s) at offset {off}, ending \
+                 at byte 0xFFFFFFFF of a 4 GiB memory; the read-back check of the \
+                 emitted records (VCR-VER-003) indexes memory with a u32 and cannot \
+                 represent that byte, so the initializer cannot be validated; \
+                 refusing (#1826)",
+                bytes.len()
+            ));
+        }
     }
     let segs: Vec<DataSegment> = segments
         .iter()
@@ -322,6 +337,14 @@ mod tests {
         // A wrapping u32 end must not slip through.
         let e = plan(&[seg(u32::MAX, &[1, 2])], 65536).unwrap_err();
         assert!(e.contains("past memory 0"), "{e}");
+        // #1826: inside a 4 GiB memory, a segment reaching its last byte is
+        // refused by name (the read-back cannot index byte 0xFFFFFFFF).
+        let four_gib = 1u64 << 32;
+        let e = plan(&[seg(0xFFFF_FFFC, &[1, 2, 3, 4])], four_gib).unwrap_err();
+        assert!(e.contains("#1826") && e.contains("0xFFFFFFFF"), "{e}");
+        assert!(!e.contains("compiler bug"), "{e}");
+        let e = plan(&[seg(u32::MAX, &[1])], four_gib).unwrap_err();
+        assert!(e.contains("#1826"), "{e}");
     }
 
     #[test]

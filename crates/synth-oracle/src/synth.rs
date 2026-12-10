@@ -75,10 +75,16 @@ pub struct TextReloc {
     /// The RV32 link step ([`crate::emulate::EmuEnv`]) requires it for a
     /// host stub, so a symbol in another section is not mistaken for one.
     pub undefined: bool,
+    /// `Some(st_value)` when the symbol is `SHN_ABS` (the multi-memory
+    /// region table, `__synth_mem_size_k`): what any linker resolves it to.
+    pub abs_value: Option<u64>,
 }
 
-/// `R_ARM_THM_CALL`: the only relocation the hosted emulator resolves.
+/// `R_ARM_THM_CALL`: the call relocation the hosted emulator resolves.
 pub const R_ARM_THM_CALL: u32 = 10;
+/// `R_ARM_ABS32`: a literal-pool data word; the hosted emulator resolves it
+/// only against a test-supplied symbol value (Refs #1830).
+pub const R_ARM_ABS32: u32 = 2;
 
 /// Resolve a Thumb `BL` at `text[offset..offset + 4]` so it branches from
 /// `place` (the instruction's address) to `dest`, as a static linker resolves
@@ -242,6 +248,8 @@ impl CompiledObject {
                 symbol: sym.name().unwrap_or("").to_string(),
                 target,
                 undefined: sym.is_undefined(),
+                abs_value: matches!(sym.section(), object::SymbolSection::Absolute)
+                    .then(|| sym.elf_symbol().st_value(endian).into()),
             });
         }
         let relocatable = file.elf_header().e_type(endian) == object::elf::ET_REL;

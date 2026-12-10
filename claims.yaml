@@ -5022,6 +5022,28 @@ claims:
         pattern: 'let \(hi, lo\) = \(at\(ceiling\)\?, at\(0\)\?\);'
         glob: ['crates/synth-backend/src/wcet_loops.rs']
         expect: 1
+      # #1829 — the CORE GATE is sound-critical too: pricing a dual-issue M7
+      # with this in-order table would emit bounds below real cycles. The gate
+      # keys on the CPU (`TargetSpec::cortex_m`), and exactly three names reach
+      # the M4 class; the M7s and the bare `thumbv7em-none-eabihf` triple (CPU
+      # unknown: LLVM/Rust use it for M4F and M7 parts) must stay `None`.
+      - kind: count-eq
+        pattern: '"thumbv7em-none-eabi" \| "cortex-m4" \| "cortex-m4f" => Some\("cortex-m4"\),'
+        glob: ['crates/synth-backend/src/wcet.rs']
+        expect: 1
+      - kind: count-eq
+        pattern: '(?s)"thumbv7em-none-eabihf" => Ok\(Self \{\s*cortex_m: None,'
+        glob: ['crates/synth-core/src/target.rs']
+        expect: 1
+      # #1829 — no VFP instruction is priced: lazy FP stacking charges the
+      # deferred state preservation to the FIRST FP instruction a handler runs,
+      # which a per-op table cannot see. So a bounded M4F function contains no
+      # FP instruction; VPUSH/VPOP (formerly 1+16+3, never reachable while
+      # every FPU core declined) decline `unmodeled-op` with the F32/F64 ops.
+      - kind: count-eq
+        pattern: 'VPushCalleeSavedVfp \| VPopCalleeSavedVfp => Unmodeled,'
+        glob: ['crates/synth-backend/src/wcet.rs']
+        expect: 1
 
   # ---------------------------------------------------------------------------
   # #880 — FEATURE_MATRIX template prose pins. The staleness gate only proves
@@ -6325,9 +6347,11 @@ claims:
         glob: ['crates/synth-backend-aarch64/src/selector.rs']
         expect: 1                            # (doc: v8..v15 "never touched")
       - kind: count-min                      # the bounds limit is a BAKED
-        pattern: 'limit_bytes: config\.linear_memory_bytes as u64'   # immediate
+        pattern: 'let limit_bytes = memory0_limit_bytes\(config\);'  # immediate
         glob: ['crates/synth-backend-aarch64/src/backend.rs']        # (doc: "no
         min: 1                                                       # size register")
+        # #1826: read through memory0_limit_bytes, the exact u64 size, where it
+        # was `config.linear_memory_bytes as u64` (a u32 that saturates 4 GiB).
       - kind: count-min                      # traps are `brk #0`: OOB, /0,
         pattern: 'enc::brk\(0\)'             # INT_MIN/-1, the §4.4.8 guards
         glob: ['crates/synth-backend-aarch64/src/selector.rs']

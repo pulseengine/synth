@@ -158,6 +158,14 @@ jobs:
           # RQ-91-X86SKEL (Refs #1741): the x86-64 skeleton against kiln
           # (tests/x86_64_kiln_oracle.rs, unicorn pinned to QEMU64), exact.
           grep -qx 'ORACLE x86_64-kiln: 877 cases agree' "$log"
+          # Refs #1830 (tests/multimem_island_guard_1830_oracle.rs): a
+          # literal-pool island never lands inside a bounds guard's skip span.
+          # Two memories under --safety-bounds software, memory 1 placed and
+          # linked through R_ARM_ABS32; the issue's function plus a walk of
+          # the guards across the LDR(literal) window, on cortex-m4, cortex-m3
+          # and cortex-m7dp. EXACT, so a dropped variant or leg reds here.
+          # Its result line is "1 passed" (no exact-count pin reads that).
+          grep -qx 'ORACLE island-1830: 2085 calls agree across 3 legs, 297 UDF traps, 33 islands right before a guard skip' "$log"
           # RQ-91-X86ALU (Refs #1741): the x86-64 straight-line integer core
           # against kiln (tests/x86_64_alu_kiln_oracle.rs), exact: 45,379
           # cases over 57 op groups.
@@ -227,6 +235,15 @@ jobs:
           # routing witness and the frozen pre-fix bytes that must stay red.
           grep -qx 'ORACLE select-1754: 880 cases agree across 5 legs' "$log"
           grep -qE '^test result: ok\. 3 passed; 0 failed' "$log"
+          # tests/i64_udiv_fastpath_oracle.rs: the 32-bit fast path of the
+          # Thumb-2 i64.div_u / i64.rem_u expansions against kiln on five
+          # legs, and the instruction-budget test that is red on the
+          # loop-only expansion (a 32-bit pair must return within 200
+          # instructions; a wide pair must not).
+          grep -qx 'ORACLE i64-udiv-fastpath: 6875 cases agree across 5 legs, 250 divide-by-zero traps, 1820 with both high words zero' "$log"
+          grep -qx 'ORACLE i64-udiv-fastpath budget: 10 of 10 32-bit pairs return within 200 instructions, 4 of 4 wide pairs exhaust it' "$log"
+          awk '/Running.*tests\/i64_udiv_fastpath_oracle\.rs/{f=1} f&&/^test result:/{print; exit}' "$log" \
+            | grep -qE '^test result: ok\. 2 passed; 0 failed'
           # #1745: the LIBRARY entry point, `Backend::compile_module`, on all
           # three backends (no `synth` binary is involved), the paired
           # `compile_function` control, and the AArch64 runner's guards.
@@ -389,7 +406,7 @@ jobs:
           # suite's labels.wast (the one spec function the false positive
           # refused on RV32). The potency test moves
           # the local's second store off its home and must be caught on every
-          # vector that can tell. One of the two test binaries that report 2
+          # vector that can tell. One of the three test binaries that report 2
           # passed (local_export_1726_oracle below is the other).
           grep -qE '(^|\.\.\. )ORACLE rv32-local-home-ra003: 97 cases agree over 7 functions, 42 host calls matched$' "$log"
           # Refs #1726 (tests/local_export_1726_oracle.rs): `--local-export
@@ -398,18 +415,18 @@ jobs:
           # kiln on cortex-m4 and cortex-m3, and the object's .text is
           # byte-identical to the compile without the flag. Potency: a LOCAL
           # body with another heap base disagrees on every step. The second
-          # "2 passed".
+          # "2 passed"; tests/i64_udiv_fastpath_oracle.rs is the third.
           grep -qE '(^|\.\.\. )ORACLE local-export: 10 steps agree with kiln across 2 targets$' "$log"
           # tests/rv32_i64_load_narrow_oracle.rs (rv32-i64-load-narrow): the six
           # `i64.load{8,16,32}_{s,u}` and the three `i64.store{8,16,32}` against
           # kiln on RV32, whole i64 result and linear memory byte for byte, at
           # offsets 0/2047/2048/4096, the last in-bounds and (software) the
-          # first out-of-bounds address, under none/software/mask. The THIRD
+          # first out-of-bounds address, under none/software/mask. The FOURTH
           # binary that reports "2 passed" (2 loads+stores tests), so the count
-          # pin below moved 2 -> 3.
+          # pin below moved 3 -> 4.
           grep -qE '(^|\.\.\. )ORACLE rv32-i64-load-narrow: 360 cases agree across 3 bounds modes$' "$log"
           grep -qE '(^|\.\.\. )ORACLE rv32-i64-store-narrow: 180 cases agree across 3 bounds modes$' "$log"
-          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 3
+          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 4
           # RQ-91-WRONGCODECENSUS (Refs #1741; tests/wrong_code_census.rs):
           # the wrong-code census measured every exec, arm64 and structural row
           # and each held its recorded status; the six cited rows are checked
@@ -468,3 +485,23 @@ jobs:
           grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: the widest access at the highest address and offset spans x28\+0x1fffffffe\.\.=x28\+0x200000005, the last byte of the 8589934598-byte window$' "$log"
           grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: 10 straight-line functions = default minus 7 cmp guards and 3 always-trap brk; 3 more byte-identical$' "$log"
           grep -qx 'test a_wrapping_or_sign_extending_address_is_caught ... ok' "$log"
+          # Refs #1826 (tests/aarch64_memory_4gib_1826_oracle.rs): a 65536-page
+          # (4 GiB) memory 0 on AArch64, sized exactly (it was a saturated u32,
+          # one byte short). x28 at a sparse map (first page + last 64 KiB,
+          # nothing at x28 + 2^32), outcomes SPEC-derived (kiln would hold the
+          # whole 4 GiB resident per call). memory.size/grow, every width ending
+          # at byte 0xFFFFFFFF, one byte past, bulk ranges ending at 4 GiB: on
+          # the CLI object, compile_module, --embedder-protects (accepted now),
+          # a data segment (one reaching the last byte is refused by name),
+          # --func-name, and a 65535-page control. Potency: an explicit
+          # one-byte-short limit fails exactly 14 of 27 cases. Its result line
+          # is the only "8 passed".
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 cli default: 27 cases match the spec on a 65536-page memory$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 compile_module: 27 cases match the spec on a 65536-page memory$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 embedder-protects: 27 cases match the spec on a 65536-page memory$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 control: 27 cases match the spec on a 65535-page memory$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 single-function: 7 cases match the spec$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 data: a segment ships; one reaching byte 0xFFFFFFFF is refused by name on 3 paths$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 potency: a one-byte-short limit fails 14 of 27 cases$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 library: a caller.s 65536-byte figure stays 1 page$' "$log"
+          test "$(grep -cE '^test result: ok\. 8 passed; 0 failed' "$itlog")" = 1
