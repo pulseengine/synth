@@ -3958,9 +3958,26 @@ claims:
       - kind: ratchet
         name: rv32_selector_lines_code
         direction: down
-        value: 6636
+        value: 6753
         baseline: 6242
         waivers:
+          - to: 6753
+            reason: >-
+              rv32-i64-load-narrow: 6636 -> 6753 (+117). Nine loud declines
+              become lowerings: `i64.load8/16/32_{s,u}` (one
+              `lower_i64_load_narrow`: ONE load of the accessed width into the
+              low word, high word `addi hi, zero, 0` or `srai hi, lo, 31`) and
+              `i64.store8/16/32` (one `lower_i64_store_narrow`: the low word's
+              low 1/2/4 bytes). They reuse the same-width i32 access's
+              `emit_bounds_check` (guard sized to the accessed bytes, never 8)
+              and `emit_mem_base` (#1254 offsets past imm12) unchanged. No
+              hand-written arm was replaced by a verified rule, so none could be
+              deleted. Red on c840aef4 and green here in the selector unit
+              tests and crates/synth-oracle/tests/rv32_i64_load_narrow_oracle.rs
+              (kiln vs unicorn, memory byte-compared, all of none/software/mask,
+              offsets 0/2047/2048/4096, last in-bounds and first out-of-bounds
+              address); potency: a guard sized +4 bytes, and a `sh` replaced by
+              `sw`, are each caught.
           - to: 6636
             reason: >-
               VCR-RA-003 RV32 local homes: 6629 -> 6636 (+7). The selector now
@@ -5004,6 +5021,28 @@ claims:
       - kind: count-eq
         pattern: 'let \(hi, lo\) = \(at\(ceiling\)\?, at\(0\)\?\);'
         glob: ['crates/synth-backend/src/wcet_loops.rs']
+        expect: 1
+      # #1829 — the CORE GATE is sound-critical too: pricing a dual-issue M7
+      # with this in-order table would emit bounds below real cycles. The gate
+      # keys on the CPU (`TargetSpec::cortex_m`), and exactly three names reach
+      # the M4 class; the M7s and the bare `thumbv7em-none-eabihf` triple (CPU
+      # unknown: LLVM/Rust use it for M4F and M7 parts) must stay `None`.
+      - kind: count-eq
+        pattern: '"thumbv7em-none-eabi" \| "cortex-m4" \| "cortex-m4f" => Some\("cortex-m4"\),'
+        glob: ['crates/synth-backend/src/wcet.rs']
+        expect: 1
+      - kind: count-eq
+        pattern: '(?s)"thumbv7em-none-eabihf" => Ok\(Self \{\s*cortex_m: None,'
+        glob: ['crates/synth-core/src/target.rs']
+        expect: 1
+      # #1829 — no VFP instruction is priced: lazy FP stacking charges the
+      # deferred state preservation to the FIRST FP instruction a handler runs,
+      # which a per-op table cannot see. So a bounded M4F function contains no
+      # FP instruction; VPUSH/VPOP (formerly 1+16+3, never reachable while
+      # every FPU core declined) decline `unmodeled-op` with the F32/F64 ops.
+      - kind: count-eq
+        pattern: 'VPushCalleeSavedVfp \| VPopCalleeSavedVfp => Unmodeled,'
+        glob: ['crates/synth-backend/src/wcet.rs']
         expect: 1
 
   # ---------------------------------------------------------------------------
@@ -6308,9 +6347,11 @@ claims:
         glob: ['crates/synth-backend-aarch64/src/selector.rs']
         expect: 1                            # (doc: v8..v15 "never touched")
       - kind: count-min                      # the bounds limit is a BAKED
-        pattern: 'limit_bytes: config\.linear_memory_bytes as u64'   # immediate
+        pattern: 'let limit_bytes = memory0_limit_bytes\(config\);'  # immediate
         glob: ['crates/synth-backend-aarch64/src/backend.rs']        # (doc: "no
         min: 1                                                       # size register")
+        # #1826: read through memory0_limit_bytes, the exact u64 size, where it
+        # was `config.linear_memory_bytes as u64` (a u32 that saturates 4 GiB).
       - kind: count-min                      # traps are `brk #0`: OOB, /0,
         pattern: 'enc::brk\(0\)'             # INT_MIN/-1, the §4.4.8 guards
         glob: ['crates/synth-backend-aarch64/src/selector.rs']
