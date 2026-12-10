@@ -7213,7 +7213,11 @@ fn compile_all_exports(
             && proven_safe_backend_supported
         {
             let mut notes = Vec::new();
-            let marks = ing.validate_function(func.index, &func.ops, &mut notes);
+            // `pc` is a RAW operator index (nop included); validate_function
+            // translates it through `op_raw_index` and returns DECODED indices
+            // into `func.ops` — the space `proven_safe_mem_elide` is read in.
+            let marks =
+                ing.validate_function(func.index, &func.ops, &func.op_raw_index, &mut notes);
             for n in &notes {
                 eprintln!("proven-safe: DROP {n}");
             }
@@ -7234,11 +7238,14 @@ fn compile_all_exports(
                     proven_safe_diagnostics.push(msg);
                 }
             } else if !marks.is_empty() {
-                for &pc in &marks {
+                // The attestation names each site by the RAW pc the producer
+                // wrote, recovered from the decoded mark.
+                let raw_pcs: Vec<u32> = marks.iter().map(|&m| func.op_raw_index[m]).collect();
+                for &raw_pc in &raw_pcs {
                     if let Some(site) = ing
                         .offered_for_func(func.index)
                         .into_iter()
-                        .find(|s| s.pc as usize == pc)
+                        .find(|s| s.pc == raw_pc)
                     {
                         proven_safe_elisions.push(synth_core::proven_safe::AttestedElision {
                             func: func.index,
@@ -7250,7 +7257,7 @@ fn compile_all_exports(
                     }
                 }
                 eprintln!(
-                    "proven-safe: ELIDE func {} ('{name}') — {} bounds guard(s) elided on scry's proof (op indices {marks:?})",
+                    "proven-safe: ELIDE func {} ('{name}') — {} bounds guard(s) elided on scry's proof (decoded op indices {marks:?}; raw pcs {raw_pcs:?})",
                     func.index,
                     marks.len()
                 );
@@ -13464,6 +13471,7 @@ mod tests {
             debug_name: None,
             ops,
             op_offsets: Vec::new(),
+            op_raw_index: Vec::new(),
             unsupported: None,
             block_arity: Vec::new(),
             declared_i64_locals: Vec::new(),

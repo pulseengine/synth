@@ -1832,6 +1832,7 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
                 let (
                     ops,
                     op_offsets,
+                    op_raw_index,
                     block_arity,
                     mut unsupported,
                     declared_i64_locals,
@@ -1865,6 +1866,7 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
                     debug_name: None, // filled from the `name` section after the loop
                     ops,
                     op_offsets,
+                    op_raw_index,
                     unsupported,
                     block_arity,
                     declared_i64_locals,
@@ -2146,6 +2148,7 @@ pub fn decode_wasm_functions(wasm_bytes: &[u8]) -> Result<Vec<FunctionOps>> {
                 let (
                     ops,
                     op_offsets,
+                    op_raw_index,
                     block_arity,
                     mut unsupported,
                     declared_i64_locals,
@@ -2176,6 +2179,7 @@ pub fn decode_wasm_functions(wasm_bytes: &[u8]) -> Result<Vec<FunctionOps>> {
                     debug_name: None, // filled from the `name` section after the loop
                     ops,
                     op_offsets,
+                    op_raw_index,
                     unsupported,
                     block_arity,
                     declared_i64_locals,
@@ -2251,6 +2255,17 @@ pub struct FunctionOps {
     /// unchanged and the frozen fixtures stay bit-identical. Empty until consumed
     /// by the DWARF emitter (Tier 1).
     pub op_offsets: Vec<u32>,
+    /// #901 follow-up: the RAW wasmparser operator index of each op in `ops`
+    /// (same index → same op): the 0-based position of that operator among
+    /// ALL operators the body's `OperatorsReader` yields, `nop` and the final
+    /// `end` included. `ops` drops `nop` (`is_intentionally_ignored`), so after
+    /// a `nop` the decoded index and the raw index differ; external producers
+    /// (scry's `safe-accesses.json`) key sites in the RAW space, and
+    /// [`crate::proven_safe::ProvenSafeIngest::validate_function`] translates
+    /// through this table. Strictly increasing. Metadata only: no codegen path
+    /// reads it, so emitted bytes are unchanged. Empty when a `FunctionOps` is
+    /// built by hand (tests) — the proven-safe ingest then elides nothing.
+    pub op_raw_index: Vec<u32>,
     /// `Some(reason)` when the body contained a value-affecting operator the
     /// decoder cannot lower (e.g. scalar f32/f64 — #369, bulk-memory
     /// memory.copy/fill). Such an op would otherwise be silently *dropped*
@@ -2367,11 +2382,12 @@ fn eval_extended_const_i32_offset(mut ops: wasmparser::OperatorsReader<'_>) -> O
 }
 
 /// The per-function payload [`decode_function_body`] extracts: `(ops,
-/// op_offsets, block_arity, unsupported, declared_i64_locals,
+/// op_offsets, op_raw_index, block_arity, unsupported, declared_i64_locals,
 /// declared_float_locals)` — see the
 /// matching [`FunctionOps`] fields for each component's contract.
 type DecodedBody = (
     Vec<WasmOp>,
+    Vec<u32>,
     Vec<u32>,
     Vec<(u8, u8)>,
     Option<String>,
@@ -2396,6 +2412,12 @@ fn decode_function_body(
     // the offset-aware reader; pushed only when an op is pushed, so indices stay
     // aligned with `ops`. Additive metadata, no codegen consumer ⇒ frozen-safe.
     let mut op_offsets = Vec::new();
+    // Parallel to `ops`: the RAW wasmparser operator index of each emitted op
+    // (see `FunctionOps::op_raw_index`). `raw_pc` counts EVERY operator the
+    // reader yields — `nop` and the final `end` included — so it is exactly
+    // the index wasmparser (and scry/loom) assign; `ops` skips `nop`.
+    let mut op_raw_index = Vec::new();
+    let mut raw_pc: u32 = 0;
     // #509: ordinal blocktype-arity side-table — one entry per Block/Loop/If in
     // `ops` order (see `FunctionOps::block_arity`).
     let mut block_arity: Vec<(u8, u8)> = Vec::new();
@@ -2438,6 +2460,8 @@ fn decode_function_body(
     let ops_reader = body.get_operators_reader()?;
     for item in ops_reader.into_iter_with_offsets() {
         let (op, offset) = item.context("Failed to read operator")?;
+        let this_raw_pc = raw_pc;
+        raw_pc += 1;
 
         // #680: SIMD (v128) category-level honesty guard. Some SIMD ops decode
         // into `WasmOp` v128 variants that only a dead, never-wired Helium/MVE
@@ -2523,6 +2547,7 @@ fn decode_function_body(
             };
             ops.push(wasm_op);
             op_offsets.push(offset as u32);
+            op_raw_index.push(this_raw_pc);
         } else if unsupported.is_none() && !is_intentionally_ignored(&op) {
             // The op was DROPPED by `convert_operator` (`_ => None`) and is
             // not an intentional no-op (Nop) — record it so the function is
@@ -2535,6 +2560,7 @@ fn decode_function_body(
     Ok((
         ops,
         op_offsets,
+        op_raw_index,
         block_arity,
         unsupported,
         declared_i64_locals,

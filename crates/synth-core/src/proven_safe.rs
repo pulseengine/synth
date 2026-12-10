@@ -39,18 +39,28 @@
 //!    ([`crate::wsc_facts`], loom#231 Q4) applied to a JSON carrier: the
 //!    verdicts are an optional accelerator, so no input may turn a successful
 //!    compile into a failed one.
-//! 4. **The key is self-checking.** `(func, pc)` is the wasmparser operator
-//!    index space: `pc` is the 0-based index of the operator within the
-//!    function body — the space scry's own guard refinement walks
-//!    (`ops[pc..pc+4]`, scry#114 §2) and the space synth's `op_offsets`
-//!    side-table and #494's elision marks are already stated in.
-//!    [`ProvenSafeIngest::validate_function`] checks each entry against the
-//!    DECODED stream: the op at `pc` must exist, must be a memory access, and
-//!    its access width must equal the declared `width`. An entry that fails is
-//!    DROPPED with a counted diagnostic. So if a producer ever emits byte
-//!    offsets instead of operator indices, essentially every entry fails and
-//!    the build elides NOTHING loudly — instead of stripping the guard off the
-//!    wrong access silently.
+//! 4. **The key is self-checking.** `(func, pc)` is the RAW wasmparser
+//!    operator index space: `pc` is the 0-based position of the operator
+//!    among EVERY operator the function body's `OperatorsReader` yields —
+//!    `nop` and the final `end` included — the space scry's own guard
+//!    refinement walks (`ops[pc..pc+4]`, scry#114 §2). That is NOT the index
+//!    into synth's decoded `FunctionOps::ops`: the decoder drops `nop`, so
+//!    after the first `nop` every decoded index is one smaller per `nop`
+//!    passed. [`ProvenSafeIngest::validate_function`] TRANSLATES each `pc`
+//!    through the decoder's parallel `FunctionOps::op_raw_index` table to the
+//!    decoded index, then checks the entry against the DECODED stream: `pc`
+//!    must name a decoded op (a `pc` naming a `nop`, or past the body, does
+//!    not), that op must be a memory access, and its access width must equal
+//!    the declared `width`. An entry that fails is DROPPED with a counted
+//!    diagnostic. The marks it returns are DECODED indices — the space the ARM
+//!    backend's guard elision (and #494's marks) consume. So if a producer ever
+//!    emits byte offsets instead of operator indices, essentially every entry
+//!    fails and the build elides NOTHING loudly — instead of stripping the
+//!    guard off the wrong access silently. (Before the translation existed,
+//!    `ops[pc]` was indexed directly, so a raw `pc` after a `nop` validated the
+//!    NEXT decoded operator; a same-width access there had ITS guard stripped
+//!    while the proven access kept its own — a check the width test cannot
+//!    catch.)
 //!
 //! Absence from `proven_safe` means **"not proven"**, never "unsafe": an
 //! unlisted site keeps its guard.
@@ -77,7 +87,9 @@ pub struct SafeSite {
     /// Full wasm function index (imported functions first, then local ones) —
     /// the same space as `FunctionOps::index`.
     pub func: u32,
-    /// 0-based operator index within the function body.
+    /// 0-based RAW operator index within the function body: the position
+    /// among every operator wasmparser yields, `nop` and the final `end`
+    /// included (NOT the index into synth's `nop`-free decoded stream).
     pub pc: u32,
     /// The operator mnemonic scry saw (e.g. `"i32.load"`). Diagnostic only —
     /// the WIDTH is what gets machine-checked, since it is the field whose
@@ -169,12 +181,24 @@ impl ProvenSafeIngest {
 
     /// **The self-checking key.** Validate this function's offered sites
     /// against the operator stream synth actually decoded, and return the
-    /// operator indices that survive — the per-site elision marks.
+    /// DECODED operator indices that survive — the per-site elision marks.
+    ///
+    /// `ops` is the decoded stream and `op_raw_index` its parallel
+    /// raw-operator-index table (`FunctionOps::op_raw_index`). Each site's
+    /// `pc` is a RAW index (module doc, property 4); it is translated to the
+    /// decoded index `i` with `op_raw_index[i] == pc` before any check. The
+    /// returned marks are decoded indices (what the backend consumes); the raw
+    /// `pc` of mark `m` is `op_raw_index[m]`.
     ///
     /// An entry is DROPPED (with a diagnostic pushed into `notes`) when:
-    /// - `pc` is out of range for this function's op count;
+    /// - `pc` names no decoded operator — past the end of the body, or an
+    ///   operator the decoder drops (`nop`);
     /// - the op at `pc` is not a linear-memory access;
     /// - the op's access width differs from the declared `width`.
+    ///
+    /// If `op_raw_index` is not parallel to `ops` (a hand-built
+    /// `FunctionOps`), no translation is possible and EVERY site is dropped:
+    /// fail closed, never "assume raw == decoded".
     ///
     /// Dropping rather than refusing the whole file is deliberate and matches
     /// the `wsc.facts` per-record rule: a newer scry proving an access class
@@ -185,21 +209,51 @@ impl ProvenSafeIngest {
         &self,
         func: u32,
         ops: &[WasmOp],
+        op_raw_index: &[u32],
         notes: &mut Vec<String>,
     ) -> Vec<usize> {
         let mut marks = Vec::new();
-        for site in self.offered_for_func(func) {
-            let idx = site.pc as usize;
-            let Some(op) = ops.get(idx) else {
+        let sites = self.offered_for_func(func);
+        if op_raw_index.len() != ops.len() {
+            for site in sites {
                 notes.push(format!(
-                    "func {func} pc {} — out of range (function has {} operators); \
-                     entry DROPPED, guard retained. If the producer emitted wasm BYTE \
-                     OFFSETS, the key space is wrong: `pc` is the 0-based OPERATOR index",
+                    "func {func} pc {} — no raw-operator-index table for this function \
+                     ({} entries for {} decoded operators), so the raw pc cannot be \
+                     translated; entry DROPPED, guard retained",
                     site.pc,
+                    op_raw_index.len(),
                     ops.len()
                 ));
-                continue;
+            }
+            return marks;
+        }
+        for site in sites {
+            let idx = match op_raw_index.binary_search(&site.pc) {
+                Ok(i) => i,
+                Err(_) => {
+                    // Past the last decoded op (`end` is decoded, so this is
+                    // past the body), or a raw operator the decoder dropped.
+                    let last = op_raw_index.last().copied();
+                    if last.is_none_or(|l| site.pc > l) {
+                        notes.push(format!(
+                            "func {func} pc {} — out of range (function has {} operators); \
+                             entry DROPPED, guard retained. If the producer emitted wasm BYTE \
+                             OFFSETS, the key space is wrong: `pc` is the 0-based OPERATOR index",
+                            site.pc,
+                            last.map_or(0, |l| l + 1)
+                        ));
+                    } else {
+                        notes.push(format!(
+                            "func {func} pc {} — names an operator the decoder drops (nop), \
+                             not a linear-memory access; entry DROPPED, guard retained \
+                             (claimed op '{}')",
+                            site.pc, site.op
+                        ));
+                    }
+                    continue;
+                }
             };
+            let op = &ops[idx];
             let Some(actual_width) = access_width(op) else {
                 notes.push(format!(
                     "func {func} pc {} — the operator there is {op:?}, not a linear-memory \
@@ -727,6 +781,11 @@ mod tests {
         ]
     }
 
+    /// The raw-operator-index table of a `nop`-free body: identity.
+    fn raw() -> Vec<u32> {
+        (0..ops().len() as u32).collect()
+    }
+
     #[test]
     fn valid_sites_become_marks_901() {
         let fx = Fixtures::new();
@@ -742,7 +801,10 @@ mod tests {
         );
         let r = ingest(&p, MODULE, 65536);
         let mut notes = Vec::new();
-        assert_eq!(r.validate_function(0, &ops(), &mut notes), vec![1, 3, 5]);
+        assert_eq!(
+            r.validate_function(0, &ops(), &raw(), &mut notes),
+            vec![1, 3, 5]
+        );
         assert!(notes.is_empty(), "{notes:?}");
     }
 
@@ -768,7 +830,7 @@ mod tests {
         );
         let mut notes = Vec::new();
         assert_eq!(
-            r.validate_function(0, &ops(), &mut notes),
+            r.validate_function(0, &ops(), &raw(), &mut notes),
             Vec::<usize>::new()
         );
         assert_eq!(notes.len(), 2);
@@ -791,7 +853,7 @@ mod tests {
             ),
         );
         let mut notes = Vec::new();
-        let marks = ingest(&p, MODULE, 65536).validate_function(0, &ops(), &mut notes);
+        let marks = ingest(&p, MODULE, 65536).validate_function(0, &ops(), &raw(), &mut notes);
         assert_eq!(marks, Vec::<usize>::new());
         assert!(notes[0].contains("not a linear-memory access"), "{notes:?}");
     }
@@ -811,7 +873,7 @@ mod tests {
             ),
         );
         let mut notes = Vec::new();
-        let marks = ingest(&p, MODULE, 65536).validate_function(0, &ops(), &mut notes);
+        let marks = ingest(&p, MODULE, 65536).validate_function(0, &ops(), &raw(), &mut notes);
         assert_eq!(
             marks,
             vec![1],
@@ -839,11 +901,127 @@ mod tests {
         let mut notes = Vec::new();
         // Function 0 gets nothing: the verdict is func 7's.
         assert_eq!(
-            r.validate_function(0, &ops(), &mut notes),
+            r.validate_function(0, &ops(), &raw(), &mut notes),
             Vec::<usize>::new()
         );
         assert!(notes.is_empty());
-        assert_eq!(r.validate_function(7, &ops(), &mut notes), vec![1]);
+        assert_eq!(r.validate_function(7, &ops(), &raw(), &mut notes), vec![1]);
+    }
+
+    // ---- the key is the RAW operator index: a `nop` must not skew it --------
+
+    /// `nop; local.get 0; i32.load A; i32.load B` — decoded through the REAL
+    /// decoder, which drops the `nop`. Raw pcs: nop=0, local.get=1, A=2, B=3.
+    fn nop_load_chain() -> crate::wasm_decoder::FunctionOps {
+        let wasm = wat::parse_str(
+            r#"(module (memory 1)
+                 (func (param i32) (result i32)
+                   nop
+                   local.get 0
+                   i32.load offset=0
+                   i32.load offset=4))"#,
+        )
+        .expect("wat");
+        let mut fs = crate::wasm_decoder::decode_wasm_functions(&wasm).expect("decode");
+        assert_eq!(fs.len(), 1);
+        fs.remove(0)
+    }
+
+    /// THE defect: raw pc 2 names load A. Indexing the decoded stream directly
+    /// validated `ops[2]` = load B (same width, so the width check passed) and
+    /// marked B — stripping the guard off an access nobody proved.
+    #[test]
+    fn raw_pc_after_nop_marks_the_named_access_not_the_next_one() {
+        let f = nop_load_chain();
+        let fx = Fixtures::new();
+        let p = fx.write(
+            "nop.json",
+            &doc(
+                &hex_sha256(MODULE),
+                65536,
+                r#"{"func":0,"pc":2,"op":"i32.load","width":4}"#,
+            ),
+        );
+        let r = ingest(&p, MODULE, 65536);
+        let mut notes = Vec::new();
+        // Decoded: local.get=0, A=1, B=2 — the mark must be A's DECODED index.
+        assert_eq!(
+            r.validate_function(0, &f.ops, &f.op_raw_index, &mut notes),
+            vec![1],
+            "raw pc 2 is load A (decoded index 1), not load B; notes: {notes:?}"
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    /// The decoder's raw table counts every operator wasmparser yields: the
+    /// dropped `nop` (raw 0) and the final `end` (raw 4) included.
+    #[test]
+    fn decoder_raw_index_counts_nop_and_end() {
+        let f = nop_load_chain();
+        assert_eq!(f.ops.len(), 4, "{:?}", f.ops);
+        assert_eq!(f.op_raw_index, vec![1, 2, 3, 4]);
+        assert!(matches!(f.ops[3], WasmOp::End));
+        assert_eq!(f.op_raw_index.len(), f.op_offsets.len());
+    }
+
+    /// Raw pc 3 names load B (decoded 2); raw pc 0 names the `nop` — no decoded
+    /// operator, so it is DROPPED loudly and keeps every guard; raw pc 5 is
+    /// past the body.
+    #[test]
+    fn raw_pc_naming_a_nop_or_past_the_body_is_dropped() {
+        let f = nop_load_chain();
+        let fx = Fixtures::new();
+        let p = fx.write(
+            "nop2.json",
+            &doc(
+                &hex_sha256(MODULE),
+                65536,
+                r#"{"func":0,"pc":3,"op":"i32.load","width":4},
+                   {"func":0,"pc":0,"op":"i32.load","width":4},
+                   {"func":0,"pc":5,"op":"i32.load","width":4}"#,
+            ),
+        );
+        let r = ingest(&p, MODULE, 65536);
+        let mut notes = Vec::new();
+        assert_eq!(
+            r.validate_function(0, &f.ops, &f.op_raw_index, &mut notes),
+            vec![2]
+        );
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(
+            notes[0].contains("pc 0") && notes[0].contains("decoder drops (nop)"),
+            "{notes:?}"
+        );
+        assert!(
+            notes[1].contains("pc 5") && notes[1].contains("out of range"),
+            "{notes:?}"
+        );
+    }
+
+    /// No raw table parallel to `ops` ⇒ nothing can be translated ⇒ every
+    /// site dropped. Never "assume raw == decoded".
+    #[test]
+    fn missing_raw_index_table_fails_closed() {
+        let fx = Fixtures::new();
+        let p = fx.write(
+            "noraw.json",
+            &doc(
+                &hex_sha256(MODULE),
+                65536,
+                r#"{"func":0,"pc":1,"op":"i32.load","width":4}"#,
+            ),
+        );
+        let r = ingest(&p, MODULE, 65536);
+        let mut notes = Vec::new();
+        assert_eq!(
+            r.validate_function(0, &ops(), &[], &mut notes),
+            Vec::<usize>::new()
+        );
+        assert_eq!(notes.len(), 1);
+        assert!(
+            notes[0].contains("no raw-operator-index table"),
+            "{notes:?}"
+        );
     }
 
     // ---- access_width ------------------------------------------------------
