@@ -417,7 +417,16 @@ jobs:
           # body with another heap base disagrees on every step. The second
           # "2 passed"; tests/i64_udiv_fastpath_oracle.rs is the third.
           grep -qE '(^|\.\.\. )ORACLE local-export: 10 steps agree with kiln across 2 targets$' "$log"
-          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 3
+          # tests/rv32_i64_load_narrow_oracle.rs (rv32-i64-load-narrow): the six
+          # `i64.load{8,16,32}_{s,u}` and the three `i64.store{8,16,32}` against
+          # kiln on RV32, whole i64 result and linear memory byte for byte, at
+          # offsets 0/2047/2048/4096, the last in-bounds and (software) the
+          # first out-of-bounds address, under none/software/mask. The FOURTH
+          # binary that reports "2 passed" (2 loads+stores tests), so the count
+          # pin below moved 3 -> 4.
+          grep -qE '(^|\.\.\. )ORACLE rv32-i64-load-narrow: 360 cases agree across 3 bounds modes$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE rv32-i64-store-narrow: 180 cases agree across 3 bounds modes$' "$log"
+          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 4
           # RQ-91-WRONGCODECENSUS (Refs #1741; tests/wrong_code_census.rs):
           # the wrong-code census measured every exec, arm64 and structural row
           # and each held its recorded status; the six cited rows are checked
