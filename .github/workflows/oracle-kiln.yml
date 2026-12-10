@@ -476,3 +476,23 @@ jobs:
           grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: the widest access at the highest address and offset spans x28\+0x1fffffffe\.\.=x28\+0x200000005, the last byte of the 8589934598-byte window$' "$log"
           grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: 10 straight-line functions = default minus 7 cmp guards and 3 always-trap brk; 3 more byte-identical$' "$log"
           grep -qx 'test a_wrapping_or_sign_extending_address_is_caught ... ok' "$log"
+          # Refs #1826 (tests/aarch64_memory_4gib_1826_oracle.rs): a 65536-page
+          # (4 GiB) memory 0 on AArch64, sized exactly (it was a saturated u32,
+          # one byte short). x28 at a sparse map (first page + last 64 KiB,
+          # nothing at x28 + 2^32), outcomes SPEC-derived (kiln would hold the
+          # whole 4 GiB resident per call). memory.size/grow, every width ending
+          # at byte 0xFFFFFFFF, one byte past, bulk ranges ending at 4 GiB: on
+          # the CLI object, compile_module, --embedder-protects (accepted now),
+          # a data segment (one reaching the last byte is refused by name),
+          # --func-name, and a 65535-page control. Potency: an explicit
+          # one-byte-short limit fails exactly 14 of 27 cases. Its result line
+          # is the only "8 passed".
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 cli default: 27 cases match the spec on a 65536-page memory$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 compile_module: 27 cases match the spec on a 65536-page memory$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 embedder-protects: 27 cases match the spec on a 65536-page memory$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 control: 27 cases match the spec on a 65535-page memory$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 single-function: 7 cases match the spec$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 data: a segment ships; one reaching byte 0xFFFFFFFF is refused by name on 3 paths$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 potency: a one-byte-short limit fails 14 of 27 cases$' "$log"
+          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 library: a caller.s 65536-byte figure stays 1 page$' "$log"
+          test "$(grep -cE '^test result: ok\. 8 passed; 0 failed' "$itlog")" = 1
