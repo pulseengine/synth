@@ -213,7 +213,8 @@ impl Backend for ArmBackend {
 
         // #778: derive the SOUND static WCET intermediate from the final Thumb-2
         // stream. Only present for the Thumb-2 path; the core class (from the
-        // triple) decides whether the bound is sound (M3/M4) or declined (M7).
+        // CPU when the target knows it, else the triple, #1829) decides whether
+        // the bound is sound (M3/M4/M4F) or declined (M7).
         // Phase 2: any --wcet-hints entry for THIS function is verified (never
         // trusted) by the loop analyzer. Phase 3: the intermediate carries the
         // own-body cycles + direct call sites; the module driver composes it across
@@ -229,7 +230,7 @@ impl Backend for ArmBackend {
             crate::wcet::function_wcet_intermediate(
                 name,
                 instrs,
-                &config.target.triple,
+                crate::wcet::wcet_core_key(&config.target),
                 hints,
                 self_label.as_deref(),
             )
@@ -251,7 +252,12 @@ impl Backend for ArmBackend {
                 .wcet_hints
                 .as_ref()
                 .and_then(|h| h.functions.get(name));
-            crate::wcet::function_wcet_with_hints(name, &instrs, &config.target.triple, hints)
+            crate::wcet::function_wcet_with_hints(
+                name,
+                &instrs,
+                crate::wcet::wcet_core_key(&config.target),
+                hints,
+            )
         });
 
         Ok(CompiledFunction {
