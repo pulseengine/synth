@@ -5376,12 +5376,14 @@ fn compile_all_exports(
     });
 
     // #778: accumulate the synth-wcet-v1 report across functions. The core class
-    // labels the sound cores (M3/M4); an unsupported/ambiguous target falls back to
-    // the raw triple so the sidecar records what the (all-declined) bounds are
-    // conditional on.
-    let wcet_core_class = synth_backend::wcet::sound_core_class(&target_spec.triple)
-        .map(str::to_string)
-        .unwrap_or_else(|| target_spec.triple.clone());
+    // labels the sound cores (M3/M4, and the M4F as the M4 class it is, #1829 —
+    // keyed on the CPU, which the `-eabihf` triple cannot name); an
+    // unsupported/ambiguous target falls back to the raw triple so the sidecar
+    // records what the (all-declined) bounds are conditional on.
+    let wcet_core_class =
+        synth_backend::wcet::sound_core_class(synth_backend::wcet::wcet_core_key(target_spec))
+            .map(str::to_string)
+            .unwrap_or_else(|| target_spec.triple.clone());
     // RQ-71-STACKDEPTH (#1341): the stack sidecar names the same module, but
     // `module_name` is moved into the WCET report below, so take the copy here.
     let stack_module_name = module_name.clone();
