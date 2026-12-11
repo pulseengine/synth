@@ -338,13 +338,13 @@ fn island_beside_memory1_guard_agrees_with_kiln() {
         }
     }
     eprintln!("island-1830 boundary variants: {}", boundary.join(", "));
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE island-1830: {} calls agree across {} legs, {} UDF traps, {} islands right before a guard skip",
         leg.agreed,
         LEGS.len(),
         leg.traps,
         boundary.len()
-    );
+    ));
     assert!(
         boundary.len() >= LEGS.len(),
         "fewer than one variant per target put an island immediately before a \

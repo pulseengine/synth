@@ -1378,10 +1378,10 @@ fn i32_division_agrees_with_kiln_trap_for_trap() {
         },
         "counts moved"
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-frame i32 division: {} cases agree over 4 ops, {} divide-by-zero and {} overflow traps on their ud2",
         t.cases, t.zero_traps, t.overflow_traps
-    );
+    ));
 }
 
 #[test]
@@ -1398,10 +1398,10 @@ fn i64_division_agrees_with_kiln_trap_for_trap() {
         },
         "counts moved"
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-frame i64 division: {} cases agree over 4 ops, {} divide-by-zero and {} overflow traps on their ud2",
         t.cases, t.zero_traps, t.overflow_traps
-    );
+    ));
 }
 
 #[test]
@@ -1411,10 +1411,10 @@ fn bit_counts_agree_with_kiln_and_with_rust() {
     let t = sweep("bit counts", &groups);
     assert_eq!(t.zero_traps + t.overflow_traps, 0);
     assert_eq!(t.cases, 7806, "case count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-frame bit counts: {} cases agree over 6 ops",
         t.cases
-    );
+    ));
 }
 
 #[test]
@@ -1424,10 +1424,10 @@ fn locals_and_parameter_homing_agree_with_kiln() {
     let t = sweep("locals", &groups);
     assert_eq!(t.zero_traps + t.overflow_traps, 0);
     assert_eq!(t.cases, 1763, "case count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-frame locals: {} cases agree over 7 groups",
         t.cases
-    );
+    ));
 }
 
 #[test]
@@ -1436,10 +1436,10 @@ fn spilled_operand_stacks_agree_with_kiln() {
     let t = sweep("spills", &groups);
     assert_eq!(t.zero_traps + t.overflow_traps, 0);
     assert_eq!(t.cases, 1292, "case count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-frame spills: {} cases agree over 2 groups",
         t.cases
-    );
+    ));
 }
 
 /// The named edge cases, as literals on both engines.
@@ -1802,9 +1802,9 @@ fn random_trees_agree_with_kiln_and_an_evaluator() {
         bad.len()
     );
     assert_eq!((cases, traps), (2400, 1064), "counts moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-frame random trees: {cases} cases agree over 60 modules, {traps} traps on ud2"
-    );
+    ));
 }
 
 // ---------------------------------------------------------------- potency --

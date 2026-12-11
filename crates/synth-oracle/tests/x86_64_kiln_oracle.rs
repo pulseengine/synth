@@ -193,7 +193,7 @@ fn probes_agree_with_kiln_on_x86_64() {
             .all(|c| matches!(c.emulator, EmuOutcome::Values(_)))
     );
     assert_eq!(cases.len(), 877, "case count moved");
-    eprintln!("ORACLE x86_64-kiln: {} cases agree", cases.len());
+    synth_oracle::oracle_line(&format!("ORACLE x86_64-kiln: {} cases agree", cases.len()));
 }
 
 #[test]

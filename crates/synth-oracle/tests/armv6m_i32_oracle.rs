@@ -569,14 +569,14 @@ fn accepted_and_declined_sets_are_pinned() {
             }
         }
     }
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE armv6m-i32: {} of {} probes accepted, {} of {} decline probes declined, on {} targets",
         ACCEPTED.len(),
         all.len(),
         DECLINED.len(),
         exports(DECLINE_WAT).len(),
         TARGETS.len()
-    );
+    ));
 }
 
 #[test]
@@ -740,11 +740,11 @@ fn accepted_probes_agree_with_kiln_on_the_m0_model() {
         .iter()
         .filter(|c| matches!(c.emulator, EmuOutcome::Values(ref v) if !v.is_empty()))
         .count();
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE armv6m-i32: {} cases agree on the Cortex-M0 model, {values} value \
          comparisons, {traps} trap/trap",
         cases.len()
-    );
+    ));
     // EXACT literals: a shrunk probe set or vector list reds here.
     assert_eq!(cases.len(), 19412, "case count moved");
     assert_eq!(values, 19370, "value-comparison count moved");

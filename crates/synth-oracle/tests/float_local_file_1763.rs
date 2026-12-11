@@ -525,14 +525,14 @@ fn a_float_local_is_read_and_written_in_the_fp_file() {
             .filter(|(_, p)| p.0 > 0)
             .map(|(n, p)| format!("{n} {}/{}", p.0, p.1))
             .collect();
-        eprintln!(
+        synth_oracle::oracle_line(&format!(
             "ORACLE float-local-1763 [{}]: {} of {} wrong; wrong values: [{}]; refused: [{}]",
             leg.name,
             bad,
             n,
             wrong.join(", "),
             refused.join(", ")
-        );
+        ));
         if leg.a64 {
             a64_cases += n;
         }
@@ -547,10 +547,10 @@ fn a_float_local_is_read_and_written_in_the_fp_file() {
         bad_total, 0,
         "{bad_total} of {total} cases disagree with kiln"
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE float-local-1763: {total} cases agree across {} legs",
         LEGS.len()
-    );
+    ));
 }
 
 /// A float local passed to a `call`. AArch64 does not marshal FP arguments
@@ -579,7 +579,9 @@ fn a64_refuses_a_float_local_as_a_call_argument() {
         "refused for another reason: {}",
         run.stderr
     );
-    eprintln!("ORACLE float-local-1763 a64 call argument: refused (argument 0 is a float)");
+    synth_oracle::oracle_line(
+        "ORACLE float-local-1763 a64 call argument: refused (argument 0 is a float)",
+    );
 }
 
 /// The spec suite's own exports that the fix makes compile on AArch64, as
@@ -676,7 +678,9 @@ fn a64_spec_exports_that_newly_compile_agree_with_kiln() {
         }
         agree += 1;
     }
-    eprintln!("ORACLE float-local-1763 a64 spec exports: {agree} of 6 cases agree");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE float-local-1763 a64 spec exports: {agree} of 6 cases agree"
+    ));
 }
 
 /// The words main 6641efec emitted for the issue function on `-b aarch64`.

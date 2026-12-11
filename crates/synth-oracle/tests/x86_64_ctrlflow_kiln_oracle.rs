@@ -1174,10 +1174,10 @@ fn loops_agree_with_kiln_and_rust() {
             traps: 0
         }
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-ctrl loops: {} cases agree over 6 probes",
         t.cases
-    );
+    ));
 }
 
 #[test]
@@ -1190,10 +1190,10 @@ fn nested_blocks_and_ifs_agree_with_kiln_and_rust() {
             traps: 0
         }
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-ctrl blocks and ifs: {} cases agree over 8 probes",
         t.cases
-    );
+    ));
 }
 
 #[test]
@@ -1206,10 +1206,10 @@ fn breaks_out_of_nested_loops_agree_with_kiln_and_rust() {
             traps: 0
         }
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-ctrl br out of nested loops: {} cases agree over 2 probes",
         t.cases
-    );
+    ));
 }
 
 #[test]
@@ -1222,10 +1222,10 @@ fn br_table_at_every_index_agrees_with_kiln_and_rust() {
             traps: 0
         }
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-ctrl br_table: {} cases agree over 6 probes, every index and 4 out-of-range",
         t.cases
-    );
+    ));
 }
 
 #[test]
@@ -1238,10 +1238,10 @@ fn unreachable_traps_at_its_own_ud2() {
             traps: 27
         }
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-ctrl unreachable: {} cases agree, {} traps each on its own ud2",
         t.cases, t.traps
-    );
+    ));
 }
 
 #[test]
@@ -1254,10 +1254,10 @@ fn the_pinned_shapes_give_their_values() {
             traps: 1
         }
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-ctrl pinned shapes: {} cases agree over 19 exports, each its exact value",
         t.cases
-    );
+    ));
 }
 
 /// The fixture's float exports are refused by name: the refusal names the
@@ -1680,9 +1680,9 @@ fn random_structured_programs_agree_with_kiln() {
         [821, 119, 451, 212, 171, 465, 253, 133, 248, 149],
         "the generated constructs moved"
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE x86_64-ctrl random programs: {cases} cases agree over {RANDOM_MODULES} modules, {traps} traps on ud2"
-    );
+    ));
 }
 
 // ------------------------------------------------------------- potency ----

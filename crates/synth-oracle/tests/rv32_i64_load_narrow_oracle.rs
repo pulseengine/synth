@@ -197,8 +197,12 @@ fn rv32_i64_narrow_loads_agree_with_kiln() {
         );
         total += values + traps;
     }
-    print!("{summary}");
-    println!("ORACLE rv32-i64-load-narrow: {total} cases agree across 3 bounds modes");
+    for line in summary.lines() {
+        synth_oracle::oracle_line(line);
+    }
+    synth_oracle::oracle_line(&format!(
+        "ORACLE rv32-i64-load-narrow: {total} cases agree across 3 bounds modes"
+    ));
     assert!(total > 0);
 }
 
@@ -272,7 +276,11 @@ fn rv32_i64_narrow_stores_agree_with_kiln() {
         );
         total += values + traps;
     }
-    print!("{summary}");
-    println!("ORACLE rv32-i64-store-narrow: {total} cases agree across 3 bounds modes");
+    for line in summary.lines() {
+        synth_oracle::oracle_line(line);
+    }
+    synth_oracle::oracle_line(&format!(
+        "ORACLE rv32-i64-store-narrow: {total} cases agree across 3 bounds modes"
+    ));
     assert!(total > 0);
 }

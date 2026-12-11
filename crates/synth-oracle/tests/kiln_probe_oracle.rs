@@ -211,10 +211,10 @@ fn probes_agree_with_kiln_on_m3_and_rv32() {
     // probe set or the vectors reds here (and in the CI grep), not silently.
     assert_eq!(total, 6048, "case count moved");
     assert_eq!(traps, 72, "trap/trap count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE kiln-probe: {total} cases agree across {} legs, {traps} trap/trap",
         LEGS.len()
-    );
+    ));
 }
 
 #[test]
