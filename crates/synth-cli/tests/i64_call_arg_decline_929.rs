@@ -32,9 +32,14 @@
 //!
 //! # What still declines, and why
 //!
-//! `call_indirect`: no per-TYPE param-width table reaches the selector, so
-//! every argument of an indirect call is declared narrow and a 64-bit operand
-//! is refused by the width check (#929), never marshalled as one word.
+//! v0.92 (Refs #1785, the indirect half): a `call_indirect` is marshalled
+//! too — the CLI plumbs the per-TYPE declared widths (`type_params_i64`) and
+//! the selector lays the arguments out with the same `call_arg_marshal`
+//! plan. What still declines is a `call_indirect` whose type ALSO has an
+//! f32/f64 param: indirect AAPCS-VFP marshalling is not implemented, so every
+//! argument of such a call stays declared narrow and the 64-bit operand is
+//! refused by the width check (#929), never marshalled as one word. (On a
+//! target without the float unit the float op itself declines first.)
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -44,6 +49,10 @@ fn synth() -> PathBuf {
 }
 
 fn compile(tag: &str, wat: &str) -> (bool, String, String) {
+    compile_for(tag, wat, "cortex-m3")
+}
+
+fn compile_for(tag: &str, wat: &str, target: &str) -> (bool, String, String) {
     let dir = std::env::temp_dir().join(format!("synth-929-{tag}"));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let src = dir.join("m.wat");
@@ -56,7 +65,7 @@ fn compile(tag: &str, wat: &str) -> (bool, String, String) {
             "-b",
             "arm",
             "-t",
-            "cortex-m3",
+            target,
             "--all-exports",
             "--relocatable",
             // #952: in the decline fixture `f` is the sole export and is
@@ -90,7 +99,8 @@ const I64_LAST: &str = r#"(module
     (call $g (local.get 0) (i64.const 1234605616436508552))))
 "#;
 
-/// An i64 argument of a `call_indirect`: no width table, so it must decline.
+/// An i64 argument of a `call_indirect`: marshalled from the per-type width
+/// table since #1785's indirect half.
 const I64_INDIRECT: &str = r#"(module
   (type $t (func (param i64) (result i32)))
   (table 1 funcref)
@@ -98,6 +108,17 @@ const I64_INDIRECT: &str = r#"(module
   (func $g (type $t) (i32.wrap_i64 (local.get 0)))
   (func (export "f") (result i32)
     (call_indirect (type $t) (i64.const 5) (i32.const 0))))
+"#;
+
+/// The residual: the indirect type mixes an f32 with the i64, so the call is
+/// not marshalled (no indirect AAPCS-VFP) and the i64 is refused (#929).
+const I64_F32_INDIRECT: &str = r#"(module
+  (type $t (func (param f32 i64) (result i32)))
+  (table 1 funcref)
+  (elem (i32.const 0) $g)
+  (func $g (type $t) (i32.wrap_i64 (local.get 1)))
+  (func (export "f") (result i32)
+    (call_indirect (type $t) (f32.const 1.5) (i64.const 5) (i32.const 0))))
 "#;
 
 const I32_ONLY: &str = r#"(module
@@ -111,8 +132,8 @@ fn assert_emitted(tag: &str, wat: &str) {
     assert!(ok, "{tag}: the compile must succeed: {err}");
     assert!(
         !err.contains("#929") && !err.contains("skipped"),
-        "{tag}: a direct call with an i64 argument is marshalled per AAPCS \
-         since #1785 and its caller must be EMITTED: {err}"
+        "{tag}: a call with an i64 argument is marshalled per AAPCS since \
+         #1785 and its caller must be EMITTED: {err}"
     );
 }
 
@@ -129,14 +150,22 @@ fn i64_last_argument_is_marshalled_1785() {
     assert_emitted("last", I64_LAST);
 }
 
-/// The residual: an i64 argument of an indirect call is refused by name, and
-/// the caller is OMITTED (emitting it at all would be the #929 miscompile).
+/// An i64 argument of an indirect call: the caller is emitted. Executed by
+/// `i64_call_args_1785.rs` (`i64_call_indirect_args_*`).
 #[test]
-fn i64_indirect_call_argument_is_still_declined() {
-    let (ok, _out, err) = compile("indirect", I64_INDIRECT);
+fn i64_indirect_call_argument_is_marshalled_1785() {
+    assert_emitted("indirect", I64_INDIRECT);
+}
+
+/// The residual: an i64 beside an f32 in an indirect call's type is refused
+/// by name on an FPU target, and the caller is OMITTED (emitting it at all
+/// would be the #929 miscompile).
+#[test]
+fn i64_beside_float_indirect_call_argument_is_still_declined() {
+    let (ok, _out, err) = compile_for("indirect-f32", I64_F32_INDIRECT, "cortex-m4f");
     assert!(ok, "the compile itself should still succeed: {err}");
     assert!(
-        err.contains("#929") && err.contains("skipping function 'f'"),
+        err.contains("#929: call arg 1 is 64-bit") && err.contains("skipping function 'f'"),
         "the indirect caller must be declined, naming #929: {err}"
     );
 }

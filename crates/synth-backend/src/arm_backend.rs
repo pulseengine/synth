@@ -1067,6 +1067,13 @@ fn compile_wasm_to_arm(
         // #1785: declared callee param widths, so an i64 call argument is
         // marshalled as an AAPCS register pair / 8-aligned stack slot.
         selector.set_callee_params_i64(config.func_params_i64.clone());
+        // #1785: the per-TYPE twins, so a call_indirect's i64 argument is
+        // marshalled by the same layout as a direct call's.
+        selector.set_callee_type_params(
+            config.type_params_i64.clone(),
+            config.type_params_f32.clone(),
+            config.type_params_f64.clone(),
+        );
         // #197: in relocatable host-link mode, emit direct `func_N` BLs for
         // imports (rewritten to the wasm field name by build_relocatable_elf)
         // instead of `__meld_dispatch_import`.

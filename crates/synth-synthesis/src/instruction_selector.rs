@@ -6682,6 +6682,12 @@ pub struct InstructionSelector {
     /// arguments out with `aapcs_param_layout` over these — the same walk the
     /// callee's own prologue homes them with. Empty ⇒ every argument narrow.
     callee_params_i64: Vec<Vec<bool>>,
+    /// #1785: the per-TYPE twins of `callee_params_i64` / the float masks
+    /// (type index), for `call_indirect`, which knows only its static type.
+    /// Empty ⇒ every indirect-call argument narrow (a 64-bit one refused).
+    callee_type_params_i64: Vec<Vec<bool>>,
+    callee_type_params_f32: Vec<Vec<bool>>,
+    callee_type_params_f64: Vec<Vec<bool>>,
     /// #643: byte width of each defined global's storage slot, indexed by
     /// global index — 4 for i32/f32, 8 for i64/f64, 16 for v128. The globals
     /// table (R9-relative) is laid out by SUMMING these widths, NOT `idx * 4`:
@@ -6922,6 +6928,9 @@ impl InstructionSelector {
             callee_params_f32: Vec::new(),
             callee_params_f64: Vec::new(),
             callee_params_i64: Vec::new(),
+            callee_type_params_i64: Vec::new(),
+            callee_type_params_f32: Vec::new(),
+            callee_type_params_f64: Vec::new(),
             global_widths: Vec::new(),
             block_arity: Vec::new(),
             func_arg_counts: Vec::new(),
@@ -6985,6 +6994,9 @@ impl InstructionSelector {
             callee_params_f32: Vec::new(),
             callee_params_f64: Vec::new(),
             callee_params_i64: Vec::new(),
+            callee_type_params_i64: Vec::new(),
+            callee_type_params_f32: Vec::new(),
+            callee_type_params_f64: Vec::new(),
             global_widths: Vec::new(),
             block_arity: Vec::new(),
             func_arg_counts: Vec::new(),
@@ -7912,6 +7924,19 @@ impl InstructionSelector {
     /// #1785/#929: per-callee declared 64-bit param masks (see the field).
     pub fn set_callee_params_i64(&mut self, func_params_i64: Vec<Vec<bool>>) {
         self.callee_params_i64 = func_params_i64;
+    }
+
+    /// #1785: per-TYPE declared param masks (type index) for `call_indirect`
+    /// (see the fields): i64/f64 lumped, f32, f64.
+    pub fn set_callee_type_params(
+        &mut self,
+        type_params_i64: Vec<Vec<bool>>,
+        type_params_f32: Vec<Vec<bool>>,
+        type_params_f64: Vec<Vec<bool>>,
+    ) {
+        self.callee_type_params_i64 = type_params_i64;
+        self.callee_type_params_f32 = type_params_f32;
+        self.callee_type_params_f64 = type_params_f64;
     }
 
     /// Set bounds checking configuration
@@ -8914,6 +8939,29 @@ impl InstructionSelector {
             .collect()
     }
 
+    /// #1785: the DECLARED width of each argument of a `call_indirect` of
+    /// static type `type_idx` — the indirect twin of [`Self::call_arg_widths`].
+    /// The callee reached through the table homes its params with
+    /// `aapcs_param_layout` over `func_params_i64[callee]`, which the decoder
+    /// copies from `type_params_i64[its type]`; the table guard admits only a
+    /// callee whose type is structurally `type_idx` (closed-world verdict or
+    /// the runtime type-id check), so this mask IS the callee's mask.
+    /// A type with any f32/f64 param keeps every argument narrow: indirect
+    /// AAPCS-VFP marshalling is not implemented, so its float operands (and
+    /// an i64 beside them) are refused by name exactly as before. Empty
+    /// table ⇒ narrow (a 64-bit operand is then refused, #929).
+    fn indirect_call_arg_widths(&self, type_idx: u32, arg_count: u32) -> Vec<bool> {
+        let t = type_idx as usize;
+        let has = |tab: &[Vec<bool>]| tab.get(t).is_some_and(|m| m.iter().any(|&f| f));
+        if has(&self.callee_type_params_f32) || has(&self.callee_type_params_f64) {
+            return vec![false; arg_count as usize];
+        }
+        let decl: &[bool] = self.callee_type_params_i64.get(t).map_or(&[], |v| v);
+        (0..arg_count)
+            .map(|k| decl.get(k as usize).copied().unwrap_or(false))
+            .collect()
+    }
+
     /// #1785: the AAPCS marshal plan of popped core arguments `(lo, is_i64)`:
     /// `(register moves (dst, src), outgoing stack stores (sp offset, src))`.
     /// The layout IS [`aapcs_param_layout`] — the walk synth's callee prologue
@@ -9053,7 +9101,9 @@ impl InstructionSelector {
             if declared_wide {
                 "64-bit"
             } else {
-                "32-bit or unknown (a call_indirect has no per-type width table)"
+                "32-bit or unknown (no width table reached the selector, or a \
+                 call_indirect whose type has f32/f64 params, which are not \
+                 marshalled indirectly)"
             },
         ))
     }
@@ -18871,6 +18921,47 @@ mod tests {
             })
             .collect();
         assert_eq!(movs, vec![(Reg::R0, Reg::R2), (Reg::R1, Reg::R3)]);
+    }
+
+    /// #1785: a `call_indirect`'s i64 argument is laid out from the per-TYPE
+    /// width table. With the table it lowers; with no table, or with a type
+    /// that has a float param (indirect AAPCS-VFP is not marshalled), the
+    /// 64-bit operand is still refused by name (#929).
+    #[test]
+    fn call_indirect_i64_arg_from_type_table_1785() {
+        let ops = [
+            WasmOp::I64Const(0x1_0000_0002),
+            WasmOp::I32Const(7),
+            WasmOp::I32Const(0),
+            WasmOp::CallIndirect {
+                type_index: 0,
+                table_index: 0,
+            },
+        ];
+        let run = |i64t: Vec<Vec<bool>>, f32t: Vec<Vec<bool>>| {
+            let db = RuleDatabase::new();
+            let mut s = InstructionSelector::new(db.rules().to_vec());
+            s.set_func_arg_counts(Vec::new(), vec![2]);
+            s.set_call_indirect_guards(synth_core::CallIndirectGuards::single_table(
+                Some(1),
+                vec![None],
+            ));
+            s.set_callee_type_params(i64t, f32t, Vec::new());
+            s.select_with_stack(&ops, 0)
+        };
+        let arm = run(vec![vec![true, false]], Vec::new()).expect("(i64, i32) lowers");
+        assert!(
+            arm.iter()
+                .any(|i| matches!(i.op, ArmOp::CallIndirect { .. })),
+            "{arm:#?}"
+        );
+        for (i64t, f32t) in [
+            (Vec::new(), Vec::new()),
+            (vec![vec![true, false]], vec![vec![false, true]]),
+        ] {
+            let e = run(i64t, f32t).expect_err("refused").to_string();
+            assert!(e.contains("#929: call arg 0 is 64-bit"), "{e}");
+        }
     }
 
     /// #1785: the AAPCS call-argument layout. An i64 takes the next even pair

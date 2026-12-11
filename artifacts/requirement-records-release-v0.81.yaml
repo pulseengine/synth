@@ -253,7 +253,7 @@ artifacts:
 
       AND IT HAS NO TEST AT ALL, which is the deeper half and was verified rather than assumed:
       `ls scripts/test_check_version_pins.py` does not exist, while the gate itself is invoked at
-      `ci.yml:244` as a REQUIRED pre-tag check. 194 lines of hand-rolled parsing, two recorded
+      the ci.yml step `Check intra-workspace version pins` (job `pin-sweep`) as a REQUIRED pre-tag check. 194 lines of hand-rolled parsing, two recorded
       historical incidents (#145, #924), zero potency evidence. A gate with no test cannot be shown
       to fail on the failure it defines, which is the condition both blind spots above live in.
 
@@ -398,8 +398,8 @@ artifacts:
       guarded on purpose, and it is the pattern the other sites want.
 
       AND THE REASON ITS OWN TESTS CANNOT SEE IT, which makes the red-first cheap. `merge_gate.py`
-      IS tested — a CI-wired `--self-test` (ci.yml:580) proven potent by mutation against three
-      named failure modes, plus `test_merge_gate_callsite.py` (ci.yml:588). But the self-test
+      IS tested — a CI-wired `--self-test` (ci.yml step `Merge-ritual gate self-test (#1269, RQ-72-RITUAL)`) proven potent by mutation against three
+      named failure modes, plus `test_merge_gate_callsite.py` (ci.yml step `Merge-gate CALL SITE driven against recorded input (RQ-75-CALLSITE, #1269)`). But the self-test
       BUILDS ITS OWN REPOSITORY with a known shape, deliberately, because an earlier version read
       the ambient repo and passed locally while failing in CI — and in that fixture EVERY GIT
       COMMAND SUCCEEDS. A fixture that guarantees the subprocess works cannot discriminate "the

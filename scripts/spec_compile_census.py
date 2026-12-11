@@ -366,7 +366,15 @@ PINS = {
 # beside an i64 on the AAPCS-VFP path); endianness.wast i64_load (+ f64_load
 # on arm_m7dp); fac.wast fac-rec, fac-rec-named; left-to-right.wast i64_call.
 # aarch64 and riscv do not move.
-SKIPPED_FUNCTION_PINS = {"arm_m4f": 1482, "arm_m7dp": 1387}
+# CALLINDIRECT-I64 (#1785, the indirect half): 1482 -> 1481 (arm_m4f) and
+# 1387 -> 1386 (arm_m7dp); the unpinned arm leg 1556 -> 1555. On every ARM
+# leg EXACTLY one export moves: left-to-right.wast `i64_call_indirect`, a
+# call_indirect with i64 arguments (#929), now marshalled from the per-type
+# width table. Its f32/f64 twins stay skipped (an indirect type with float
+# params is not marshalled). spec_exec_1636 executes its assert_return on
+# both legs (+2 directives, both pass). No file bucket moves; aarch64 and
+# riscv do not move.
+SKIPPED_FUNCTION_PINS = {"arm_m4f": 1481, "arm_m7dp": 1386}
 
 # Doc-cited derived figure, re-asserted at runtime against the pins above so
 # this comment line cannot rot: at-least-one-export (ok+partial) per backend:
