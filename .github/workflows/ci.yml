@@ -1932,7 +1932,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/synth-bin
-      - name: "Planted control: a snippet whose output differs is refused"
+      - name: "Planted controls: a snippet whose output differs, and a page without snippet markers, are refused"
         run: |
           set -uo pipefail
           rc=0
@@ -1940,6 +1940,11 @@ jobs:
           cat /tmp/ds-planted.txt
           [ "$rc" = 1 ] || { echo "planted snippet: exit $rc, want 1"; exit 1; }
           grep -q '^snippet wrong-output: output differs' /tmp/ds-planted.txt
+          # wrong-output's page is marked correctly: output is its only failure.
+          if grep -q '^snippet wrong-output: page' /tmp/ds-planted.txt; then echo "wrong-output failed its page check too"; exit 1; fi
+          # unmarked-page prints what it declares but its page has no markers.
+          grep -q '^snippet unmarked-page: page 0 marker(s) "<!-- snippet:unmarked-page command -->", expected 1$' /tmp/ds-planted.txt
+          grep -q '^docs-snippets: 2 snippet(s), 2 failure(s)$' /tmp/ds-planted.txt
       - name: Run every docs snippet against this commit's synth
         run: |
           set -euo pipefail
