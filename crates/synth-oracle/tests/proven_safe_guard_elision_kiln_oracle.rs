@@ -357,12 +357,12 @@ fn elided_sites_in_bounds_agree_with_kiln() {
                 assert_eq!(built.att()["sites_elided"], serde_json::json!(5));
             }
         }
-        println!(
+        synth_oracle::oracle_line(&format!(
             "ORACLE proven-safe {}: {} in-bounds steps agree with kiln on the 5-site object \
              and on the guarded object, memory compared after each",
             t.name,
             steps.len()
-        );
+        ));
     }
 }
 
@@ -410,11 +410,11 @@ fn an_unlisted_out_of_bounds_access_still_traps() {
             failures.len()
         );
         assert_eq!(n, 33, "case count moved");
-        println!(
+        synth_oracle::oracle_line(&format!(
             "ORACLE proven-safe {}: {n} out-of-bounds accesses at unlisted sites trap on the \
              5-site object, kiln agrees, memory compared",
             t.name
-        );
+        ));
     }
 }
 
@@ -506,11 +506,11 @@ fn a_stale_document_elides_nothing() {
             );
             trapped += 1;
         }
-        println!(
+        synth_oracle::oracle_line(&format!(
             "ORACLE proven-safe {}: a stale module_sha256 elides nothing (.text identical, \
              0 attested); {trapped} unbounded accesses of the mutated module trap, kiln agrees",
             t.name
-        );
+        ));
     }
 }
 
@@ -559,7 +559,7 @@ fn the_guard_count_drops_by_exactly_the_accepted_marks() {
             "{}: an elided access is not the --safety-bounds none access",
             t.name
         );
-        println!(
+        synth_oracle::oracle_line(&format!(
             "ORACLE proven-safe {}: probe carries {} guard traps in {} B, {} in {} B with 5 sites \
              attested, 7 with each of 5 sites alone, 0 in {} B with all 8 (= --safety-bounds none)",
             t.name,
@@ -568,6 +568,6 @@ fn the_guard_count_drops_by_exactly_the_accepted_marks() {
             five.traps(t),
             five.probe().len(),
             none.probe().len()
-        );
+        ));
     }
 }

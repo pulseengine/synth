@@ -66,12 +66,26 @@ cargo clippy --workspace --all-targets -- -D warnings
 # Run all tests
 cargo test --workspace
 
-# Run Z3 verification tests (requires libz3-dev)
+# Run the translation-validation tests (default engine: ordeal, pure Rust,
+# nothing to install)
+cargo test -p synth-verify
+
+# Optional: also build the Z3 differential oracle (links the system libz3,
+# e.g. apt `libz3-dev`; set SYNTH_SOLVER_DIFF=1 to cross-check every query)
 cargo test -p synth-verify --features z3-solver,arm
 
 # Bazel build + test
 bazel build //crates:synth //crates:synth-test
 ```
+
+### Environment levers
+
+The compiler reads a set of `SYNTH_*` environment variables (opt-outs for
+optimisations that ship on, debug and statistics output, solver budgets, test
+seams). Each is documented in [`docs/levers.md`](docs/levers.md), including
+whether it can change the emitted bytes. A PR that makes non-test code read a
+new `SYNTH_*` variable must add its entry there; the CI job `lever-docs` fails
+otherwise (run it locally with `cargo run -p synth-oracle --bin lever-docs`).
 
 ## Pull Request Process
 

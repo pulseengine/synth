@@ -32,6 +32,7 @@
 pub mod armv6m;
 pub mod compare;
 pub mod cycles;
+pub mod oracle_line;
 pub mod probes;
 pub mod record;
 pub mod rv32_isa;
@@ -46,6 +47,8 @@ pub mod hosted;
 pub mod image;
 #[cfg(feature = "exec")]
 pub mod reference;
+
+pub use oracle_line::oracle_line;
 
 #[cfg(feature = "exec")]
 pub use run_case::{

@@ -200,6 +200,15 @@ pub struct CompileConfig {
     /// → `[R11=0 + addr]`.
     pub linear_memory_bytes: u32,
 
+    /// #1826: memory 0's initial size in bytes, EXACT, for a backend that
+    /// bakes it into the code. `linear_memory_bytes` is a u32 and saturates a
+    /// 65536-page (4 GiB) memory to 4294967295, one byte short. Read ONLY by
+    /// the AArch64 backend (its `memory.size`/`memory.grow` constant, the
+    /// per-access bound and the bulk-op range checks); every other backend
+    /// ignores it. `None` (the default) means "not supplied": the AArch64
+    /// backend then uses `linear_memory_bytes`, as before.
+    pub memory0_bytes: Option<u64>,
+
     /// #1580: memory 0's active data segments as `(offset, length)`, in
     /// declaration order — the regions the mixed split gives their own
     /// `__synth_wasm_seg_K` symbol. Under `native_pointer_abi` the selector
@@ -309,6 +318,23 @@ pub struct CompileConfig {
     pub type_ret_f32: Vec<bool>,
     /// See [`type_ret_f32`](Self::type_ret_f32).
     pub type_ret_f64: Vec<bool>,
+    /// #1785: per-TYPE declared param widths (type index) — the
+    /// `call_indirect` analogue of [`func_params_i64`](Self::func_params_i64),
+    /// lumped the same way (`true` = i64/f64). The ARM direct selector lays a
+    /// `call_indirect`'s core arguments out with `aapcs_param_layout` over
+    /// this mask, the walk the callee reached through the table homes its
+    /// params with. Empty ⇒ every indirect-call argument declared narrow, so
+    /// a 64-bit operand is refused (#929) — the behaviour before #1785's
+    /// indirect half.
+    pub type_params_i64: Vec<Vec<bool>>,
+    /// #1785: per-type declared f32-param mask (type index). A
+    /// `call_indirect` whose type has any f32/f64 param keeps every argument
+    /// declared narrow (indirect AAPCS-VFP marshalling is not implemented),
+    /// so its float operands are refused by name as before.
+    pub type_params_f32: Vec<Vec<bool>>,
+    /// #1785: per-type declared f64-param mask (type index); see
+    /// [`type_params_f32`](Self::type_params_f32).
+    pub type_params_f64: Vec<Vec<bool>>,
     /// #457: DECLARED parameter count of the function CURRENTLY being compiled,
     /// from the module's type section (`func_arg_counts[func.index]`). Set per
     /// function by the driver loops like [`current_func_params_i64`].
@@ -725,6 +751,9 @@ impl Default for CompileConfig {
             linmem_base: OPTIMIZED_LINMEM_BASE,
             native_pointer_abi: false,
             linear_memory_bytes: 0,
+            // #1826: not supplied ⇒ the AArch64 backend reads
+            // `linear_memory_bytes`; every other backend never reads it.
+            memory0_bytes: None,
             npa_data_regions: Vec::new(),
             // #406: empty ⇒ no multi-memory context ⇒ multi-memory ops decline
             // loudly; memory-0 lowering never reads it.
@@ -753,6 +782,9 @@ impl Default for CompileConfig {
             func_ret_f64: Vec::new(),
             type_ret_f32: Vec::new(),
             type_ret_f64: Vec::new(),
+            type_params_i64: Vec::new(),
+            type_params_f32: Vec::new(),
+            type_params_f64: Vec::new(),
             // #457: None ⇒ declared signature unknown ⇒ param-count inference
             // only (unit tests / hand-built op streams); driver loops fill it.
             current_func_param_count: None,
@@ -1122,6 +1154,17 @@ pub struct CompiledFunction {
     /// read off the SAME final stream `wcet_intermediate` is read from.
     /// `None` on backends that emit no ArmInstruction stream.
     pub stack_frame: Option<crate::stack_depth::StackFrame>,
+    /// #1831 (AAELF32 "Mapping symbols"): the byte ranges `[start, end)` of
+    /// `code` that are DATA, not instructions — the pooled words of every
+    /// literal pool and literal island, recorded by the encode loop at the
+    /// moment it writes them (never re-derived from the bytes). Every byte
+    /// outside these ranges is in the function's own ISA state, including the
+    /// never-executed alignment halfword before a pool (as GNU `as` places it). The ARM ELF writers turn this into `$d` /
+    /// `$t` / `$a` mapping symbols so a disassembler separates code from data;
+    /// it is never serialized into `.text`, so the emitted bytes are
+    /// unchanged. Sorted, non-overlapping. Empty for a function with no
+    /// inline data and on backends that emit none (RISC-V, AArch64).
+    pub data_ranges: Vec<std::ops::Range<u32>>,
 }
 
 /// Result of compiling a full module

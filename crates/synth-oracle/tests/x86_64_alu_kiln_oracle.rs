@@ -778,7 +778,9 @@ fn i32_arithmetic_agrees_with_kiln() {
     assert_eq!(groups.len(), 11);
     let n = sweep("i32 arithmetic", &groups);
     assert_eq!(n, 10362, "case count moved");
-    eprintln!("ORACLE x86_64-alu i32 arithmetic: {n} cases agree over 11 ops");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE x86_64-alu i32 arithmetic: {n} cases agree over 11 ops"
+    ));
 }
 
 #[test]
@@ -787,7 +789,9 @@ fn i32_compares_agree_with_kiln() {
     assert_eq!(groups.len(), 10);
     let n = sweep("i32 compares", &groups);
     assert_eq!(n, 9420, "case count moved");
-    eprintln!("ORACLE x86_64-alu i32 compares: {n} cases agree over 10 ops");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE x86_64-alu i32 compares: {n} cases agree over 10 ops"
+    ));
 }
 
 #[test]
@@ -796,7 +800,9 @@ fn i64_arithmetic_agrees_with_kiln() {
     assert_eq!(groups.len(), 11);
     let n = sweep("i64 arithmetic", &groups);
     assert_eq!(n, 9526, "case count moved");
-    eprintln!("ORACLE x86_64-alu i64 arithmetic: {n} cases agree over 11 ops");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE x86_64-alu i64 arithmetic: {n} cases agree over 11 ops"
+    ));
 }
 
 #[test]
@@ -805,7 +811,9 @@ fn i64_compares_agree_with_kiln() {
     assert_eq!(groups.len(), 10);
     let n = sweep("i64 compares", &groups);
     assert_eq!(n, 8660, "case count moved");
-    eprintln!("ORACLE x86_64-alu i64 compares: {n} cases agree over 10 ops");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE x86_64-alu i64 compares: {n} cases agree over 10 ops"
+    ));
 }
 
 #[test]
@@ -814,7 +822,9 @@ fn conversions_select_consts_and_drop_agree_with_kiln() {
     assert_eq!(groups.len(), 15);
     let n = sweep("conversions, select, consts, drop", &groups);
     assert_eq!(n, 7411, "case count moved");
-    eprintln!("ORACLE x86_64-alu conversions/select/consts/drop: {n} cases agree over 15 groups");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE x86_64-alu conversions/select/consts/drop: {n} cases agree over 15 groups"
+    ));
 }
 
 // ---------------------------------------------------------------- potency --

@@ -2381,6 +2381,21 @@ impl Selector {
             // ─── i64 memory ─────────────────────────────────────────────
             I64Load { offset, align: _ } => self.lower_i64_load(op, *offset)?,
             I64Store { offset, align: _ } => self.lower_i64_store(op, *offset)?,
+            I64Load8S { offset, align: _ } => self.lower_i64_load_narrow(op, *offset, 1, true)?,
+            I64Load8U { offset, align: _ } => self.lower_i64_load_narrow(op, *offset, 1, false)?,
+            I64Load16S { offset, align: _ } => self.lower_i64_load_narrow(op, *offset, 2, true)?,
+            I64Load16U { offset, align: _ } => self.lower_i64_load_narrow(op, *offset, 2, false)?,
+            I64Load32S { offset, align: _ } => self.lower_i64_load_narrow(op, *offset, 4, true)?,
+            I64Load32U { offset, align: _ } => self.lower_i64_load_narrow(op, *offset, 4, false)?,
+            I64Store8 { offset, align: _ } => {
+                self.lower_i64_store_narrow(op, *offset, StoreKind::Byte)?
+            }
+            I64Store16 { offset, align: _ } => {
+                self.lower_i64_store_narrow(op, *offset, StoreKind::Half)?
+            }
+            I64Store32 { offset, align: _ } => {
+                self.lower_i64_store_narrow(op, *offset, StoreKind::Word)?
+            }
 
             // ─── Memory ─────────────────────────────────────────────────
             I32Load { offset, align: _ } => self.lower_load_word(op, *offset)?,
@@ -4855,6 +4870,108 @@ impl Selector {
             imm: imm_hi,
         });
         self.push_i64(lo, hi);
+        Ok(())
+    }
+
+    /// `i64.load{8,16,32}_{s,u}`: ONE load of the accessed width (`size`
+    /// bytes) into the low word, and a derived high word — zero for the
+    /// unsigned forms (`addi hi, zero, 0`), `srai hi, lo, 31` for the signed
+    /// ones. Address computation, the #1254 large-offset materialisation and
+    /// all three bounds modes are the same-width i32 load's own helpers, and
+    /// the guard is made for `size` bytes (never 8), so an access the i32
+    /// load would trap on traps here too and nothing else does.
+    fn lower_i64_load_narrow(
+        &mut self,
+        op: &WasmOp,
+        offset: u32,
+        size: u32,
+        signed: bool,
+    ) -> Result<(), SelectorError> {
+        let addr = self.pop_i32(op)?;
+        let (addr, offset) = self.emit_bounds_check(addr, offset, size)?;
+        let lo = self.alloc_temp();
+        let tmp = self.alloc_temp();
+        let imm = self.emit_mem_base(tmp, addr, offset, 0);
+        self.out.push(match (size, signed) {
+            (1, true) => RiscVOp::Lb {
+                rd: lo,
+                rs1: tmp,
+                imm,
+            },
+            (1, false) => RiscVOp::Lbu {
+                rd: lo,
+                rs1: tmp,
+                imm,
+            },
+            (2, true) => RiscVOp::Lh {
+                rd: lo,
+                rs1: tmp,
+                imm,
+            },
+            (2, false) => RiscVOp::Lhu {
+                rd: lo,
+                rs1: tmp,
+                imm,
+            },
+            // 32-bit: lw already yields the whole low word; signedness only
+            // decides the high word.
+            _ => RiscVOp::Lw {
+                rd: lo,
+                rs1: tmp,
+                imm,
+            },
+        });
+        if signed {
+            let hi = self.alloc_temp();
+            self.out.push(RiscVOp::Srai {
+                rd: hi,
+                rs1: lo,
+                shamt: 31,
+            });
+            self.push_i64(lo, hi);
+        } else {
+            self.push_i64_zero_hi(lo);
+        }
+        Ok(())
+    }
+
+    /// `i64.store{8,16,32}`: wasm stores the value wrapped to the accessed
+    /// width, which is the LOW word's low 1, 2 or 4 bytes; the high word is
+    /// popped and unused. The address, guard (for the accessed width, never
+    /// 8 bytes) and store are the same-width i32 store's own.
+    fn lower_i64_store_narrow(
+        &mut self,
+        op: &WasmOp,
+        offset: u32,
+        kind: StoreKind,
+    ) -> Result<(), SelectorError> {
+        let (lo, _hi) = self.pop_i64(op)?;
+        let addr = self.pop_i32(op)?;
+        let access_size = match kind {
+            StoreKind::Byte => 1,
+            StoreKind::Half => 2,
+            StoreKind::Word => 4,
+        };
+        let (addr, offset) = self.emit_bounds_check(addr, offset, access_size)?;
+        let tmp = self.alloc_temp();
+        let imm = self.emit_mem_base(tmp, addr, offset, 0);
+        self.out.push(match kind {
+            StoreKind::Word => RiscVOp::Sw {
+                rs1: tmp,
+                rs2: lo,
+                imm,
+            },
+            StoreKind::Half => RiscVOp::Sh {
+                rs1: tmp,
+                rs2: lo,
+                imm,
+            },
+            StoreKind::Byte => RiscVOp::Sb {
+                rs1: tmp,
+                rs2: lo,
+                imm,
+            },
+        });
         Ok(())
     }
 
@@ -7725,7 +7842,7 @@ mod tests {
         let opts = SelectorOptions {
             bounds: RvBoundsMode::Software { mem_size: 0x10000 },
             signed_div_overflow_trap: true,
-            linear_memory_bytes: 0,
+            ..SelectorOptions::wasm_compliant()
         };
         let out = s_with_opts(
             &[
@@ -7837,7 +7954,7 @@ mod tests {
         let opts = SelectorOptions {
             bounds: RvBoundsMode::Software { mem_size: 2 },
             signed_div_overflow_trap: true,
-            linear_memory_bytes: 0,
+            ..SelectorOptions::wasm_compliant()
         };
         let out = s_with_opts(
             &[
@@ -8208,7 +8325,7 @@ mod tests {
         let opts = SelectorOptions {
             bounds: RvBoundsMode::Pmp,
             signed_div_overflow_trap: true,
-            linear_memory_bytes: 0,
+            ..SelectorOptions::wasm_compliant()
         };
         let out = s_with_opts(
             &[
@@ -8240,7 +8357,7 @@ mod tests {
         let opts = SelectorOptions {
             bounds: RvBoundsMode::Mask { mask: 0xFFFF },
             signed_div_overflow_trap: true,
-            linear_memory_bytes: 0,
+            ..SelectorOptions::wasm_compliant()
         };
         let out = s_with_opts(
             &[
@@ -8273,7 +8390,7 @@ mod tests {
         let opts = SelectorOptions {
             bounds: RvBoundsMode::Mask { mask: 0xFFFF },
             signed_div_overflow_trap: true,
-            linear_memory_bytes: 0,
+            ..SelectorOptions::wasm_compliant()
         };
         let out = s_with_opts(
             &[
@@ -8324,7 +8441,7 @@ mod tests {
         let opts = SelectorOptions {
             bounds: RvBoundsMode::Mask { mask: 0xFFFF },
             signed_div_overflow_trap: true,
-            linear_memory_bytes: 0,
+            ..SelectorOptions::wasm_compliant()
         };
         let word = s_with_opts(
             &[
@@ -8374,7 +8491,7 @@ mod tests {
         let sw = SelectorOptions {
             bounds: RvBoundsMode::Software { mem_size: 0x10000 },
             signed_div_overflow_trap: true,
-            linear_memory_bytes: 0,
+            ..SelectorOptions::wasm_compliant()
         };
         let load = s_with_opts(
             &[
@@ -8403,7 +8520,7 @@ mod tests {
         let mask = SelectorOptions {
             bounds: RvBoundsMode::Mask { mask: 0xFFFF },
             signed_div_overflow_trap: true,
-            linear_memory_bytes: 0,
+            ..SelectorOptions::wasm_compliant()
         };
         let store = s_with_opts(
             &[
@@ -8426,6 +8543,298 @@ mod tests {
             )) >= 1,
             "mask mode must mask i64.store's effective address, got: {store:?}"
         );
+    }
+
+    type NarrowLoadCase = (fn(u32) -> WasmOp, u32, bool);
+
+    /// Narrow i64 loads (`i64.load8/16/32_{s,u}`): (op builder, access
+    /// bytes, signed).
+    fn narrow_i64_loads() -> Vec<NarrowLoadCase> {
+        vec![
+            (
+                |o| WasmOp::I64Load8S {
+                    offset: o,
+                    align: 0,
+                },
+                1,
+                true,
+            ),
+            (
+                |o| WasmOp::I64Load8U {
+                    offset: o,
+                    align: 0,
+                },
+                1,
+                false,
+            ),
+            (
+                |o| WasmOp::I64Load16S {
+                    offset: o,
+                    align: 1,
+                },
+                2,
+                true,
+            ),
+            (
+                |o| WasmOp::I64Load16U {
+                    offset: o,
+                    align: 1,
+                },
+                2,
+                false,
+            ),
+            (
+                |o| WasmOp::I64Load32S {
+                    offset: o,
+                    align: 2,
+                },
+                4,
+                true,
+            ),
+            (
+                |o| WasmOp::I64Load32U {
+                    offset: o,
+                    align: 2,
+                },
+                4,
+                false,
+            ),
+        ]
+    }
+
+    fn narrow_i64_load_ops(mk: fn(u32) -> WasmOp, offset: u32) -> Vec<WasmOp> {
+        vec![WasmOp::LocalGet(0), mk(offset), WasmOp::Drop, WasmOp::End]
+    }
+
+    fn is_narrow_load(op: &RiscVOp, size: u32, signed: bool) -> bool {
+        match (size, signed) {
+            (1, true) => matches!(op, RiscVOp::Lb { .. }),
+            (1, false) => matches!(op, RiscVOp::Lbu { .. }),
+            (2, true) => matches!(op, RiscVOp::Lh { .. }),
+            (2, false) => matches!(op, RiscVOp::Lhu { .. }),
+            (4, _) => matches!(op, RiscVOp::Lw { .. }),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Narrow i64 loads lower to ONE load of the accessed width and a
+    /// derived high word: zero-extend -> `addi hi, zero, 0`; sign-extend ->
+    /// `srai hi, lo, 31`. Never an 8-byte access (no second `lw`).
+    #[test]
+    fn rv32_i64_narrow_load_lowers_with_derived_high_word() {
+        for (mk, size, signed) in narrow_i64_loads() {
+            let out = s_with_opts(&narrow_i64_load_ops(mk, 16), 1, SelectorOptions::default());
+            let loads: Vec<&RiscVOp> = out
+                .iter()
+                .filter(|o| {
+                    matches!(
+                        o,
+                        RiscVOp::Lb { .. }
+                            | RiscVOp::Lbu { .. }
+                            | RiscVOp::Lh { .. }
+                            | RiscVOp::Lhu { .. }
+                            | RiscVOp::Lw { .. }
+                    )
+                })
+                .collect();
+            assert_eq!(loads.len(), 1, "size {size} signed {signed}: {out:?}");
+            assert!(is_narrow_load(loads[0], size, signed), "{out:?}");
+            let srai31 = count(&out, |o| matches!(o, RiscVOp::Srai { shamt: 31, .. }));
+            assert_eq!(
+                srai31,
+                usize::from(signed),
+                "srai hi,lo,31 iff signed: {out:?}"
+            );
+        }
+    }
+
+    /// Software mode: the guard covers exactly the accessed bytes
+    /// (`mem_size - size`, not `- 8`), like the same-width i32 load.
+    #[test]
+    fn rv32_i64_narrow_load_software_guard_covers_accessed_bytes() {
+        let sw = SelectorOptions {
+            bounds: RvBoundsMode::Software { mem_size: 0x10000 },
+            signed_div_overflow_trap: true,
+            ..SelectorOptions::wasm_compliant()
+        };
+        for (mk, size, signed) in narrow_i64_loads() {
+            let out = s_with_opts(&narrow_i64_load_ops(mk, 0), 1, sw);
+            assert_eq!(
+                count(&out, |o| matches!(o, RiscVOp::Ebreak)),
+                1,
+                "one trap block: {out:?}"
+            );
+            // The same-width i32 load must produce the identical guard.
+            let i32_op = match size {
+                1 => WasmOp::I32Load8U {
+                    offset: 0,
+                    align: 0,
+                },
+                2 => WasmOp::I32Load16U {
+                    offset: 0,
+                    align: 1,
+                },
+                _ => WasmOp::I32Load {
+                    offset: 0,
+                    align: 2,
+                },
+            };
+            let i32out = s_with_opts(
+                &[WasmOp::LocalGet(0), i32_op, WasmOp::Drop, WasmOp::End],
+                1,
+                sw,
+            );
+            let prefix = |v: &[RiscVOp]| -> Vec<RiscVOp> {
+                let n = v
+                    .iter()
+                    .position(|o| {
+                        matches!(
+                            o,
+                            RiscVOp::Lb { .. }
+                                | RiscVOp::Lbu { .. }
+                                | RiscVOp::Lh { .. }
+                                | RiscVOp::Lhu { .. }
+                                | RiscVOp::Lw { .. }
+                        )
+                    })
+                    .expect("a load");
+                v[..n].to_vec()
+            };
+            // Identical guard (limit constant, branch, trap block, address
+            // add) to the same-width i32 load: covers `size` bytes, not 8.
+            assert_eq!(prefix(&out), prefix(&i32out), "size {size} signed {signed}");
+        }
+    }
+
+    /// Mask mode and offsets past imm12 (#1254) go through the shared
+    /// helpers: they must lower, and a past-imm12 offset must still use a
+    /// single load of the accessed width.
+    #[test]
+    fn rv32_i64_narrow_load_large_offset_and_mask_modes_lower() {
+        let mask = SelectorOptions {
+            bounds: RvBoundsMode::Mask { mask: 0xFFFF },
+            signed_div_overflow_trap: true,
+            ..SelectorOptions::wasm_compliant()
+        };
+        for (mk, size, signed) in narrow_i64_loads() {
+            for off in [0u32, 2047, 2048, 4096, 0x12345] {
+                let out = s_with_opts(&narrow_i64_load_ops(mk, off), 1, SelectorOptions::default());
+                assert_eq!(
+                    count(&out, |o| is_narrow_load(o, size, signed)),
+                    1,
+                    "off {off} size {size}: {out:?}"
+                );
+                let m = s_with_opts(&narrow_i64_load_ops(mk, off), 1, mask);
+                assert!(
+                    count(&m, |o| matches!(
+                        o,
+                        RiscVOp::And { .. } | RiscVOp::Andi { .. }
+                    )) >= 1,
+                    "mask must mask the address: {m:?}"
+                );
+            }
+        }
+    }
+
+    /// Narrow i64 stores (`i64.store8/16/32`) lower to ONE store of the
+    /// accessed width from the LOW word, and under `software` their guard
+    /// prefix is the same-width i32 store's.
+    #[test]
+    fn rv32_i64_narrow_stores_lower_from_the_low_word() {
+        type Mk = fn(u32) -> WasmOp;
+        let cases: [(Mk, Mk, u32); 3] = [
+            (
+                |o| WasmOp::I64Store8 {
+                    offset: o,
+                    align: 0,
+                },
+                |o| WasmOp::I32Store8 {
+                    offset: o,
+                    align: 0,
+                },
+                1,
+            ),
+            (
+                |o| WasmOp::I64Store16 {
+                    offset: o,
+                    align: 1,
+                },
+                |o| WasmOp::I32Store16 {
+                    offset: o,
+                    align: 1,
+                },
+                2,
+            ),
+            (
+                |o| WasmOp::I64Store32 {
+                    offset: o,
+                    align: 2,
+                },
+                |o| WasmOp::I32Store {
+                    offset: o,
+                    align: 2,
+                },
+                4,
+            ),
+        ];
+        let is_store = |o: &RiscVOp| {
+            matches!(
+                o,
+                RiscVOp::Sb { .. } | RiscVOp::Sh { .. } | RiscVOp::Sw { .. }
+            )
+        };
+        for (mk64, mk32, size) in cases {
+            for opts in [
+                SelectorOptions::default(),
+                SelectorOptions {
+                    bounds: RvBoundsMode::Software { mem_size: 65536 },
+                    ..SelectorOptions::default()
+                },
+            ] {
+                for off in [0u32, 2047, 2048, 4096] {
+                    let wide = s_with_opts(
+                        &[
+                            WasmOp::LocalGet(0),
+                            WasmOp::I64Const(0x1122_3344_5566_7788),
+                            mk64(off),
+                            WasmOp::End,
+                        ],
+                        1,
+                        opts,
+                    );
+                    let narrow = s_with_opts(
+                        &[
+                            WasmOp::LocalGet(0),
+                            WasmOp::I32Const(0x5566_7788),
+                            mk32(off),
+                            WasmOp::End,
+                        ],
+                        1,
+                        opts,
+                    );
+                    let stores: Vec<&RiscVOp> = wide.iter().filter(|o| is_store(o)).collect();
+                    assert_eq!(
+                        stores.len(),
+                        1,
+                        "size {size} off {off}: one store: {wide:?}"
+                    );
+                    let ok = matches!(
+                        (size, stores[0]),
+                        (1, RiscVOp::Sb { .. }) | (2, RiscVOp::Sh { .. }) | (4, RiscVOp::Sw { .. })
+                    );
+                    assert!(ok, "size {size}: wrong store width: {:?}", stores[0]);
+                    let count =
+                        |v: &[RiscVOp], f: fn(&RiscVOp) -> bool| v.iter().filter(|o| f(o)).count();
+                    let is_guard: fn(&RiscVOp) -> bool =
+                        |o| matches!(o, RiscVOp::Branch { .. } | RiscVOp::Ebreak);
+                    assert_eq!(
+                        count(&wide, is_guard),
+                        count(&narrow, is_guard),
+                        "size {size} off {off}: same guard as the i32 store"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -8467,7 +8876,7 @@ mod tests {
         let opts = SelectorOptions {
             bounds: RvBoundsMode::None,
             signed_div_overflow_trap: false,
-            linear_memory_bytes: 0,
+            ..SelectorOptions::wasm_compliant()
         };
         let out = s_with_opts(
             &[

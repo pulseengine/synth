@@ -182,7 +182,9 @@ fn synth_start_is_the_start_function() {
         let s = vec![("plus", vec![i(5)]), ("plus", vec![i(0xFFFF_FFFF)])];
         steps += require_agree(&format!("{target} host-linked"), &wasm, &obj, &s, *cpu);
     }
-    println!("ORACLE embedder-runs-start: {steps} steps agree with kiln across 3 targets");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE embedder-runs-start: {steps} steps agree with kiln across 3 targets"
+    ));
     assert_eq!(steps, 3 * (5 + 2));
 }
 

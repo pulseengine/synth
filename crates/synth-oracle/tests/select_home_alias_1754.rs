@@ -420,14 +420,14 @@ fn select_never_overwrites_a_stacked_alias() {
             .filter(|(_, p)| p.0 > 0)
             .map(|(n, p)| format!("{n} {}/{}", p.0, p.1))
             .collect();
-        eprintln!(
+        synth_oracle::oracle_line(&format!(
             "ORACLE select-1754 [{}]: {} of {} wrong; sibling vectors {} of 15 wrong; shapes: [{}]",
             leg.name,
             bad,
             cases.len(),
             sib_bad,
             wrong.join(", ")
-        );
+        ));
         if !leg.direct {
             assert_eq!(bad, 0, "{}: the optimized-path control is wrong", leg.name);
         } else {
@@ -444,10 +444,10 @@ fn select_never_overwrites_a_stacked_alias() {
         bad_total, 0,
         "{bad_total} of {total} cases disagree with kiln"
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE select-1754: {total} cases agree across {} legs",
         LEGS.len()
-    );
+    ));
 }
 
 /// The default-flags leg is only evidence about the direct selector if the

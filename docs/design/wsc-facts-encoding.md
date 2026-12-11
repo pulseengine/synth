@@ -82,21 +82,30 @@ fact kind).
 
 ### Value identification (loom#231 Q1)
 
-`value_id` is the **0-based index of the producing operator within the
-function body's code-section operator sequence** — the same index space as
-synth's decoded `FunctionOps::ops` / `FunctionOps::op_offsets` (and hence the
-`source_line` op-index the selector already tracks). "Producing operator"
-means the wasm instruction whose result the fact constrains (for
-divisor-nonzero: the instruction producing the divisor operand; for
-in-bounds-access / memory-disjointness: the instruction producing the
-address).
+`value_id` is the **0-based RAW wasmparser operator index of the producing
+operator**: its position among EVERY operator the function body's
+`OperatorsReader` yields, `nop` and the final `end` included (loom-core
+`src/facts.rs`, which counts `nop`). It is NOT an index into synth's decoded
+`FunctionOps::ops`: synth's decoder drops `nop`, so after the first `nop` a
+decoded index is one smaller per `nop` passed. synth maps `value_id` (and
+`other_value_id`) to the decoded stream through the decoder's
+`FunctionOps::op_raw_index` table (`synth_core::wasm_decoder::
+decoded_index_of_raw`, the same translation `--proven-safe` uses for scry's
+`pc`). "Producing operator" means the wasm instruction whose result the fact
+constrains (for divisor-nonzero: the instruction producing the divisor
+operand; for in-bounds-access / memory-disjointness: the instruction producing
+the address).
 
 Rationale: this is the only identification both sides can compute without a
 shared SSA numbering — loom emits post-optimization binaries, so its final
 operator order IS what synth decodes; no id map has to travel alongside the
-facts. A fact whose `value_id` is out of range for its function is vacuous
-(names nothing) and any Phase-2 consumer must ignore it — Phase 1 stores it
-as-is.
+facts. A fact whose `value_id` (or `other_value_id`) names no decoded operator
+— a `nop`, or past the end of the body — names no value: Phase 1 stores it
+as-is, and the Phase-2 consumer (`synth-verify` `fact_spec`) DROPS it with a
+loud decline line, never applying it. (Before the translation existed the
+consumer indexed the decoded stream directly, so a fact after a `nop` attached
+to the NEXT operator's value; it agreed with loom only while every emitted fact
+preceded the first `nop`.)
 
 `func_index` is the full function index (imported functions first, then
 locally defined), the same space as `FunctionOps::index`.

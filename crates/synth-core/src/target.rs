@@ -351,6 +351,17 @@ pub struct TargetSpec {
     pub mem_protection: MemProtection,
     /// Floating-point unit capability (None = soft-float only)
     pub fpu: Option<FPUPrecision>,
+    /// The Cortex-M CPU this spec was built for, when it is KNOWN (#1829).
+    ///
+    /// The triple cannot carry it: `cortex-m4f`, `cortex-m7` and `cortex-m7dp`
+    /// all share `thumbv7em-none-eabihf`. Code generation never reads this
+    /// field (it keys on `isa`/`fpu`/`triple`, so `.text` is unchanged); the
+    /// WCET gate does, to tell the in-order M4F from the dual-issue M7.
+    /// `None` means "not known", and it is `None` for the bare
+    /// `thumbv7em-none-eabihf` triple on purpose: LLVM/Rust use that triple for
+    /// M4F AND M7 parts, so a user who names the triple has not said which.
+    #[serde(default)]
+    pub cortex_m: Option<CortexMVariant>,
 }
 
 // ============================================================================
@@ -409,6 +420,7 @@ impl TargetSpec {
             isa: IsaVariant::Thumb2,
             mem_protection: MemProtection::Mpu { regions: 8 },
             fpu: None,
+            cortex_m: Some(CortexMVariant::M3),
         }
     }
 
@@ -427,6 +439,7 @@ impl TargetSpec {
             isa: IsaVariant::Thumb,
             mem_protection: MemProtection::SoftwareOnly,
             fpu: None,
+            cortex_m: None,
         }
     }
 
@@ -448,6 +461,7 @@ impl TargetSpec {
             isa: IsaVariant::Thumb2,
             mem_protection: MemProtection::Mpu { regions: 8 },
             fpu: None,
+            cortex_m: Some(CortexMVariant::M4),
         }
     }
 
@@ -459,6 +473,7 @@ impl TargetSpec {
             isa: IsaVariant::Thumb2,
             mem_protection: MemProtection::Mpu { regions: 8 },
             fpu: Some(FPUPrecision::Single),
+            cortex_m: Some(CortexMVariant::M4F),
         }
     }
 
@@ -470,6 +485,7 @@ impl TargetSpec {
             isa: IsaVariant::Thumb2,
             mem_protection: MemProtection::Mpu { regions: 16 },
             fpu: Some(FPUPrecision::Single),
+            cortex_m: Some(CortexMVariant::M7),
         }
     }
 
@@ -481,6 +497,7 @@ impl TargetSpec {
             isa: IsaVariant::Thumb2,
             mem_protection: MemProtection::Mpu { regions: 16 },
             fpu: Some(FPUPrecision::Double),
+            cortex_m: Some(CortexMVariant::M7DP),
         }
     }
 
@@ -492,6 +509,7 @@ impl TargetSpec {
             isa: IsaVariant::Arm32,
             mem_protection: MemProtection::Mpu { regions: 12 },
             fpu: None,
+            cortex_m: None,
         }
     }
 
@@ -503,6 +521,7 @@ impl TargetSpec {
             isa: IsaVariant::AArch64,
             mem_protection: MemProtection::Mmu,
             fpu: None,
+            cortex_m: None,
         }
     }
 
@@ -516,6 +535,7 @@ impl TargetSpec {
             isa: IsaVariant::X86_64,
             mem_protection: MemProtection::Mmu,
             fpu: None,
+            cortex_m: None,
         }
     }
 
@@ -532,6 +552,7 @@ impl TargetSpec {
             },
             mem_protection: MemProtection::Pmp { entries: 16 },
             fpu: None,
+            cortex_m: None,
         }
     }
 
@@ -547,6 +568,7 @@ impl TargetSpec {
             isa: IsaVariant::Thumb2,
             mem_protection: MemProtection::Mpu { regions: 16 },
             fpu: Some(FPUPrecision::Single),
+            cortex_m: Some(CortexMVariant::M55),
         }
     }
 
@@ -557,7 +579,15 @@ impl TargetSpec {
             "cortex-m0plus" => Ok(Self::cortex_m0plus()),
             "thumbv7m-none-eabi" | "cortex-m3" => Ok(Self::cortex_m3()),
             "thumbv7em-none-eabi" | "cortex-m4" => Ok(Self::cortex_m4()),
-            "thumbv7em-none-eabihf" | "cortex-m4f" => Ok(Self::cortex_m4f()),
+            "cortex-m4f" => Ok(Self::cortex_m4f()),
+            // #1829: the bare triple builds the M4F code profile (unchanged),
+            // but it does NOT say which core: LLVM/Rust use it for M4F and M7
+            // parts alike. So the CPU stays unknown, and the WCET gate keeps
+            // declining it rather than pricing a possible M7 with the M4 table.
+            "thumbv7em-none-eabihf" => Ok(Self {
+                cortex_m: None,
+                ..Self::cortex_m4f()
+            }),
             "cortex-m7" => Ok(Self::cortex_m7()),
             "cortex-m7dp" => Ok(Self::cortex_m7dp()),
             "thumbv8.1m.main-none-eabi" | "cortex-m55" => Ok(Self::cortex_m55()),
@@ -661,6 +691,43 @@ mod tests {
         assert!(spec.is_thumb2());
         assert_eq!(spec.mem_protection, MemProtection::Mpu { regions: 8 });
         assert!(!spec.has_fpu());
+    }
+
+    /// #1829: the named Cortex-M profiles carry their CPU; the bare
+    /// `thumbv7em-none-eabihf` triple builds the M4F code profile but leaves
+    /// the CPU unknown, because that triple names M4F and M7 parts alike.
+    #[test]
+    fn test_cortex_m_variant_is_carried_1829() {
+        for (name, cpu) in [
+            ("cortex-m3", Some(CortexMVariant::M3)),
+            ("thumbv7m-none-eabi", Some(CortexMVariant::M3)),
+            ("cortex-m4", Some(CortexMVariant::M4)),
+            ("thumbv7em-none-eabi", Some(CortexMVariant::M4)),
+            ("cortex-m4f", Some(CortexMVariant::M4F)),
+            ("cortex-m7", Some(CortexMVariant::M7)),
+            ("cortex-m7dp", Some(CortexMVariant::M7DP)),
+            ("cortex-m55", Some(CortexMVariant::M55)),
+            ("thumbv7em-none-eabihf", None),
+            ("cortex-m0", None),
+            ("cortex-r5", None),
+            ("rv32imac", None),
+        ] {
+            assert_eq!(
+                TargetSpec::from_triple(name).unwrap().cortex_m,
+                cpu,
+                "{name}"
+            );
+        }
+        // Apart from the CPU, the bare triple is the M4F profile exactly, so
+        // nothing that generates code can tell the two apart.
+        let bare = TargetSpec::from_triple("thumbv7em-none-eabihf").unwrap();
+        assert_eq!(
+            TargetSpec {
+                cortex_m: Some(CortexMVariant::M4F),
+                ..bare
+            },
+            TargetSpec::cortex_m4f()
+        );
     }
 
     /// RQ-91-ARMV6M (#1301): the ARMv6-M profiles resolve to the Thumb

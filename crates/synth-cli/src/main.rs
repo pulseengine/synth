@@ -9,9 +9,9 @@ use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
 use synth_backend::{
-    ArmBackend, ArmRelocationType, ElfBuilder, ElfSectionType, ElfType, ProgramFlags,
+    ArmBackend, ArmRelocationType, ElfBuilder, ElfSectionType, ElfType, MappingKind, ProgramFlags,
     ProgramHeader, Relocation, Section, SectionFlags, Symbol, SymbolBinding, SymbolType,
-    VectorTable, W2C2Backend,
+    VectorTable, W2C2Backend, code_blob_mapping,
 };
 use synth_core::HardwareCapabilities;
 use synth_core::SafetyManifest;
@@ -91,6 +91,7 @@ struct SpecializedFn {
 fn maybe_fact_spec(
     func_name: &str,
     ops: &[WasmOp],
+    op_raw_index: &[u32],
     block_arity: &[(u8, u8)],
     facts: &[WscFact],
     params_i64: &[bool],
@@ -104,6 +105,7 @@ fn maybe_fact_spec(
         let r = synth_verify::fact_spec::specialize_function(
             func_name,
             ops,
+            op_raw_index,
             block_arity,
             facts,
             params_i64,
@@ -150,6 +152,7 @@ fn maybe_fact_spec(
         let _ = (
             func_name,
             ops,
+            op_raw_index,
             block_arity,
             facts,
             params_i64,
@@ -1798,6 +1801,11 @@ struct ElfFunction {
     /// captured by the ARM backend (`CompiledFunction.line_map`). Empty for the
     /// RISC-V backend. Composed with `op_offsets` to map ARM text address → source.
     line_map: synth_core::backend::LineMap,
+    /// #1831: the byte ranges of `code` that are literal-pool DATA, as the ARM
+    /// encoder recorded them (`CompiledFunction::data_ranges`). Every ARM ELF
+    /// writer turns them into `$d` / `$t` / `$a` mapping symbols; nothing is
+    /// written into `.text` from them. Empty for a function with no pool.
+    data_ranges: Vec<std::ops::Range<u32>>,
 }
 
 /// #882: the `--target` names each single-ISA backend accepts — used by the
@@ -2122,23 +2130,13 @@ fn check_embedder_protects_request(
 /// leave bytes past its end but inside the last page readable and writable,
 /// where wasm traps. Refused by name instead of silently widening the memory.
 ///
-/// Reachable today through ONE shape: a 65536-page (4 GiB) memory 0, whose
-/// size synth's 32-bit `linear_memory_bytes` saturates to `u32::MAX` (the
-/// default path then bounds it one byte short and reports `memory.size` as
-/// 65535). `(pagesize 1)` itself is refused on aarch64 before this point
+/// Unreachable today: `(pagesize 1)` is refused on aarch64 before this point
 /// (#1339); the rule is checked here so that lifting that refusal cannot
-/// silently widen what this flag accepts.
-fn check_embedder_protects_memory(memory0_bytes: u32) -> Result<()> {
-    if memory0_bytes == u32::MAX {
-        anyhow::bail!(
-            "--embedder-protects: memory 0 declares 65536 pages (4 GiB), which \
-             synth's 32-bit memory size saturates to 4294967295 bytes, so the size \
-             it would bake into memory.size and the bulk-op range checks is not the \
-             memory's, and page protection cannot end the accessible region one \
-             byte short of a page. Declare at most 65535 pages, or drop \
-             --embedder-protects. Refusing (#1811)"
-        );
-    }
+/// silently widen what this flag accepts. `memory0_bytes` is the EXACT size
+/// (#1826): a 65536-page (4 GiB) memory 0 is 2^32 bytes, a whole number of
+/// pages, and is accepted. (Before #1826 the size arrived as a saturated u32,
+/// 4294967295, and that memory was refused here.)
+fn check_embedder_protects_memory(memory0_bytes: u64) -> Result<()> {
     if !memory0_bytes.is_multiple_of(65536) {
         anyhow::bail!(
             "--embedder-protects: memory 0 is {memory0_bytes} bytes, not a whole \
@@ -2203,7 +2201,7 @@ fn maybe_emit_safety_manifest(
     elf_path: &std::path::Path,
     target_spec: &TargetSpec,
     safety_bounds: SafetyBounds,
-    linear_memory_bytes: u32,
+    linear_memory_bytes: u64,
     // RQ-68-MPUHONEST (#1284): `--embedder-mpu` was passed.
     embedder_mpu: bool,
     // RQ-92-EMBEDPROT (#1811): `Some(window)` under `--embedder-protects`.
@@ -2777,6 +2775,9 @@ fn compile_command(
     // the config; the aarch64 software bounds check needs the real limit (a 0
     // limit would make every access an always-trap for a `(memory 1)` module).
     let mut single_func_linear_memory_bytes: u32 = 0;
+    // #1826: the same size EXACT (a 65536-page memory is 2^32 bytes, which
+    // the u32 above saturates); read on the aarch64 path only.
+    let mut single_func_memory0_bytes: u64 = 0;
     let mut current_func_block_arity: Vec<(u8, u8)> = Vec::new(); // #509: value-carrying branches
     let mut current_func_declared_i64_locals: Vec<bool> = Vec::new(); // #1214: declared local widths
     let mut current_func_declared_float_locals: Vec<u8> = Vec::new(); // #1594: declared f32/f64 locals
@@ -2785,6 +2786,10 @@ fn compile_command(
     // consumed by any codegen path (Phase 2 is the gated elision).
     let mut wsc_facts: Vec<WscFact> = Vec::new();
     let mut current_func_facts: Vec<WscFact> = Vec::new();
+    // The selected function's raw-operator-index table (`FunctionOps::
+    // op_raw_index`): `wsc.facts` `value_id`s are RAW indices, translated by
+    // fact-spec through this. Empty on the demo path (which carries no facts).
+    let mut current_func_op_raw_index: Vec<u32> = Vec::new();
     // #642: call_indirect guard inputs (compile-time table size + closed-world
     // type verdicts). Default = decline every call_indirect (demo path).
     let mut call_indirect_guards = synth_core::CallIndirectGuards::default();
@@ -2904,15 +2909,18 @@ fn compile_command(
             // imported-only module as 0 bytes. ARM keeps the defined-list
             // reading: this path's Cortex-M image reserves one page whatever
             // the module says, and its only other reader is the mask gate.
-            single_func_linear_memory_bytes = if backend_name == "arm" {
+            let single_func_memory0 = if backend_name == "arm" {
                 module.memories.first()
             } else {
                 // `DecodedModule::memory0`, spelled on the fields: `module` is
                 // already partially moved here.
                 module.imported_memories.first().or(module.memories.first())
-            }
-            .map(|m| m.initial_bytes())
-            .unwrap_or(0);
+            };
+            single_func_linear_memory_bytes =
+                single_func_memory0.map(|m| m.initial_bytes()).unwrap_or(0);
+            single_func_memory0_bytes = single_func_memory0
+                .map(|m| m.initial_bytes_u64())
+                .unwrap_or(0);
             let module_func_params_i64 = module.func_params_i64;
             let module_func_arg_counts = module.func_arg_counts;
             // #1450: the selected function's own result count.
@@ -3011,6 +3019,7 @@ fn compile_command(
                 .filter(|f| f.func_index == func.index)
                 .cloned()
                 .collect();
+            current_func_op_raw_index = func.op_raw_index.clone();
 
             // #554: an op the decoder DROPPED (`_ => None`, e.g. scalar `f32.*`)
             // is recorded in `func.unsupported` but is already gone from
@@ -3100,6 +3109,7 @@ fn compile_command(
     if let Some(spec) = maybe_fact_spec(
         &func_name,
         &wasm_ops,
+        &current_func_op_raw_index,
         &current_func_block_arity,
         &current_func_facts,
         &current_func_params_i64,
@@ -3195,6 +3205,8 @@ fn compile_command(
         // anchors are `--all-exports` and don't come through here) and is the
         // #953 contract everywhere else: 0 means zero bytes, never "unset".
         linear_memory_bytes: single_func_linear_memory_bytes,
+        // #1826: read by the AArch64 backend only.
+        memory0_bytes: Some(single_func_memory0_bytes),
         ..CompileConfig::default()
     };
 
@@ -3219,7 +3231,7 @@ fn compile_command(
             &single_func_data_segments,
             single_func_offset_unverified.as_deref(),
             single_func_extra_mem_data,
-            single_func_linear_memory_bytes,
+            single_func_memory0_bytes, // #1826
         )?;
         // #1017 (the #871 sibling guard, ported): this single-function wrapper
         // carries NO relocation plumbing — `build_aarch64_elf` places the body
@@ -3308,6 +3320,7 @@ fn compile_command(
         }
         build_cortex_m_elf(
             &code,
+            &compiled.data_ranges,
             &func_name,
             target_spec,
             &startup_globals_words,
@@ -3329,7 +3342,7 @@ fn compile_command(
                 compiled.relocations.len()
             );
         }
-        build_simple_elf(&code, &func_name, target_spec)?
+        build_simple_elf(&code, &compiled.data_ranges, &func_name, target_spec)?
     };
 
     info!("Generated {} byte ELF file", elf_data.len());
@@ -3350,7 +3363,12 @@ fn compile_command(
         &output,
         target_spec,
         safety_bounds,
-        single_func_linear_memory_bytes,
+        // #1826: the exact size on aarch64; the u32 elsewhere, unchanged.
+        if backend_name == "aarch64" {
+            single_func_memory0_bytes
+        } else {
+            u64::from(single_func_linear_memory_bytes)
+        },
         // The single-function path refuses `mpu` up front.
         false,
         // ... and `--embedder-protects` (#1811).
@@ -5376,12 +5394,14 @@ fn compile_all_exports(
     });
 
     // #778: accumulate the synth-wcet-v1 report across functions. The core class
-    // labels the sound cores (M3/M4); an unsupported/ambiguous target falls back to
-    // the raw triple so the sidecar records what the (all-declined) bounds are
-    // conditional on.
-    let wcet_core_class = synth_backend::wcet::sound_core_class(&target_spec.triple)
-        .map(str::to_string)
-        .unwrap_or_else(|| target_spec.triple.clone());
+    // labels the sound cores (M3/M4, and the M4F as the M4 class it is, #1829 —
+    // keyed on the CPU, which the `-eabihf` triple cannot name); an
+    // unsupported/ambiguous target falls back to the raw triple so the sidecar
+    // records what the (all-declined) bounds are conditional on.
+    let wcet_core_class =
+        synth_backend::wcet::sound_core_class(synth_backend::wcet::wcet_core_key(target_spec))
+            .map(str::to_string)
+            .unwrap_or_else(|| target_spec.triple.clone());
     // RQ-71-STACKDEPTH (#1341): the stack sidecar names the same module, but
     // `module_name` is moved into the WCET report below, so take the copy here.
     let stack_module_name = module_name.clone();
@@ -5495,7 +5515,10 @@ fn compile_all_exports(
         all_func_ret_f64,  // GI-FPU-002 phase 2 (#719/#369): per-function returns-f64
         all_type_ret_f32,  // GI-FPU-002 phase 2 (#719/#369): per-type returns-f32 (call_indirect)
         all_type_ret_f64,  // GI-FPU-002 phase 2 (#719/#369): per-type returns-f64 (call_indirect)
-        all_wsc_facts,     // VCR-PERF-002 Phase 1 (#494): loom wsc.facts premises
+        all_type_params_i64, // #1785: per-type declared param widths (call_indirect arg marshalling)
+        all_type_params_f32, // #1785: per-type f32-param mask (an f32/f64 indirect type stays narrow)
+        all_type_params_f64, // #1785: per-type f64-param mask
+        all_wsc_facts,       // VCR-PERF-002 Phase 1 (#494): loom wsc.facts premises
         all_extra_memory_segments, // #406: (mem_idx>0, offset, bytes) init segments on non-default memories
         multi_memory_decline,      // #406: decode-level reason multi-memory must decline (if any)
         default_memory_nonconst_data, // #851: memory-0 segment with a non-const offset (legacy-dropped at decode)
@@ -5811,6 +5834,11 @@ fn compile_all_exports(
             Vec::new(), // GI-FPU-002 phase 2: WAST fixture suite is i32-only — no f64 returns
             Vec::new(), // GI-FPU-002 phase 2: WAST fixture suite is i32-only — no f32-ret types
             Vec::new(), // GI-FPU-002 phase 2: WAST fixture suite is i32-only — no f64-ret types
+            // #1785: no per-type widths on the merge — the merge declines every
+            // call_indirect anyway (default guards, below).
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
             Vec::new(), // #494: facts are a loom-emitted-.wasm channel; WAST fixtures carry none
             Vec::new(), // #406: non-default-memory data segments are single-module .wasm only
             None,       // #406: the WAST fixture suite is single-memory — no decline reason
@@ -6335,6 +6363,9 @@ fn compile_all_exports(
             module.func_ret_f64,
             module.type_ret_f32,
             module.type_ret_f64,
+            module.type_params_i64, // #1785
+            module.type_params_f32, // #1785
+            module.type_params_f64, // #1785
             module.wsc_facts,
             // VCR-MEM-002 phase 1 (#406): active const-offset data segments on
             // memories > 0 (previously silently dropped) + the decode-level
@@ -6769,13 +6800,17 @@ fn compile_all_exports(
     // from the import's minimum would wrap a legal larger memory. The
     // self-contained image itself is sized from `memory0_decl` where it is
     // built, below.
-    let memory0_baked_bytes: u32 = if backend.name() == "arm" {
+    let memory0_baked = if backend.name() == "arm" {
         all_memories.first()
     } else {
         memory0_decl.as_ref()
-    }
-    .map(|m| m.initial_bytes())
-    .unwrap_or(0);
+    };
+    let memory0_baked_bytes: u32 = memory0_baked.map(|m| m.initial_bytes()).unwrap_or(0);
+    // #1826: the same memory's size EXACT. `memory0_baked_bytes` saturates a
+    // 65536-page memory to 4294967295; AArch64 reads this instead (through
+    // `CompileConfig::memory0_bytes`, its data-segment plan, its embedder
+    // check and its manifest). ARM and RV32 keep the u32, byte for byte.
+    let memory0_exact_bytes: u64 = memory0_baked.map(|m| m.initial_bytes_u64()).unwrap_or(0);
     // Set where the self-contained ARM image is built; that image is the
     // instantiator and reserves the import's declared minimum.
     let mut memory0_reserved_bytes: u32 = memory0_baked_bytes;
@@ -6784,7 +6819,7 @@ fn compile_all_exports(
     // one memory never reaches here on aarch64: the #406 gate above refuses
     // it, flag or no flag.)
     if embedder_protects {
-        check_embedder_protects_memory(memory0_baked_bytes)?;
+        check_embedder_protects_memory(memory0_exact_bytes)?;
     }
 
     // Build compile config from CLI flags
@@ -6810,6 +6845,8 @@ fn compile_all_exports(
         // become __synth_wasm_data-relative across the whole linear memory.
         native_pointer_abi,
         linear_memory_bytes: memory0_baked_bytes,
+        // #1826: read by the AArch64 backend only.
+        memory0_bytes: Some(memory0_exact_bytes),
         // #1580: memory 0's data regions — the same list the mixed split
         // retargets static-data relocs into.
         npa_data_regions: all_data_segments
@@ -6871,6 +6908,12 @@ fn compile_all_exports(
         func_ret_f64: all_func_ret_f64.clone(),
         type_ret_f32: all_type_ret_f32.clone(),
         type_ret_f64: all_type_ret_f64.clone(),
+        // #1785: per-type declared param widths — a call_indirect lays its i64
+        // arguments out by them, exactly as a direct call uses
+        // `func_params_i64`.
+        type_params_i64: all_type_params_i64.clone(),
+        type_params_f32: all_type_params_f32.clone(),
+        type_params_f64: all_type_params_f64.clone(),
         // #543 Phase 1: threaded but not yet consumed (inert plumbing). The
         // Phase-2 back-off (const-CSE + #468 base-CSE decline inside these ranges)
         // lives on the optimized path this config feeds. See VCR-DMA-001.
@@ -7179,6 +7222,7 @@ fn compile_all_exports(
         let spec = maybe_fact_spec(
             &name,
             &func.ops,
+            &func.op_raw_index,
             &func_config.current_func_block_arity,
             &func_config.current_func_facts,
             &func_config.current_func_params_i64,
@@ -7211,7 +7255,11 @@ fn compile_all_exports(
             && proven_safe_backend_supported
         {
             let mut notes = Vec::new();
-            let marks = ing.validate_function(func.index, &func.ops, &mut notes);
+            // `pc` is a RAW operator index (nop included); validate_function
+            // translates it through `op_raw_index` and returns DECODED indices
+            // into `func.ops` — the space `proven_safe_mem_elide` is read in.
+            let marks =
+                ing.validate_function(func.index, &func.ops, &func.op_raw_index, &mut notes);
             let marks = synth_core::proven_safe::strippable_marks(
                 func.index,
                 &func.ops,
@@ -7254,11 +7302,14 @@ fn compile_all_exports(
                 eprintln!("proven-safe: {msg}");
                 proven_safe_diagnostics.push(msg);
             } else if !marks.is_empty() {
-                for &pc in &marks {
+                // The attestation names each site by the RAW pc the producer
+                // wrote, recovered from the decoded mark.
+                let raw_pcs: Vec<u32> = marks.iter().map(|&m| func.op_raw_index[m]).collect();
+                for &raw_pc in &raw_pcs {
                     if let Some(site) = ing
                         .offered_for_func(func.index)
                         .into_iter()
-                        .find(|s| s.pc as usize == pc)
+                        .find(|s| s.pc == raw_pc)
                     {
                         proven_safe_pending.push(synth_core::proven_safe::AttestedElision {
                             func: func.index,
@@ -7270,7 +7321,7 @@ fn compile_all_exports(
                     }
                 }
                 eprintln!(
-                    "proven-safe: ELIDE func {} ('{name}') — {} bounds guard(s) elided on scry's proof (op indices {marks:?})",
+                    "proven-safe: ELIDE func {} ('{name}') — {} bounds guard(s) elided on scry's proof (decoded op indices {marks:?}; raw pcs {raw_pcs:?})",
                     func.index,
                     marks.len()
                 );
@@ -7528,6 +7579,7 @@ fn compile_all_exports(
             // so the table stays index-aligned with what the backend consumed.)
             op_offsets: op_offsets_for_elf,
             line_map: compiled.line_map,
+            data_ranges: compiled.data_ranges, // #1831
         });
 
         // Run verification if requested
@@ -8096,7 +8148,7 @@ fn compile_all_exports(
             &all_data_segments,
             default_memory_data_offset_unverified.as_deref(),
             !all_extra_memory_segments.is_empty(),
-            memory0_baked_bytes,
+            memory0_exact_bytes, // #1826
         )?;
         export_name_refusal?; // #1746
         // #546: the AArch64 backend emits its own EM_AARCH64 ELF64 (ET_REL)
@@ -8396,6 +8448,14 @@ fn compile_all_exports(
     // Phase 1: emit safety-manifest.json next to the ELF when any
     // safety knob is active.
     let linear_mem_bytes = memory0_reserved_bytes; // RQ-89-IMPSIZE (#1584)
+    // #1826: AArch64 records the exact size its code is sized for (a
+    // 65536-page memory is 4294967296 bytes, which no u32 holds); ARM and
+    // RV32 keep recording the u32 they bake, digit for digit.
+    let linear_mem_bytes: u64 = if backend.name() == "aarch64" {
+        memory0_exact_bytes
+    } else {
+        u64::from(linear_mem_bytes)
+    };
     // RQ-92-EMBEDPROT (#1811): the window the embedder must reserve, taken
     // from the selector that forms every address (never restated here).
     let embedder_window_bytes =
@@ -8780,6 +8840,29 @@ fn refuse_armv6m_unsupported_shape(
 /// any other kind, or a call to a symbol not in the image, is a loud error.
 /// This builder used to ignore `func.relocations`, so every internal call
 /// shipped as a branch-and-link to itself.
+/// #1831 (AAELF32 "Mapping symbols"): the marks for the fixed prefix of a
+/// self-contained Cortex-M flash image — `$d` over the vector table (and the
+/// zero padding up to the startup), `$t` at the startup code, `$d` at its
+/// trailing literal word (the entry-function address `generate_minimal_startup`
+/// puts LAST, behind its `b .`), and `$t` again at `Default_Handler` and at
+/// `Trap_Handler` (every function carries its own code mark). Callers append
+/// the functions' own marks.
+fn cortex_m_image_prefix_marks(
+    vector_table_addr: u32,
+    startup_addr: u32,
+    startup_size: u32,
+    default_handler_addr: u32,
+    trap_handler_addr: u32,
+) -> Vec<(u32, MappingKind)> {
+    vec![
+        (vector_table_addr, MappingKind::Data),
+        (startup_addr, MappingKind::Thumb),
+        (startup_addr + startup_size - 4, MappingKind::Data),
+        (default_handler_addr, MappingKind::Thumb),
+        (trap_handler_addr, MappingKind::Thumb),
+    ]
+}
+
 fn build_multi_func_simple_elf(
     funcs: &[ElfFunction],
     target: &TargetSpec,
@@ -8882,6 +8965,23 @@ fn build_multi_func_simple_elf(
 
         elf_builder.add_symbol(func_sym);
     }
+
+    // #1831: mapping symbols, appended after every other symbol (see
+    // `ElfBuilder::add_mapping_symbols`). `$a` on the A32 path, `$t` on M0.
+    let code_kind = MappingKind::code(target.is_thumb_state());
+    let marks: Vec<(u32, MappingKind)> = funcs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, func)| {
+            code_blob_mapping(
+                base_addr + func_offsets[i],
+                func.code.len() as u32,
+                &func.data_ranges,
+                code_kind,
+            )
+        })
+        .collect();
+    elf_builder.add_mapping_symbols(4, &marks);
 
     let elf = elf_builder.build().context("ELF generation failed")?;
     Ok((elf, resolved_in_place))
@@ -10755,6 +10855,27 @@ fn build_relocatable_elf(
     // section keeps its index (`.text`=4, `.bss`/`.data`=5/6, DWARF tail).
     elf_builder.add_section(arm_build_attributes(target_spec));
 
+    // #1831 (AAELF32 "Mapping symbols"): `$t` (Thumb) or `$a` (A32, the
+    // cortex-r5 path) at every function, `$d` over every literal pool and
+    // island, and the code mark again where instructions resume. `.text` is
+    // the only executable section; the data, reservation, table and DWARF
+    // sections hold no code and AAELF requires no marks there. Appended after
+    // every other symbol, so no index held above moves.
+    let code_kind = MappingKind::code(thumb_funcs);
+    let marks: Vec<(u32, MappingKind)> = funcs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, func)| {
+            code_blob_mapping(
+                func_offsets[i],
+                func.code.len() as u32,
+                &func.data_ranges,
+                code_kind,
+            )
+        })
+        .collect();
+    elf_builder.add_mapping_symbols(4, &marks);
+
     let (external_count, reloc_count) = extern_sym_indices;
     info!(
         "Relocatable ELF: {} functions, {} external symbols, {} relocations",
@@ -11450,11 +11571,19 @@ fn build_multi_func_cortex_m_elf(
     // extra section — and no shift of this builder's hand-computed
     // `text_file_offset` / section indices. The startup's src `MOVW/MOVT R0`
     // is patched to this ROM address so the reset-path copy loop reads it.
+    // #1831: where the funcref table and the data ROM image landed, for their
+    // `$d` mapping symbols (both are data inside `.text`).
+    let mut func_table_at: Option<u32> = None;
+    let mut data_rom_at: Option<u32> = None;
+    if !func_table_blob.is_empty() {
+        func_table_at = Some(func_table_addr);
+    }
     if !data_rom_image.is_empty() {
         while !flash_image.len().is_multiple_of(4) {
             flash_image.push(0);
         }
         let data_rom_addr = flash_base + flash_image.len() as u32;
+        data_rom_at = Some(data_rom_addr);
         flash_image.extend_from_slice(&data_rom_image);
 
         // Patch the src address into the startup copy loop's `MOVW/MOVT R0`.
@@ -11596,15 +11725,30 @@ fn build_multi_func_cortex_m_elf(
         elf_builder.add_symbol(func_sym);
     }
 
-    // TODO(#170, mapping-symbols): emit ARM `$t`/`$a`/`$d` mapping symbols so
-    // tools (objdump, gdb, debuggers) know each .text region is Thumb code vs
-    // data without relying on the Func-typed symbols above. This is the
-    // secondary half of #170. The former blocker is gone: since #656 ElfBuilder
-    // sorts STB_LOCAL symbols before globals and sets `.symtab` sh_info to the
-    // first-non-local index, so locals no longer produce a malformed symtab.
-    // Still deferred because direct call resolution (the primary fix) works
-    // without them and the `.ARM.attributes` section (#637) already tells
-    // tools the .text is Thumb.
+    // #1831 (the deferred second half of #170): AAELF32 mapping symbols over
+    // the whole flash image, so a disassembler reads the vector table, the
+    // startup's literal word, every literal pool, the funcref table and the
+    // data ROM image as data and everything else as Thumb code. `.ARM.attributes`
+    // (#637) only says the image is Thumb; it cannot say where data sits.
+    // Appended after every other symbol (`ElfBuilder::add_mapping_symbols`).
+    let mut marks = cortex_m_image_prefix_marks(
+        vector_table_addr,
+        startup_addr,
+        startup_size,
+        default_handler_addr,
+        trap_handler_addr,
+    );
+    for (i, func) in funcs.iter().enumerate() {
+        marks.extend(code_blob_mapping(
+            funcs_base + func_offsets[i],
+            func.code.len() as u32,
+            &func.data_ranges,
+            MappingKind::Thumb,
+        ));
+    }
+    marks.extend(func_table_at.map(|at| (at, MappingKind::Data)));
+    marks.extend(data_rom_at.map(|at| (at, MappingKind::Data)));
+    elf_builder.add_mapping_symbols(4, &marks);
 
     // #637: target-derived `.ARM.attributes` (appended last; `.text` stays 4).
     elf_builder.add_section(arm_build_attributes(target));
@@ -12401,7 +12545,8 @@ fn plan_aarch64_data_init(
     segments: &[(u32, Vec<u8>)],
     offset_unverified: Option<&str>,
     has_extra_memory_segments: bool,
-    memory0_bytes: u32,
+    // #1826: exact (a 65536-page memory is 2^32 bytes).
+    memory0_bytes: u64,
 ) -> Result<Option<synth_backend_aarch64::elf::ElfFunction>> {
     if segments.is_empty() {
         return Ok(None);
@@ -12415,7 +12560,7 @@ fn plan_aarch64_data_init(
              memory 0; multi-memory is not lowered on this backend (#851)"
         );
     }
-    synth_backend_aarch64::data_init::plan(segments, u64::from(memory0_bytes))
+    synth_backend_aarch64::data_init::plan(segments, memory0_bytes)
         .map_err(|e| anyhow::anyhow!("aarch64: {e}"))
 }
 
@@ -12623,7 +12768,13 @@ fn build_multi_func_aarch64_elf(
 }
 
 /// Build a simple ELF with just the code section (for quick testing)
-fn build_simple_elf(code: &[u8], func_name: &str, target: &TargetSpec) -> Result<Vec<u8>> {
+fn build_simple_elf(
+    code: &[u8],
+    // #1831: `CompiledFunction::data_ranges` of `code` (for the mapping symbols).
+    data_ranges: &[std::ops::Range<u32>],
+    func_name: &str,
+    target: &TargetSpec,
+) -> Result<Vec<u8>> {
     // #1640 (the #598 rule, self-contained): bit 0 of `e_entry` and of an
     // STT_FUNC value is the Thumb interworking bit — clear for A32 bodies.
     let mut elf_builder = ElfBuilder::new_arm32()
@@ -12647,6 +12798,17 @@ fn build_simple_elf(code: &[u8], func_name: &str, target: &TargetSpec) -> Result
 
     elf_builder.add_symbol(func_sym);
 
+    // #1831: mapping symbols, appended last.
+    elf_builder.add_mapping_symbols(
+        4,
+        &code_blob_mapping(
+            0x8000,
+            code.len() as u32,
+            data_ranges,
+            MappingKind::code(target.is_thumb_state()),
+        ),
+    );
+
     elf_builder.build().context("ELF generation failed")
 }
 
@@ -12657,6 +12819,8 @@ fn build_simple_elf(code: &[u8], func_name: &str, target: &TargetSpec) -> Result
 /// apply identically here (fixed 64KB linear memory, 128KB minimum RAM).
 fn build_cortex_m_elf(
     code: &[u8],
+    // #1831: `CompiledFunction::data_ranges` of `code` (for the mapping symbols).
+    data_ranges: &[std::ops::Range<u32>],
     func_name: &str,
     target: &TargetSpec,
     // #649: initial R9 globals-table contents (see `globals_table_words`).
@@ -12889,6 +13053,22 @@ fn build_cortex_m_elf(
         .with_type(SymbolType::Func)
         .with_section(4);
     elf_builder.add_symbol(func_sym);
+
+    // #1831: mapping symbols over the whole flash image, appended last.
+    let mut marks = cortex_m_image_prefix_marks(
+        vector_table_addr,
+        startup_addr,
+        startup_size,
+        default_handler_addr,
+        trap_handler_addr,
+    );
+    marks.extend(code_blob_mapping(
+        code_addr,
+        code.len() as u32,
+        data_ranges,
+        MappingKind::Thumb,
+    ));
+    elf_builder.add_mapping_symbols(4, &marks);
 
     // #637: target-derived `.ARM.attributes` (appended last; `.text` stays 4,
     // and the LOAD-segment vaddr auto-correct still matches `.text` first).
@@ -13486,6 +13666,7 @@ mod tests {
             debug_name: None,
             ops,
             op_offsets: Vec::new(),
+            op_raw_index: Vec::new(),
             unsupported: None,
             block_arity: Vec::new(),
             declared_i64_locals: Vec::new(),
@@ -13813,6 +13994,7 @@ mod tests {
             ],
             op_offsets: vec![],
             line_map: vec![],
+            data_ranges: vec![],
         };
         let linear_memory_bytes: u32 = 131_072; // 2 wasm pages
         // Native globals: SP-init = 65536 (the shadow-stack top) drives the
@@ -13939,6 +14121,7 @@ mod tests {
             ],
             op_offsets: vec![],
             line_map: vec![],
+            data_ranges: vec![],
         };
         let native = NativeGlobalsLayout {
             globals: vec![(0, 65_536)],
@@ -14043,6 +14226,7 @@ mod tests {
             }],
             op_offsets: vec![],
             line_map: vec![],
+            data_ranges: vec![],
         };
         // 12-byte init segment at the high offset, above the shadow stack.
         let seg: Vec<u8> = vec![0, 0, 0, 0, 0, 0, 0, 0, 0xf4, 0xff, 0xff, 0xff];
@@ -14403,6 +14587,7 @@ mod tests {
 
         let elf_data = build_cortex_m_elf(
             &code,
+            &[],
             "test_func",
             &TargetSpec::cortex_m3(),
             &[],
@@ -14430,6 +14615,7 @@ mod tests {
 
         let elf_data = build_cortex_m_elf(
             &code,
+            &[],
             "test",
             &TargetSpec::cortex_m3(),
             &[],
@@ -14472,7 +14658,8 @@ mod tests {
     fn test_simple_elf_generation() {
         let code = vec![0x00, 0x80, 0x80, 0xe0]; // ADD r0, r0, r1
 
-        let elf_data = build_simple_elf(&code, "simple_func", &TargetSpec::cortex_r5()).unwrap();
+        let elf_data =
+            build_simple_elf(&code, &[], "simple_func", &TargetSpec::cortex_r5()).unwrap();
 
         // Verify ELF magic
         assert_eq!(&elf_data[0..4], b"\x7fELF", "Invalid ELF magic");
@@ -14494,7 +14681,7 @@ mod tests {
     fn armv6m_is_thumb_state_at_every_site_1301() {
         let m0 = TargetSpec::cortex_m0();
         let bx_lr = vec![0x70, 0x47];
-        let elf = build_simple_elf(&bx_lr, "f", &m0).unwrap();
+        let elf = build_simple_elf(&bx_lr, &[], "f", &m0).unwrap();
         let entry = u32::from_le_bytes(elf[24..28].try_into().unwrap());
         assert_eq!(
             entry, 0x8001,
@@ -14579,6 +14766,7 @@ mod tests {
                 .collect(),
             op_offsets: vec![],
             line_map: vec![],
+            data_ranges: vec![],
         }
     }
 
@@ -14689,6 +14877,7 @@ mod tests {
 
         let elf_data = build_cortex_m_elf(
             &code,
+            &[],
             "patched",
             &TargetSpec::cortex_m3(),
             &[],
@@ -14854,10 +15043,18 @@ mod tests {
     #[test]
     fn test_cortex_m_elf_sp_init_by_layout_687() {
         let code = vec![0x70, 0x47]; // BX LR
-        let high = build_cortex_m_elf(&code, "f", &TargetSpec::cortex_m3(), &[], StackLayout::High)
-            .unwrap();
+        let high = build_cortex_m_elf(
+            &code,
+            &[],
+            "f",
+            &TargetSpec::cortex_m3(),
+            &[],
+            StackLayout::High,
+        )
+        .unwrap();
         let low = build_cortex_m_elf(
             &code,
+            &[],
             "f",
             &TargetSpec::cortex_m3(),
             &[],

@@ -154,9 +154,12 @@ def shaped_jobs(run: str) -> dict[str, dict]:
         # `if:` + `id:` + `continue-on-error:` + `timeout-minutes:` + `needs:`
         # — the remaining live keys, carried together so the coverage check
         # below has a producer for each without inventing five more jobs.
+        # The job-level `if:` arrived with rust-cpu-capacity (2026-12-10): a
+        # non-required job that runs only outside pull_request.
         "guarded": {
             "name": "guarded",
             "runs-on": T.EXACT_LABEL,
+            "if": "github.event_name != 'pull_request'",
             "needs": ["other"],
             "timeout-minutes": 5,
             "steps": [

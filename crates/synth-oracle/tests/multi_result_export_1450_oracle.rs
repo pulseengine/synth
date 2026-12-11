@@ -147,10 +147,10 @@ fn single_result_control_executes_equal_to_kiln() {
     }
     // EXACT, as a literal: 2 legs x 2 modules x 2 exports x 7 vectors.
     assert_eq!(total, 56, "case count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE multi-result-1450: {total} single-result control cases agree across {} legs",
         LEGS.len()
-    );
+    ));
 }
 
 /// The issue's own value, by hand: x = 7 gives 21 and 35 from the two

@@ -16,7 +16,9 @@
 #   * Qualitative prose claims ("all i32/i64 ops have T1 proofs", "f64
 #     complete", "verified" wording) stay in prose ONLY when pinned here as
 #     pattern-claims.
-#   * CLAUDE.md and coq/STATUS.md still hand-carry headline numbers (they are
+#   * CLAUDE.md (capped by SYNTH-CLAUDE-MD-SIZE-CEILING; its narrative lives
+#     under docs/north-star/, where the pins on that prose now point) and
+#     coq/STATUS.md still hand-carry headline numbers (they are
 #     working documents, not README-linked marketing surface); their numbers
 #     stay count-eq-pinned so a proof landing must update doc + ledger in the
 #     same PR.
@@ -1068,6 +1070,33 @@ claims:
   # reddens rather than quietly re-triplicating.
   # ---------------------------------------------------------------------------
   # ===========================================================================
+  # D7 (owner decision 2026-12-08) — CLAUDE.md IS THE RULES, NOT THE HISTORY.
+  # It had grown to 45 KB, most of it North Star narrative, and it is loaded
+  # into every session. The narrative moved verbatim to docs/north-star/ (the
+  # pins on that prose moved their `doc:` with it; none was loosened) and this
+  # ceiling keeps it from growing back. A CEILING, not a ratchet: the file's
+  # pinned proof count is edited whenever a proof lands, and an exact-value pin
+  # would charge a ledger edit to every such PR. 12,000 characters is the
+  # limit stated in the file's own first paragraph; raising it means changing
+  # both, and the honest move is to carry narrative out to docs/north-star/
+  # instead. The second leg pins that the destination exists.
+  # ===========================================================================
+  - id: SYNTH-CLAUDE-MD-SIZE-CEILING
+    doc: CLAUDE.md
+    text: "capped at 12,000 characters by `SYNTH-CLAUDE-MD-SIZE-CEILING` in `claims.yaml`"
+    evidence:
+      - kind: count-max                      # characters, newlines included
+        pattern: '[\s\S]'
+        glob: ['CLAUDE.md']
+        max: 12000
+      - kind: file-exists
+        path: docs/north-star/history.md
+      - kind: file-exists
+        path: docs/north-star/ratchets.md
+      - kind: file-exists
+        path: docs/north-star/rules-in-full.md
+
+  # ===========================================================================
   # COMPLIANCE ENVELOPE — what the DEFAULT configuration does and does not do.
   # Added after the wasm2c-performance findings (Narayan, UT Austin) showed
   # competitors' numbers flattered by undisclosed non-compliance. The lesson is
@@ -1481,7 +1510,7 @@ claims:
         glob: ['scripts/spec_compile_census.py']
         expect: 1
       - kind: count-eq                       # function-level pin (file buckets miss in-file float moves)
-        pattern: 'SKIPPED_FUNCTION_PINS = \{"arm_m4f": 1482, "arm_m7dp": 1387\}'
+        pattern: 'SKIPPED_FUNCTION_PINS = \{"arm_m4f": 1481, "arm_m7dp": 1386\}'
         glob: ['scripts/spec_compile_census.py']
         expect: 1
       - kind: count-min                      # the job runs the census (all legs by default)
@@ -1783,12 +1812,15 @@ claims:
   # statuses — it points at epic #242 and the roadmap yaml instead, because
   # restating them is precisely how three of these drifted stale while the
   # machine-derived badges stayed correct. Claims that pinned the deleted
-  # README prose were re-pointed to CLAUDE.md, which still makes the claim in
-  # prose; the EVIDENCE is unchanged, so the gate lost no strength. The old
+  # README prose were re-pointed to CLAUDE.md, which still made the claim in
+  # prose; the EVIDENCE is unchanged, so the gate lost no strength. D7
+  # (2026-12-08): the per-track prose moved verbatim from CLAUDE.md to
+  # docs/north-star/track-*.md and each claim's `doc:` moved with it — same
+  # pinned sentence, same evidence. The old
   # SYNTH-VCR-RA-001-VERIFIED was dropped outright rather than re-pointed —
   # the -CLAUDE-MD twin below already asserts the identical yaml-field.
   - id: SYNTH-VCR-RA-001-VERIFIED-CLAUDE-MD
-    doc: CLAUDE.md
+    doc: docs/north-star/track-a-core.md
     text: "`VCR-RA-001` allocator with Belady spilling — **verified,"
     evidence:
       - kind: yaml-field
@@ -1798,7 +1830,7 @@ claims:
         equals: verified
 
   - id: SYNTH-VCR-VER-001-DEMONSTRATED
-    doc: CLAUDE.md
+    doc: docs/north-star/track-c-validation.md
     text: "DEMONSTRATED (implemented, evidence in"
     evidence:
       - kind: yaml-field
@@ -1896,7 +1928,7 @@ claims:
         expect: 1
 
   - id: SYNTH-VCR-SEL-001-STATUS
-    doc: CLAUDE.md
+    doc: docs/north-star/track-a-core.md
     text: "increments 1–6 shipped **default-on**"
     evidence:
       - kind: yaml-field
@@ -1906,7 +1938,7 @@ claims:
         equals: implemented
 
   - id: SYNTH-VCR-ISA-001-STATUS
-    doc: CLAUDE.md
+    doc: docs/north-star/track-b-semantics.md
     text: "approved, Sail/ASL bridge spike landed"
     evidence:
       - kind: yaml-field
@@ -2237,9 +2269,29 @@ claims:
         # I64ARGS (#1785, #929): 21422 -> 21521 (+99), waived below; chained
         # after M0I32's, re-derived on the tree rebased onto #1790.
         # CALL10 (#1791, Refs #1785): 21521 -> 21566, waived below.
-        value: 21566
+        # CALLINDIRECT-I64 (Refs #1785): 21566 -> 21620, waived below.
+        value: 21620
         baseline: 17897
         waivers:
+          - to: 21620
+            reason: >-
+              CALLINDIRECT-I64 (Refs #1785, #929): 21566 -> 21620 (+54). The
+              indirect half of #1785: a call_indirect's i64 argument is
+              marshalled instead of refused. No second lowering is added: the
+              call_indirect arm now calls the SAME call_arg_marshal /
+              pop_call_args / call_nsaa_bytes plan as the direct call, with the
+              widths taken from the static type. What grows is the per-TYPE
+              width tables (three fields, their setter and initialisers) and
+              indirect_call_arg_widths, which reads them and keeps a type with
+              any f32/f64 param all-narrow (indirect AAPCS-VFP is not
+              marshalled, so those stay declined by name), plus the #929
+              message naming that case. No wildcard arm added. Gated by
+              execution: crates/synth-oracle/tests/i64_call_args_1785.rs
+              (i64_call_indirect_args_hosted_1785, 105 steps on 3
+              --relocatable legs; i64_call_indirect_args_self_contained_1785,
+              35 steps; every module refused with #929 on main c0bd12a3).
+              Byte identity on every module without an i64-argument
+              call_indirect.
           - to: 21566
             reason: >-
               CALL10 (Refs #1785; regression found after #1791 merged):
@@ -3828,7 +3880,10 @@ claims:
         # No waiver.
         # CALL10 (#1791): 32680 -> 32725, +45 code (waived on
         # selector_lines_code), no test-module change. No waiver.
-        value: 32725
+        # CALLINDIRECT-I64 (Refs #1785): 32725 -> 32820, +54 code (waived on
+        # selector_lines_code) and +41 test module (the
+        # `call_indirect_i64_arg_from_type_table_1785` unit test). No waiver.
+        value: 32820
       # RQ-58-WILDCARD's real denominator, and THE directed wildcard pin. 62
       # absorbing arms are in the lowering code; the other 43 of the plan's 105
       # are assertion helpers in the test module, where a `_ =>` is not a
@@ -3958,12 +4013,12 @@ claims:
       - kind: ratchet
         name: rv32_selector_lines_code
         direction: down
-        value: 6663
+        value: 6780
         baseline: 6242
         waivers:
-          - to: 6663
+          - to: 6780
             reason: >-
-              VCR-MEM-004 on RV32 (Refs #901): 6636 -> 6663 (+27).
+              VCR-MEM-004 on RV32 (Refs #901): 6753 -> 6780 (+27).
               `--proven-safe` guard elision reaches the RV32 selector:
               `select_with_declared_locals` takes the op indices proven in
               bounds, the selector records the index of the op it is lowering,
@@ -3982,6 +4037,23 @@ claims:
               byte, the guard count falls by exactly the attested marks). No
               hand-written arm was replaced by a verified rule, so none could
               be deleted.
+          - to: 6753
+            reason: >-
+              rv32-i64-load-narrow: 6636 -> 6753 (+117). Nine loud declines
+              become lowerings: `i64.load8/16/32_{s,u}` (one
+              `lower_i64_load_narrow`: ONE load of the accessed width into the
+              low word, high word `addi hi, zero, 0` or `srai hi, lo, 31`) and
+              `i64.store8/16/32` (one `lower_i64_store_narrow`: the low word's
+              low 1/2/4 bytes). They reuse the same-width i32 access's
+              `emit_bounds_check` (guard sized to the accessed bytes, never 8)
+              and `emit_mem_base` (#1254 offsets past imm12) unchanged. No
+              hand-written arm was replaced by a verified rule, so none could be
+              deleted. Red on c840aef4 and green here in the selector unit
+              tests and crates/synth-oracle/tests/rv32_i64_load_narrow_oracle.rs
+              (kiln vs unicorn, memory byte-compared, all of none/software/mask,
+              offsets 0/2047/2048/4096, last in-bounds and first out-of-bounds
+              address); potency: a guard sized +4 bytes, and a `sh` replaced by
+              `sw`, are each caught.
           - to: 6636
             reason: >-
               VCR-RA-003 RV32 local homes: 6629 -> 6636 (+7). The selector now
@@ -4269,7 +4341,7 @@ claims:
   # single pin is red too, and adding one requires saying so here. That is the
   # "can this check still fail" audit applied to the check being added.
   - id: SYNTH-SUBTRACTION-PINS-DECLARED
-    doc: CLAUDE.md
+    doc: docs/north-star/ratchets.md
     text: "Fifteen `kind: ratchet` pins in"
     evidence:
       # RQ-65-MUTANTS (v0.65): 7 -> 8 — the eighth is `mutants_untested`, a
@@ -4335,7 +4407,7 @@ claims:
   # to the derivation and pins the population's boundary.
   # ---------------------------------------------------------------------------
   - id: SYNTH-KNOWN-OPEN-PINS-RQ66
-    doc: CLAUDE.md
+    doc: docs/north-star/ratchets.md
     text: "the known-open pin count is pinned `direction: down` as `known_open_pins`"
     evidence:
       # THE CEILING. One entry is one hand-written decision to pass over an
@@ -4701,7 +4773,7 @@ claims:
         expect: 1
 
   - id: SYNTH-SUBTRACTION-MIRRORS
-    doc: CLAUDE.md
+    doc: docs/north-star/history.md
     text: "all hand-maintained"
     evidence:
       - kind: ratchet
@@ -4947,10 +5019,11 @@ claims:
   # substitute for the cycle-accurate oracle that does not exist in-env: any edit
   # to a sound-critical entry reddens the claim-check and forces a conscious
   # re-derivation against the Cortex-M3/M4 TRM (max over {M3, M4}). The doc text
-  # lives in CLAUDE.md's Track D.
+  # lives in docs/north-star/track-d-schedulability.md (moved verbatim from
+  # CLAUDE.md's Track D).
   # ---------------------------------------------------------------------------
   - id: SYNTH-WCET-CYCLE-MODEL
-    doc: CLAUDE.md
+    doc: docs/north-star/track-d-schedulability.md
     text: "`STRAIGHTLINE_CEIL_PER_HALFWORD = 5`"
     evidence:
       # The straight-line-expansion ceiling — bumped 4→5 after auditing a 3-reg
@@ -5042,6 +5115,28 @@ claims:
       - kind: count-eq
         pattern: 'let \(hi, lo\) = \(at\(ceiling\)\?, at\(0\)\?\);'
         glob: ['crates/synth-backend/src/wcet_loops.rs']
+        expect: 1
+      # #1829 — the CORE GATE is sound-critical too: pricing a dual-issue M7
+      # with this in-order table would emit bounds below real cycles. The gate
+      # keys on the CPU (`TargetSpec::cortex_m`), and exactly three names reach
+      # the M4 class; the M7s and the bare `thumbv7em-none-eabihf` triple (CPU
+      # unknown: LLVM/Rust use it for M4F and M7 parts) must stay `None`.
+      - kind: count-eq
+        pattern: '"thumbv7em-none-eabi" \| "cortex-m4" \| "cortex-m4f" => Some\("cortex-m4"\),'
+        glob: ['crates/synth-backend/src/wcet.rs']
+        expect: 1
+      - kind: count-eq
+        pattern: '(?s)"thumbv7em-none-eabihf" => Ok\(Self \{\s*cortex_m: None,'
+        glob: ['crates/synth-core/src/target.rs']
+        expect: 1
+      # #1829 — no VFP instruction is priced: lazy FP stacking charges the
+      # deferred state preservation to the FIRST FP instruction a handler runs,
+      # which a per-op table cannot see. So a bounded M4F function contains no
+      # FP instruction; VPUSH/VPOP (formerly 1+16+3, never reachable while
+      # every FPU core declined) decline `unmodeled-op` with the F32/F64 ops.
+      - kind: count-eq
+        pattern: 'VPushCalleeSavedVfp \| VPopCalleeSavedVfp => Unmodeled,'
+        glob: ['crates/synth-backend/src/wcet.rs']
         expect: 1
 
   # ---------------------------------------------------------------------------
@@ -6159,7 +6254,7 @@ claims:
   # is worse than a red one.
   # ---------------------------------------------------------------------------
   - id: SYNTH-COVERAGE-SCOPE-910
-    doc: .github/workflows/ci.yml
+    doc: .github/workflows/nightly.yml  # moved from ci.yml with the job (rust-cpu-capacity, 2026-12-10)
     text: "name: Rust-test Line Coverage (unit + integration only)"
     evidence:
       - kind: verbatim                       # the caveat travels WITH the number
@@ -6364,9 +6459,11 @@ claims:
         glob: ['crates/synth-backend-aarch64/src/selector.rs']
         expect: 1                            # (doc: v8..v15 "never touched")
       - kind: count-min                      # the bounds limit is a BAKED
-        pattern: 'limit_bytes: config\.linear_memory_bytes as u64'   # immediate
+        pattern: 'let limit_bytes = memory0_limit_bytes\(config\);'  # immediate
         glob: ['crates/synth-backend-aarch64/src/backend.rs']        # (doc: "no
         min: 1                                                       # size register")
+        # #1826: read through memory0_limit_bytes, the exact u64 size, where it
+        # was `config.linear_memory_bytes as u64` (a u32 that saturates 4 GiB).
       - kind: count-min                      # traps are `brk #0`: OOB, /0,
         pattern: 'enc::brk\(0\)'             # INT_MIN/-1, the §4.4.8 guards
         glob: ['crates/synth-backend-aarch64/src/selector.rs']
@@ -6409,9 +6506,11 @@ claims:
         path: scripts/repro/colink_second_rq65.wat
       - kind: count-eq                       # ...with the red-first control
         pattern: "grep -q '\\^binding red-first: refused\\$'"   # REQUIRED in
-        glob: ['.github/workflows/ci.yml']                        # all three
-        expect: 3                            # host-link jobs (Linux, arm64-Linux
-                                             # native, macOS native)
+        glob: ['.github/workflows/ci.yml', '.github/workflows/macos.yml']  # all
+        expect: 3                            # three host-link jobs (Linux and
+                                             # arm64-Linux native in ci.yml; macOS
+                                             # native in macos.yml since
+                                             # macos-off-gate, 2026-12-10)
       - kind: verbatim                       # the only accepted target
         text: "`--target cortex-a53` is the only `-b aarch64` target"
       - kind: count-eq                       # ...which the CLI enforces

@@ -35,6 +35,15 @@
 //! a silent miscompile on d6fff037 already (`mulcall(5)` gave 0x19, wasm
 //! 0x500000014); the fix is in `pop_operand`, not in the marshalling.
 //!
+//! The fourth and fifth tests reach the callee through `call_indirect`
+//! (Rust-built components call through vtables and closures). The selector
+//! lays the arguments out from the static TYPE's declared widths
+//! (`type_params_i64`) with the same marshal plan as a direct call. Legs:
+//! the three `--relocatable` ones, with the hosted harness writing the
+//! funcref table at R11 as `docs/embedder-abi-relocatable-arm.md` says the
+//! embedder does (`HostConfig::funcref_tables`), and the self-contained
+//! `--cortex-m` image, which dispatches through its own flash table (#275).
+//!
 //! Needs `--features exec`. `SYNTH` may name a prebuilt binary; with a
 //! pre-fix one every leg reds at compile time (the test asserts acceptance:
 //! a decline is a failure here, not a skip).
@@ -322,11 +331,11 @@ fn i64_call_args_hosted_1785() {
         }
     }
     assert!(red.is_empty(), "\n{}", red.join("\n"));
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE i64-call-args-1785 hosted: {agree} steps agree across {} legs x {} signatures, {calls} host calls matched",
         HOSTED.len(),
         SIGS.len()
-    );
+    ));
     assert_eq!(
         (agree, calls),
         (
@@ -376,10 +385,10 @@ fn i64_call_args_self_contained_1785() {
         }
     }
     assert!(red.is_empty(), "\n{}", red.join("\n"));
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE i64-call-args-1785 self-contained: {agree} steps agree across {} signatures",
         SIGS.len()
-    );
+    ));
     assert_eq!(agree, SIGS.len() * 5);
 }
 
@@ -453,6 +462,156 @@ fn i64_operand_live_across_call_1785() {
         Err(e) => red.push(format!("--cortex-m: {e}")),
     }
     assert!(red.is_empty(), "\n{}", red.join("\n"));
-    println!("ORACLE i64-call-args-1785 live-across-call: {agree} steps agree across 4 legs");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE i64-call-args-1785 live-across-call: {agree} steps agree across 4 legs"
+    ));
     assert_eq!(agree, 4 * steps.len());
+}
+
+/// `call_indirect` (Refs #1785): the same AAPCS layout, reached through a
+/// funcref table. `(params, i64 result)`: an i64 first then an i32; an i32
+/// then an i64 (R1 skipped); three i64s (the third on the stack); four i32s
+/// then an i64 (it goes to the stack); an i64 then four i32s (two stacked);
+/// and two with an i32 result.
+const INDIRECT_SIGS: &[(&str, &[bool], bool)] = &[
+    ("ci_i64_i32", &[true, false], true),
+    ("ci_i32_i64", &[false, true], true),
+    ("ci_i64_i64_i64", &[true, true, true], true),
+    (
+        "ci_i32_i32_i32_i32_i64",
+        &[false, false, false, false, true],
+        true,
+    ),
+    (
+        "ci_i64_i32_i32_i32_i32",
+        &[true, false, false, false, false],
+        true,
+    ),
+    ("ci_i32_i64_i32_r32", &[false, true, false], false),
+    ("ci_i64_i32_i64_r32", &[true, false, true], false),
+];
+
+/// One indirect-call module. Slot 1 of the table holds `$loc` (the fold),
+/// slot 0 a decoy of the same type, so a wrong slot gives a wrong result.
+/// `k_ind` passes constants and indexes with `i32.const 1`; `p_ind` passes
+/// the export's params and computes the index at run time
+/// (`a != 0`, 1 on every vector), so it sits in a register while the
+/// arguments are moved (#1211).
+fn indirect_module(params: &[bool], ret64: bool) -> String {
+    let ps: Vec<&str> = params.iter().map(|&w| wat_ty(w)).collect();
+    let ps = ps.join(" ");
+    let r = wat_ty(ret64);
+    let wrap = if ret64 { "" } else { "i32.wrap_i64\n" };
+    let args = |arg: &dyn Fn(usize, bool) -> String| {
+        let a: Vec<String> = params.iter().enumerate().map(|(k, &w)| arg(k, w)).collect();
+        a.join("\n")
+    };
+    let mut m = String::from("(module\n");
+    m += &format!("  (type $t (func (param {ps}) (result {r})))\n");
+    m += "  (table 2 funcref)\n  (elem (i32.const 0) $decoy $loc)\n";
+    m += "  (func $nop)\n";
+    m += &format!("  (func $decoy (type $t) call $nop {r}.const 0x5EED)\n");
+    m += &format!(
+        "  (func $loc (type $t)\ncall $nop\n{}{wrap})\n",
+        fold_body(params)
+    );
+    m += &format!(
+        "  (func (export \"k_ind\") (result {r})\n{}\ni32.const 1\ncall_indirect (type $t))\n",
+        args(&const_arg)
+    );
+    m += &format!(
+        "  (func (export \"p_ind\") (param i64 i64) (result {r})\n{}\n\
+         local.get 0 i64.eqz i32.eqz\ncall_indirect (type $t))\n",
+        args(&param_arg)
+    );
+    m + ")\n"
+}
+
+fn indirect_steps() -> Vec<(&'static str, Vec<WasmValue>)> {
+    let mut s: Vec<(&'static str, Vec<WasmValue>)> = vec![("k_ind", vec![])];
+    for v in vectors() {
+        s.push(("p_ind", v.to_vec()));
+    }
+    s
+}
+
+/// The indirect modules on the three `--relocatable` legs, with the harness
+/// writing the funcref table at R11 as the embedder ABI says.
+#[test]
+fn i64_call_indirect_args_hosted_1785() {
+    let (mut agree, mut red) = (0usize, Vec::new());
+    for leg in &HOSTED[..3] {
+        for (sig, params, ret64) in INDIRECT_SIGS {
+            let what = format!("{} {sig}", leg.name);
+            let (wasm, out) = match build(&indirect_module(params, *ret64), leg.flags) {
+                Ok(b) => b,
+                Err(e) => {
+                    red.push(format!("{what}: {e}"));
+                    continue;
+                }
+            };
+            let obj = synth_oracle::synth::CompiledObject::parse(&out).expect("object parses");
+            let cfg = HostConfig::new(leg.cpu, LINMEM).funcref_tables();
+            for (e, a) in indirect_steps() {
+                match run_hosted(&wasm, &obj, &[(e, &a[..])], FUEL, &Imports::new(), &cfg) {
+                    Ok(c) if c.len() == 1 && c[0].verdict.is_agree() => agree += 1,
+                    Ok(c) => red.extend(c.iter().map(|c| format!("{what}: {}", show_case(c)))),
+                    Err(err) => red.push(format!("{what}: {e}{a:?}: harness error {err:?}")),
+                }
+            }
+        }
+    }
+    assert!(red.is_empty(), "\n{}", red.join("\n"));
+    synth_oracle::oracle_line(&format!(
+        "ORACLE i64-call-args-1785 call_indirect hosted: {agree} steps agree across 3 legs x {} signatures",
+        INDIRECT_SIGS.len()
+    ));
+    assert_eq!(agree, 3 * INDIRECT_SIGS.len() * 5);
+}
+
+/// The indirect modules as self-contained `--cortex-m` images: the dispatch
+/// goes through the flash-resident funcref table (#275).
+#[test]
+fn i64_call_indirect_args_self_contained_1785() {
+    let (mut agree, mut red) = (0usize, Vec::new());
+    for (sig, params, ret64) in INDIRECT_SIGS {
+        let what = format!("cortex-m4 --cortex-m {sig}");
+        let (wasm, out) = match build(
+            &indirect_module(params, *ret64),
+            &["--target", "cortex-m4", "--cortex-m"],
+        ) {
+            Ok(b) => b,
+            Err(e) => {
+                red.push(format!("{what}: {e}"));
+                continue;
+            }
+        };
+        let mut img = match BootedImage::boot(&out, Cpu::CortexM4, false) {
+            Ok(i) => i,
+            Err(e) => {
+                red.push(format!("{what}: boot {e:?}"));
+                continue;
+            }
+        };
+        for (e, a) in indirect_steps() {
+            let r = reference::run(&wasm, e, &a, FUEL, &Imports::new()).expect("kiln runs");
+            let sigt = export_signature(&wasm, e).unwrap();
+            match img.call(e, &sigt, &a, 1_000_000) {
+                Ok(run) => match verdict(&r.outcome, &run.outcome) {
+                    Verdict::Agree => agree += 1,
+                    v => red.push(format!(
+                        "{what}: {e}{a:?}: kiln {:?} | machine code {:?} | {v:?}",
+                        r.outcome, run.outcome
+                    )),
+                },
+                Err(err) => red.push(format!("{what}: {e}{a:?}: {err:?}")),
+            }
+        }
+    }
+    assert!(red.is_empty(), "\n{}", red.join("\n"));
+    synth_oracle::oracle_line(&format!(
+        "ORACLE i64-call-args-1785 call_indirect self-contained: {agree} steps agree across {} signatures",
+        INDIRECT_SIGS.len()
+    ));
+    assert_eq!(agree, INDIRECT_SIGS.len() * 5);
 }
