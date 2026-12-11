@@ -1051,16 +1051,21 @@ evident, so any write refuses (or gets a deliberate `--allow-writer`).
   Toolchain objects carry mapping symbols; on a STRIPPED object a literal
   pool can desynchronise the decode — the failure direction there is a false
   refusal or an undecodable-bytes refusal, not a silent pass.
-- **synth's own code can be skipped by this scan.** synth's objects carry
-  function symbols but no mapping symbols. In a linked image, a function of
-  synth's that follows another object's literal pool sits under that
-  object's `$d`, and `arm-none-eabi-objdump` renders it as `.word` data,
-  which this scan does not read. Measured while building the ARMv6-M leg: a
-  boot shim ending in a literal pool, then a synth object, and the synth
-  function is not among the instructions scanned. What covers synth's code
-  is the emitter audit (`scripts/embedder_abi_audit_1131.py`), not this
-  scan. The ARMv6-M leg below does not have this gap: it reads function
-  symbols itself.
+- **Code from a synth release before #1831 can be skipped by this scan.**
+  Those objects carry function symbols but no mapping symbols. In a linked
+  image, a function of synth's that follows another object's literal pool
+  sits under that object's `$d`, and `arm-none-eabi-objdump` renders it as
+  `.word` data, which this scan does not read. Measured while building the
+  ARMv6-M leg: a boot shim ending in a literal pool, then a synth object, and
+  the synth function is not among the instructions scanned. Since #1831 every
+  synth ARM object carries `$t` (or `$a`) at each function and `$d` over each
+  literal pool; on the #1831 test's linked image (a foreign object ending in
+  `$d`, then synth's), `arm-none-eabi-objdump` decodes synth's three
+  functions as 39 instructions and 6 pool words, against 0 instructions and
+  32 data words for the same object with its mapping symbols renamed. The
+  emitter audit (`scripts/embedder_abi_audit_1131.py`) still covers synth's
+  code independently of this scan. The ARMv6-M leg below does not have this
+  gap: it reads function symbols itself.
 - Indirect STORES cannot modify a register, so "indirect writes" are not a
   gap for the registers themselves — the indirect hazard is the
   context-restore class above.

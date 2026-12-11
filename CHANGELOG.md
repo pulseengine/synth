@@ -2456,7 +2456,7 @@ its input, and the module is not in the thread; it has been asked for.
   artifact's issue stays open anyway. So a release of refutations and partials is
   forced into that state. And `tag_release.sh:94-95` runs the gate behind `|| echo`, so
   there the red stops nothing. An earlier draft added "and no CI job runs it on the real
-  artifact tree at all", which is FALSE: `.github/workflows/ci.yml:647` runs
+  artifact tree at all", which is FALSE: the `Issue-closure gate tests (#1250)` step of job `claim-check` in `.github/workflows/ci.yml` runs
   `scripts/test_issue_closure_check.py`, and that suite calls `check()` against the LIVE
   `artifacts/release-v0.70/` — its own comment at `:378` says it is "not frozen". The
   defensible statement is narrower: no CI job runs the gate FOR THE RELEASE BEING CUT,

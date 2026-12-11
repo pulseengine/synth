@@ -66,7 +66,12 @@ cargo clippy --workspace --all-targets -- -D warnings
 # Run all tests
 cargo test --workspace
 
-# Run Z3 verification tests (requires libz3-dev)
+# Run the translation-validation tests (default engine: ordeal, pure Rust,
+# nothing to install)
+cargo test -p synth-verify
+
+# Optional: also build the Z3 differential oracle (links the system libz3,
+# e.g. apt `libz3-dev`; set SYNTH_SOLVER_DIFF=1 to cross-check every query)
 cargo test -p synth-verify --features z3-solver,arm
 
 # Bazel build + test
