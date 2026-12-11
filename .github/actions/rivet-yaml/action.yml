@@ -21,12 +21,16 @@ runs:
     - name: Install the pinned rivet (varve, per-job root) and export RIVET
       shell: bash
       env:
-        VARVE_VERSION: v0.47.0  # install.sh installs the LATEST release without it
+        VARVE_VERSION: v0.48.3  # install.sh installs the LATEST release without it
       run: |
         set -euo pipefail
         export VARVE_ROOT="$RUNNER_TEMP/varve" VARVE_INSTALL_DIR="$RUNNER_TEMP/varve/bin"
-        curl -fsSL https://github.com/pulseengine/varve/releases/download/v0.47.0/install.sh | sh
-        "$VARVE_INSTALL_DIR/varve" --version | grep -q "0.47.0"
+        curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/varve-install.sh" https://github.com/pulseengine/varve/releases/download/v0.48.3/install.sh
+        # install.sh verifies the archive against the SAME release's SHA256SUMS.txt,
+        # so the script itself is checked against a hash pinned here first.
+        echo "5c239251d149c802c37dcac5600e58245cfb030a0b1980e831ab7209f9d63187  $RUNNER_TEMP/varve-install.sh" | sha256sum --check --strict
+        sh "$RUNNER_TEMP/varve-install.sh"
+        "$VARVE_INSTALL_DIR/varve" --version | grep -q "0.48.3"
         "$VARVE_INSTALL_DIR/varve" install
         # Line 1 of `varve which` is the pinned binary's path. Its exit code is
         # not the test (it is 1 when something else named rivet is on PATH);

@@ -124,7 +124,7 @@ def main():
         name = os.path.basename(wat)
         wasm = f"/tmp/{name}.wasm"
         elf = f"/tmp/{name}.o"
-        subprocess.run(["wat2wasm", wat, "-o", wasm], check=True)
+        subprocess.run(["wasm-tools", "parse", wat, "-o", wasm], check=True)
         gt = run_wasmtime(wasm)
         got = run_unicorn(wasm, elf)
         print(f"== {name} ==")
