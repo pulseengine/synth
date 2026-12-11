@@ -420,10 +420,10 @@ fn bulk_memory_agrees_with_kiln_on_aarch64() {
     assert_eq!(all.len(), 35, "probe count moved");
     assert_eq!(steps, 124, "step count moved");
     assert_eq!(traps, 15, "trap count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE aarch64-kiln bulk-memory: {steps} steps agree across {} probes, {traps} traps",
         all.len()
-    );
+    ));
 }
 
 /// The A64 `b.cond` encoding with condition HI (`0x54xxxxx8`).

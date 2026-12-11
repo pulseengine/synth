@@ -419,11 +419,11 @@ fn merged_modules_execute_like_their_own_module() {
             };
             assert!(obj.relocatable, "{what}: not a host-linked object");
             let (a, c, b) = run_steps(&what, &obj, fx, leg.cpu);
-            eprintln!(
+            synth_oracle::oracle_line(&format!(
                 "ORACLE wast-merge-1761 [{what}]: {} of {} steps wrong",
                 b.len(),
                 fx.steps.len()
-            );
+            ));
             steps += a;
             calls += c;
             bad.extend(b);
@@ -441,9 +441,9 @@ fn merged_modules_execute_like_their_own_module() {
         bad.len()
     );
     assert_eq!(steps, total);
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE wast-merge-1761 execution: {steps} steps agree across {objects} objects, {calls} host calls matched"
-    );
+    ));
 }
 
 #[test]
@@ -496,9 +496,9 @@ fn every_call_site_is_bound_within_its_own_module() {
         (47, 20),
         "call-site or object count moved"
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE wast-merge-1761 structure: {sites} call sites bound to their own module across {objects} objects"
-    );
+    ));
 }
 
 /// AArch64 lowers no import call on the `.wast` merge (the merge hands it no
@@ -536,9 +536,9 @@ fn a64_refuses_an_import_call_and_binds_the_rest() {
         }
     }
     assert_eq!((refused, bound), (4, 1), "A64 outcome moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE wast-merge-1761 a64: {refused} fixtures with an import call refused, {bound} call site bound in the fixture without one"
-    );
+    ));
 }
 
 /// CONTROL: a single module has one index space, so the label rewrite is
@@ -570,9 +570,9 @@ fn control_single_module_input_was_never_affected() {
         }
     }
     assert_eq!((steps, sites), (28, 5), "control count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE wast-merge-1761 control: {steps} steps agree and {sites} import call sites are bound on single-module input"
-    );
+    ));
 }
 
 /// POTENCY: both checks see the defect. Take the issue's object as the fixed

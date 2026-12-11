@@ -511,14 +511,14 @@ fn every_call_shape_compiles_and_the_refused_ones_say_why() {
             "{target}: a module with declined exports compiled at exit 0"
         );
     }
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE armv6m-call: {} of {} call probes accepted, {} of {} decline probes declined, on {} targets",
         accepted / TARGETS.len(),
         exports(DRIVER_WAT).len() + exports(CALLS_WAT).len(),
         DECLINED.len(),
         exports(DECLINE_WAT).len(),
         TARGETS.len()
-    );
+    ));
 }
 
 /// The v0.92 import-ABI rule on ARMv6-M: a module that calls a function
@@ -554,9 +554,9 @@ fn default_flags_object_is_the_relocatable_object() {
         );
         assert!(compile_with(leaf, target, &["--relocatable"]).ok);
     }
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE armv6m-call structural: {same} default-flags objects are byte-identical to --relocatable"
-    );
+    ));
 }
 
 #[test]
@@ -595,7 +595,9 @@ fn call_code_decodes_as_armv6m_and_every_wide_instruction_is_a_bl() {
         halfwords += m0.text.len() / 2;
         bls += wide.len();
     }
-    eprintln!("ORACLE armv6m-call decode: {halfwords} halfwords, all ARMv6-M, {bls} BL");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE armv6m-call decode: {halfwords} halfwords, all ARMv6-M, {bls} BL"
+    ));
     assert_eq!(bls, 54, "BL count moved");
 }
 
@@ -627,10 +629,10 @@ fn calls_agree_with_kiln_on_the_m0_model() {
         red.len(),
         red.join("\n")
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE armv6m-call: {steps} steps agree on the Cortex-M0 model across {} targets, {calls} host calls matched",
         TARGETS.len()
-    );
+    ));
     // EXACT literals: a shrunk probe set or step list reds here.
     assert_eq!(steps, 484, "step count moved");
     assert_eq!(calls, 638, "host-call count moved");
@@ -864,12 +866,12 @@ fn internal_callee_that_loses_r4_is_caught() {
         .filter(|(_, _, any)| *any == 0)
         .map(|(n, _, _)| n.as_str())
         .collect();
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE armv6m-call internal: {} of {} callees that lose R4 are caught by the internal-call check, {} equivalent, {checked} internal returns checked",
         caught.len(),
         mutants.len(),
         equivalent.len()
-    );
+    ));
     // func_1 is $f (no R4 in its push); func_2..func_4 are $g, $rec, $fib;
     // func_5 is $heavy.
     assert_eq!(caught, ["func_2", "func_3", "func_4"], "{mutants:?}");

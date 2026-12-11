@@ -234,10 +234,10 @@ fn profiles_decode_within_their_isa_and_execute_equal_to_kiln() {
             }
         }
     }
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE rv32-isa: {agree} cases agree across {} profiles, {refused} M functions refused",
         PROFILES.len()
-    );
+    ));
     // 4 M profiles x 14 probes + rv32i x 7 base probes, x 100 vectors.
     assert_eq!(agree, (4 * 14 + 7) * VECTORS.len() * VECTORS.len());
     assert_eq!(refused, M_PROBES.len());

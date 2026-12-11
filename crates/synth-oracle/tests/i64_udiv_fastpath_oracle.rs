@@ -198,10 +198,10 @@ fn div_u_and_rem_u_agree_with_kiln() {
     assert_eq!(traps, 250, "divide-by-zero trap count moved");
     // 14 of the 25 values fit 32 bits, 13 of them are a non-zero divisor.
     assert_eq!(short, 5 * 14 * 13 * 2, "32-bit operand pair count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE i64-udiv-fastpath: {total} cases agree across {} legs, {traps} divide-by-zero traps, {short} with both high words zero",
         LEGS.len()
-    );
+    ));
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn high_words_zero_takes_the_short_path() {
             slow += 1;
         }
     }
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE i64-udiv-fastpath budget: {fast} of {fast} 32-bit pairs return within 200 instructions, {slow} of {slow} wide pairs exhaust it"
-    );
+    ));
 }

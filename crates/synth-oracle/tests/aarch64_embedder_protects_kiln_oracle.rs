@@ -217,11 +217,11 @@ fn in_bounds_accesses_agree_with_kiln() {
             matches!(last.emulator, EmuOutcome::Trap { .. }) && is_oob_trap(&last.reference),
             "{flags:?}: the out-of-bounds fill must trap in both engines: {last:?}"
         );
-        eprintln!(
+        synth_oracle::oracle_line(&format!(
             "ORACLE aarch64-kiln embedder-protects: {} in-bounds steps agree on the {label} \
              object, memory compared after each",
             cases.len()
-        );
+        ));
     }
 }
 
@@ -347,12 +347,12 @@ fn out_of_bounds_faults_at_the_computed_address() {
     }
     assert!(failures.is_empty(), "{} failures", failures.len());
     assert_eq!(cases.len(), 10, "case count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE aarch64 embedder-protects: {} OOB accesses fault at x28 + zext(addr) + offset \
          with nothing written; the default object traps on all {} (kiln agrees)",
         cases.len(),
         cases.len()
-    );
+    ));
 }
 
 #[test]
@@ -446,12 +446,12 @@ fn the_window_top_is_where_the_selector_says() {
         let r = reference::run(&w, e, &a, FUEL, &Imports::new()).unwrap();
         assert!(is_oob_trap(&r.outcome), "{e}: kiln {:?}", r.outcome);
     }
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE aarch64 embedder-protects: the widest access at the highest address and \
          offset spans x28+{:#x}..=x28+{:#x}, the last byte of the {EMBEDDER_WINDOW_BYTES}-byte window",
         first - MEM_BASE,
         last - MEM_BASE
-    );
+    ));
 }
 
 fn words(b: &[u8]) -> Vec<u32> {
@@ -553,12 +553,12 @@ fn only_the_guards_differ_from_the_default_object() {
     let fill = words(ep.function_bytes("fill").unwrap());
     assert_eq!(fill.iter().filter(|w| **w == BRK0).count(), 1);
     assert_eq!((full, lone), (7, 3), "guard census moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE aarch64 embedder-protects: {} straight-line functions = default minus \
          {full} cmp guards and {lone} always-trap brk; {} more byte-identical",
         ACCESS.len(),
         NO_ACCESS.len()
-    );
+    ));
 }
 
 /// Overwrite the first word of `func` matching `pred` with `f(word)`.

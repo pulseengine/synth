@@ -152,7 +152,9 @@ fn global_export_calling_local_export_agrees_with_kiln() {
         );
         agreed += vs.len();
     }
-    println!("ORACLE local-export: {agreed} steps agree with kiln across 2 targets");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE local-export: {agreed} steps agree with kiln across 2 targets"
+    ));
     assert_eq!(agreed, 2 * 5);
 }
 

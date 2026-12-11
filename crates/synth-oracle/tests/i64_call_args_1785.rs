@@ -322,11 +322,11 @@ fn i64_call_args_hosted_1785() {
         }
     }
     assert!(red.is_empty(), "\n{}", red.join("\n"));
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE i64-call-args-1785 hosted: {agree} steps agree across {} legs x {} signatures, {calls} host calls matched",
         HOSTED.len(),
         SIGS.len()
-    );
+    ));
     assert_eq!(
         (agree, calls),
         (
@@ -376,10 +376,10 @@ fn i64_call_args_self_contained_1785() {
         }
     }
     assert!(red.is_empty(), "\n{}", red.join("\n"));
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE i64-call-args-1785 self-contained: {agree} steps agree across {} signatures",
         SIGS.len()
-    );
+    ));
     assert_eq!(agree, SIGS.len() * 5);
 }
 
@@ -453,6 +453,8 @@ fn i64_operand_live_across_call_1785() {
         Err(e) => red.push(format!("--cortex-m: {e}")),
     }
     assert!(red.is_empty(), "\n{}", red.join("\n"));
-    println!("ORACLE i64-call-args-1785 live-across-call: {agree} steps agree across 4 legs");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE i64-call-args-1785 live-across-call: {agree} steps agree across 4 legs"
+    ));
     assert_eq!(agree, 4 * steps.len());
 }

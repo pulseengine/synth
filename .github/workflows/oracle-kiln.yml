@@ -139,8 +139,20 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/oracle-kiln.log"
-          SYNTH="$PWD/target/debug/synth" cargo test -p synth-oracle --features exec \
+          # #1848: every `ORACLE ...` summary line is ALSO appended, whole, to
+          # this file (synth_oracle::oracle_line, one O_APPEND write per line).
+          # The ORACLE pins below read it, not "$log": under --nocapture
+          # libtest's stdout (`test NAME ... ok`) interleaves into stderr
+          # lines in the log, which once split a pinned line on a green run.
+          # The `test result:` and `test NAME ... ok` pins still read "$log".
+          oracle_lines="$RUNNER_TEMP/oracle-lines.txt"
+          : > "$oracle_lines"
+          ORACLE_LINES_FILE="$oracle_lines" SYNTH="$PWD/target/debug/synth" \
+            cargo test -p synth-oracle --features exec \
             -- --nocapture 2>&1 | tee "$log"
+          # Fail closed: an unset or unread variable would leave the file
+          # empty and every ORACLE pin below red for the wrong reason; say so.
+          test "$(wc -l < "$oracle_lines")" -ge 50
           # The exact-count pins below (`grep -c ... = N`) count INTEGRATION
           # test binaries (tests/*.rs). Unit-test binaries (`Running unittests
           # src/...`) of new synth-oracle bins also print "N passed" and twice
@@ -153,11 +165,11 @@ jobs:
           test "$(wc -l < "$itlog")" -ge 20
           # NON-VACUITY, EXACT: the artifact's counts (RQ-91-ORACLEKILN). A
           # shrunk probe set or vector list reds here as well as in the test.
-          grep -qx 'ORACLE kiln-probe: 6048 cases agree across 2 legs, 72 trap/trap' "$log"
+          grep -qx 'ORACLE kiln-probe: 6048 cases agree across 2 legs, 72 trap/trap' "$oracle_lines"
           grep -qx 'stress: 32000 concurrent runs of add(2,3), 0 not Values(5)' "$log"
           # RQ-91-X86SKEL (Refs #1741): the x86-64 skeleton against kiln
           # (tests/x86_64_kiln_oracle.rs, unicorn pinned to QEMU64), exact.
-          grep -qx 'ORACLE x86_64-kiln: 877 cases agree' "$log"
+          grep -qx 'ORACLE x86_64-kiln: 877 cases agree' "$oracle_lines"
           # Refs #1830 (tests/multimem_island_guard_1830_oracle.rs): a
           # literal-pool island never lands inside a bounds guard's skip span.
           # Two memories under --safety-bounds software, memory 1 placed and
@@ -165,40 +177,40 @@ jobs:
           # the guards across the LDR(literal) window, on cortex-m4, cortex-m3
           # and cortex-m7dp. EXACT, so a dropped variant or leg reds here.
           # Its result line is "1 passed" (no exact-count pin reads that).
-          grep -qx 'ORACLE island-1830: 2085 calls agree across 3 legs, 297 UDF traps, 33 islands right before a guard skip' "$log"
+          grep -qx 'ORACLE island-1830: 2085 calls agree across 3 legs, 297 UDF traps, 33 islands right before a guard skip' "$oracle_lines"
           # RQ-91-X86ALU (Refs #1741): the x86-64 straight-line integer core
           # against kiln (tests/x86_64_alu_kiln_oracle.rs), exact: 45,379
           # cases over 57 op groups.
-          grep -qx 'ORACLE x86_64-alu i32 arithmetic: 10362 cases agree over 11 ops' "$log"
-          grep -qx 'ORACLE x86_64-alu i32 compares: 9420 cases agree over 10 ops' "$log"
-          grep -qx 'ORACLE x86_64-alu i64 arithmetic: 9526 cases agree over 11 ops' "$log"
-          grep -qx 'ORACLE x86_64-alu i64 compares: 8660 cases agree over 10 ops' "$log"
-          grep -qx 'ORACLE x86_64-alu conversions/select/consts/drop: 7411 cases agree over 15 groups' "$log"
+          grep -qx 'ORACLE x86_64-alu i32 arithmetic: 10362 cases agree over 11 ops' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-alu i32 compares: 9420 cases agree over 10 ops' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-alu i64 arithmetic: 9526 cases agree over 11 ops' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-alu i64 compares: 8660 cases agree over 10 ops' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-alu conversions/select/consts/drop: 7411 cases agree over 15 groups' "$oracle_lines"
           # RQ-91-X86FRAME (Refs #1741): the x86-64 frame, locals, spilled
           # operand stack, division and bit counts against kiln
           # (tests/x86_64_frame_div_kiln_oracle.rs), exact: 21,709 cases in the
           # shaped probes and 2,400 in the random trees. The
           # division lines also pin how many cases TRAP, by cause; each is
           # checked to stop on the right `ud2`.
-          grep -qx 'ORACLE x86_64-frame i32 division: 5736 cases agree over 4 ops, 460 divide-by-zero and 11 overflow traps on their ud2' "$log"
-          grep -qx 'ORACLE x86_64-frame i64 division: 5112 cases agree over 4 ops, 388 divide-by-zero and 8 overflow traps on their ud2' "$log"
-          grep -qx 'ORACLE x86_64-frame bit counts: 7806 cases agree over 6 ops' "$log"
-          grep -qx 'ORACLE x86_64-frame locals: 1763 cases agree over 7 groups' "$log"
-          grep -qx 'ORACLE x86_64-frame spills: 1292 cases agree over 2 groups' "$log"
+          grep -qx 'ORACLE x86_64-frame i32 division: 5736 cases agree over 4 ops, 460 divide-by-zero and 11 overflow traps on their ud2' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-frame i64 division: 5112 cases agree over 4 ops, 388 divide-by-zero and 8 overflow traps on their ud2' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-frame bit counts: 7806 cases agree over 6 ops' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-frame locals: 1763 cases agree over 7 groups' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-frame spills: 1292 cases agree over 2 groups' "$oracle_lines"
           # The cold reviewer's random-tree cross-check, committed: kiln, the
           # emulated code and a Rust evaluator, three ways.
-          grep -qx 'ORACLE x86_64-frame random trees: 2400 cases agree over 60 modules, 1064 traps on ud2' "$log"
+          grep -qx 'ORACLE x86_64-frame random trees: 2400 cases agree over 60 modules, 1064 traps on ud2' "$oracle_lines"
           # RQ-91-X86CTRL (Refs #1741): x86-64 structured control flow against
           # kiln (tests/x86_64_ctrlflow_kiln_oracle.rs), exact: 1,327 shaped
           # cases, each also checked against the value (or the ud2) computed
           # in the test, and 2,560 cases of 40 seeded random modules (5 free-form + 3 shaped functions each).
-          grep -qx 'ORACLE x86_64-ctrl loops: 295 cases agree over 6 probes' "$log"
-          grep -qx 'ORACLE x86_64-ctrl blocks and ifs: 550 cases agree over 8 probes' "$log"
-          grep -qx 'ORACLE x86_64-ctrl br out of nested loops: 129 cases agree over 2 probes' "$log"
-          grep -qx 'ORACLE x86_64-ctrl br_table: 170 cases agree over 6 probes, every index and 4 out-of-range' "$log"
-          grep -qx 'ORACLE x86_64-ctrl unreachable: 50 cases agree, 27 traps each on its own ud2' "$log"
-          grep -qx 'ORACLE x86_64-ctrl pinned shapes: 133 cases agree over 19 exports, each its exact value' "$log"
-          grep -qx 'ORACLE x86_64-ctrl random programs: 2560 cases agree over 40 modules, 177 traps on ud2' "$log"
+          grep -qx 'ORACLE x86_64-ctrl loops: 295 cases agree over 6 probes' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-ctrl blocks and ifs: 550 cases agree over 8 probes' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-ctrl br out of nested loops: 129 cases agree over 2 probes' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-ctrl br_table: 170 cases agree over 6 probes, every index and 4 out-of-range' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-ctrl unreachable: 50 cases agree, 27 traps each on its own ud2' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-ctrl pinned shapes: 133 cases agree over 19 exports, each its exact value' "$oracle_lines"
+          grep -qx 'ORACLE x86_64-ctrl random programs: 2560 cases agree over 40 modules, 177 traps on ud2' "$oracle_lines"
           # The four x86-64 test binaries report 12 (the skeleton oracle, two
           # added by RQ-91-X86FRAME for the runner's store checks), 10 (the
           # integer-core oracle), 18 (the frame and division oracle) and 11
@@ -226,50 +238,51 @@ jobs:
           # (Refs #1254): +1, the `value` memory-image unit test. RQ-91-X86SKEL
           # / X86ALU / X86FRAME (Refs #1741): +3, the x86-64 trap judge and
           # runner units (31 measured on the tree restacked onto d8fc1b3f).
-          grep -qE '^test result: ok\. 31 passed; 0 failed' "$log"
+          # #1848: +1, the `oracle_line` concurrent-writer unit test (32).
+          grep -qE '^test result: ok\. 32 passed; 0 failed' "$log"
           grep -qE '^test result: ok\. 3 passed; 0 failed' "$log"
           grep -qE '^test result: ok\. 1 passed; 0 failed' "$log"
           # Refs #1754 (tests/select_home_alias_1754.rs): select must not
           # overwrite a register still on the operand stack. Four
           # direct-selector legs and the optimized-path control, plus the
           # routing witness and the frozen pre-fix bytes that must stay red.
-          grep -qx 'ORACLE select-1754: 880 cases agree across 5 legs' "$log"
+          grep -qx 'ORACLE select-1754: 880 cases agree across 5 legs' "$oracle_lines"
           grep -qE '^test result: ok\. 3 passed; 0 failed' "$log"
           # tests/i64_udiv_fastpath_oracle.rs: the 32-bit fast path of the
           # Thumb-2 i64.div_u / i64.rem_u expansions against kiln on five
           # legs, and the instruction-budget test that is red on the
           # loop-only expansion (a 32-bit pair must return within 200
           # instructions; a wide pair must not).
-          grep -qx 'ORACLE i64-udiv-fastpath: 6875 cases agree across 5 legs, 250 divide-by-zero traps, 1820 with both high words zero' "$log"
-          grep -qx 'ORACLE i64-udiv-fastpath budget: 10 of 10 32-bit pairs return within 200 instructions, 4 of 4 wide pairs exhaust it' "$log"
+          grep -qx 'ORACLE i64-udiv-fastpath: 6875 cases agree across 5 legs, 250 divide-by-zero traps, 1820 with both high words zero' "$oracle_lines"
+          grep -qx 'ORACLE i64-udiv-fastpath budget: 10 of 10 32-bit pairs return within 200 instructions, 4 of 4 wide pairs exhaust it' "$oracle_lines"
           awk '/Running.*tests\/i64_udiv_fastpath_oracle\.rs/{f=1} f&&/^test result:/{print; exit}' "$log" \
             | grep -qE '^test result: ok\. 2 passed; 0 failed'
           # #1745: the LIBRARY entry point, `Backend::compile_module`, on all
           # three backends (no `synth` binary is involved), the paired
           # `compile_function` control, and the AArch64 runner's guards.
-          grep -qx 'ORACLE 1745 a64 compile_module: 54 of 54 cases agree' "$log"
-          grep -qx 'ORACLE 1745 a64 compile_function (control): 54 of 54 cases agree' "$log"
-          grep -qx 'ORACLE 1745 a64 stale caller config: 27 of 27 cases agree' "$log"
-          grep -qx 'ORACLE 1745 arm compile_module: 135 of 135 cases agree' "$log"
-          grep -qx 'ORACLE 1745 arm vfp compile_module: 15 of 15 cases agree' "$log"
-          grep -qx 'ORACLE 1745 rv32 compile_module: 39 of 39 cases agree, 2 refused' "$log"
+          grep -qx 'ORACLE 1745 a64 compile_module: 54 of 54 cases agree' "$oracle_lines"
+          grep -qx 'ORACLE 1745 a64 compile_function (control): 54 of 54 cases agree' "$oracle_lines"
+          grep -qx 'ORACLE 1745 a64 stale caller config: 27 of 27 cases agree' "$oracle_lines"
+          grep -qx 'ORACLE 1745 arm compile_module: 135 of 135 cases agree' "$oracle_lines"
+          grep -qx 'ORACLE 1745 arm vfp compile_module: 15 of 15 cases agree' "$oracle_lines"
+          grep -qx 'ORACLE 1745 rv32 compile_module: 39 of 39 cases agree, 2 refused' "$oracle_lines"
           grep -qE '^test result: ok\. 13 passed; 0 failed' "$log"
           # #1450: the multi-result refusal's EXECUTED control. The single-
           # result twins of the refused export agree with kiln on cortex-m4
           # and rv32imac, and the refusal itself is seen on both.
-          grep -qx 'ORACLE multi-result-1450: 56 single-result control cases agree across 2 legs' "$log"
+          grep -qx 'ORACLE multi-result-1450: 56 single-result control cases agree across 2 legs' "$oracle_lines"
           grep -qE '^test result: ok\. 3 passed; 0 failed' "$log"
           # The import call boundary (Refs #1696, #1755, #1699, #1758):
           # DEFAULT-flags objects of import-carrying modules for cortex-m4,
           # cortex-m3 and cortex-m7dp, linked against clobbering host stubs
           # and executed against kiln. EXACT counts, so a leg or a step that
           # silently drops reds here as well as in the test.
-          grep -qx 'ORACLE import-boundary #1696: 60 steps agree across 3 legs, 60 host calls matched' "$log"
-          grep -qx 'ORACLE import-boundary #1755: 63 steps agree across 3 legs, 78 host calls matched' "$log"
-          grep -qx 'ORACLE import-boundary #1699: 33 steps agree across 3 legs, 33 host calls matched' "$log"
-          grep -qx 'ORACLE import-boundary #1758: 60 steps agree across 3 legs x 2 embedders, 6 host calls matched' "$log"
-          grep -qx 'ORACLE import-boundary control: 186 steps agree across 3 --relocatable legs, 174 host calls matched' "$log"
-          grep -qx 'ORACLE import-boundary structural: 12 default-flags objects are byte-identical to --relocatable' "$log"
+          grep -qx 'ORACLE import-boundary #1696: 60 steps agree across 3 legs, 60 host calls matched' "$oracle_lines"
+          grep -qx 'ORACLE import-boundary #1755: 63 steps agree across 3 legs, 78 host calls matched' "$oracle_lines"
+          grep -qx 'ORACLE import-boundary #1699: 33 steps agree across 3 legs, 33 host calls matched' "$oracle_lines"
+          grep -qx 'ORACLE import-boundary #1758: 60 steps agree across 3 legs x 2 embedders, 6 host calls matched' "$oracle_lines"
+          grep -qx 'ORACLE import-boundary control: 186 steps agree across 3 --relocatable legs, 174 host calls matched' "$oracle_lines"
+          grep -qx 'ORACLE import-boundary structural: 12 default-flags objects are byte-identical to --relocatable' "$oracle_lines"
           grep -qE '^test result: ok\. 13 passed; 0 failed' "$log"
           # v0.92 batch 1: two test binaries report 13 (compile_module_1745,
           # import_boundary_oracle) and nine report 3 (select_home_alias_1754,
@@ -292,9 +305,9 @@ jobs:
           # result line is one of the five "3 passed" above. The same fix turned
           # three rows of the #1745 RV32 leg from refused or skipped into
           # executed (30 of 30 with 4 refused became 39 of 39 with 2).
-          grep -qx 'ORACLE zero-init-1762: 300 cases agree across 5 legs' "$log"
-          grep -qx 'ORACLE zero-init-1762 \[rv32imac\]: 0 of 60 wrong; wrong values: \[\]; refused: \[\]' "$log"
-          grep -qx 'ORACLE zero-init-1762 rv32 float twins: 2 of 2 byte-identical to the integer twin' "$log"
+          grep -qx 'ORACLE zero-init-1762: 300 cases agree across 5 legs' "$oracle_lines"
+          grep -qx 'ORACLE zero-init-1762 \[rv32imac\]: 0 of 60 wrong; wrong values: \[\]; refused: \[\]' "$oracle_lines"
+          grep -qx 'ORACLE zero-init-1762 rv32 float twins: 2 of 2 byte-identical to the integer twin' "$oracle_lines"
           # v0.92 batch 2, Refs #1763 (tests/float_local_file_1763.rs): on
           # AArch64 a float local is read and written in the FP register
           # file, so a function returning one writes v0. 25 shapes on
@@ -307,11 +320,11 @@ jobs:
           # binaries that report 4 passed with none ignored (the other is
           # rv32_reach_oracle, below; the RV32 ISA profile oracle reports 4
           # passed, 1 ignored; pinned below).
-          grep -qx 'ORACLE float-local-1763: 202 cases agree across 3 legs' "$log"
-          grep -qx 'ORACLE float-local-1763 a64 spec exports: 6 of 6 cases agree' "$log"
+          grep -qx 'ORACLE float-local-1763: 202 cases agree across 3 legs' "$oracle_lines"
+          grep -qx 'ORACLE float-local-1763 a64 spec exports: 6 of 6 cases agree' "$oracle_lines"
           test "$(grep -cE '^test result: ok\. 4 passed; 0 failed; 0 ignored' "$itlog")" = 2
-          grep -qx 'ORACLE float-local-1763 \[a64\]: 0 of 94 wrong; wrong values: \[\]; refused: \[\]' "$log"
-          grep -qx 'ORACLE float-local-1763 a64 call argument: refused (argument 0 is a float)' "$log"
+          grep -qx 'ORACLE float-local-1763 \[a64\]: 0 of 94 wrong; wrong values: \[\]; refused: \[\]' "$oracle_lines"
+          grep -qx 'ORACLE float-local-1763 a64 call argument: refused (argument 0 is a float)' "$oracle_lines"
           # v0.92 batch 2, Refs #1761 (tests/wast_merge_call_binding_1761.rs):
           # on a multi-module .wast a call binds within its own module. Five
           # fixtures: 7 steps each, linked and EXECUTED on cortex-m4 and
@@ -322,16 +335,16 @@ jobs:
           # must REFUSE the four fixtures with an import call and bind the
           # fifth. One of the two test binaries that report 5 passed (the
           # other is tests/aarch64_embedder_protects_kiln_oracle.rs, below).
-          grep -qx 'ORACLE wast-merge-1761 execution: 98 steps agree across 14 objects, 48 host calls matched' "$log"
-          grep -qx 'ORACLE wast-merge-1761 structure: 47 call sites bound to their own module across 20 objects' "$log"
-          grep -qx 'ORACLE wast-merge-1761 a64: 4 fixtures with an import call refused, 1 call site bound in the fixture without one' "$log"
-          grep -qx 'ORACLE wast-merge-1761 control: 28 steps agree and 5 import call sites are bound on single-module input' "$log"
+          grep -qx 'ORACLE wast-merge-1761 execution: 98 steps agree across 14 objects, 48 host calls matched' "$oracle_lines"
+          grep -qx 'ORACLE wast-merge-1761 structure: 47 call sites bound to their own module across 20 objects' "$oracle_lines"
+          grep -qx 'ORACLE wast-merge-1761 a64: 4 fixtures with an import call refused, 1 call site bound in the fixture without one' "$oracle_lines"
+          grep -qx 'ORACLE wast-merge-1761 control: 28 steps agree and 5 import call sites are bound on single-module input' "$oracle_lines"
           test "$(grep -cE '^test result: ok\. 5 passed; 0 failed' "$itlog")" = 2
           # RQ-91-M0I32 (#1301): the ARMv6-M i32 lowering on the Cortex-M0 model.
           # The two shapes pinned wrong for #1754 are accepted probes since the
           # fix (RQ-92-WDGTHIN: 0 of 216 vectors wrong each), inside these counts.
-          grep -qx 'ORACLE armv6m-i32: 106 of 106 probes accepted, 18 of 18 decline probes declined, on 2 targets' "$log"
-          grep -qx 'ORACLE armv6m-i32: 19412 cases agree on the Cortex-M0 model, 19370 value comparisons, 21 trap/trap' "$log"
+          grep -qx 'ORACLE armv6m-i32: 106 of 106 probes accepted, 18 of 18 decline probes declined, on 2 targets' "$oracle_lines"
+          grep -qx 'ORACLE armv6m-i32: 19412 cases agree on the Cortex-M0 model, 19370 value comparisons, 21 trap/trap' "$oracle_lines"
           # tests/armv6m_i32_oracle.rs is the only test binary that reports 6
           # passed (its KNOWN_1754 test is gone; measured on the tree restacked
           # onto v0.92 batch 2).
@@ -340,13 +353,13 @@ jobs:
           # and to function imports, linked against host stubs and executed on
           # the Cortex-M0 model against kiln. These two oracles are the M0 row's
           # L2 differentials: scripts/support_level_check.py reads these greps.
-          grep -qx 'ORACLE armv6m-call: 32 of 32 call probes accepted, 5 of 5 decline probes declined, on 2 targets' "$log"
-          grep -qx 'ORACLE armv6m-call structural: 4 default-flags objects are byte-identical to --relocatable' "$log"
-          grep -qx 'ORACLE armv6m-call decode: 594 halfwords, all ARMv6-M, 54 BL' "$log"
-          grep -qx 'ORACLE armv6m-call: 484 steps agree on the Cortex-M0 model across 2 targets, 638 host calls matched' "$log"
+          grep -qx 'ORACLE armv6m-call: 32 of 32 call probes accepted, 5 of 5 decline probes declined, on 2 targets' "$oracle_lines"
+          grep -qx 'ORACLE armv6m-call structural: 4 default-flags objects are byte-identical to --relocatable' "$oracle_lines"
+          grep -qx 'ORACLE armv6m-call decode: 594 halfwords, all ARMv6-M, 54 BL' "$oracle_lines"
+          grep -qx 'ORACLE armv6m-call: 484 steps agree on the Cortex-M0 model across 2 targets, 638 host calls matched' "$oracle_lines"
           # Cold review F4: calls between functions of the object are held to
           # AAPCS by the harness (R4-R11 compared, R2/R3/R12 clobbered on return).
-          grep -qx 'ORACLE armv6m-call internal: 3 of 4 callees that lose R4 are caught by the internal-call check, 1 equivalent, 53 internal returns checked' "$log"
+          grep -qx 'ORACLE armv6m-call internal: 3 of 4 callees that lose R4 are caught by the internal-call check, 1 equivalent, 53 internal returns checked' "$oracle_lines"
           # tests/armv6m_call_oracle.rs is the only test binary that reports 9
           # passed (measured on the tree restacked onto v0.92 batch 2).
           test "$(grep -cE '^test result: ok\. 9 passed; 0 failed' "$itlog")" = 1
@@ -363,9 +376,9 @@ jobs:
           # spec-execution oracle once it compiled; the i32-argument twin
           # `mulcall` was a silent miscompile on d6fff037). Its result line is
           # a sixth "3 passed".
-          grep -qx 'ORACLE i64-call-args-1785 hosted: 400 steps agree across 4 legs x 10 signatures, 200 host calls matched' "$log"
-          grep -qx 'ORACLE i64-call-args-1785 self-contained: 50 steps agree across 10 signatures' "$log"
-          grep -qx 'ORACLE i64-call-args-1785 live-across-call: 40 steps agree across 4 legs' "$log"
+          grep -qx 'ORACLE i64-call-args-1785 hosted: 400 steps agree across 4 legs x 10 signatures, 200 host calls matched' "$oracle_lines"
+          grep -qx 'ORACLE i64-call-args-1785 self-contained: 50 steps agree across 10 signatures' "$oracle_lines"
+          grep -qx 'ORACLE i64-call-args-1785 live-across-call: 40 steps agree across 4 legs' "$oracle_lines"
           # P3-BUILTINS I0, Refs #1046 / #1786 (tests/embedder_runs_start_oracle.rs):
           # `--embedder-runs-start` defines the start function as
           # `__synth_start`; the hosted harness calls it once (the embedder's
@@ -375,10 +388,10 @@ jobs:
           # cortex-m7dp. Two potency tests: the object without the symbol is
           # refused, and the symbol pointed at another function disagrees.
           # Its result line is a seventh "3 passed".
-          grep -qE '(^|\.\.\. )ORACLE embedder-runs-start: 21 steps agree with kiln across 3 targets$' "$log"
+          grep -qx 'ORACLE embedder-runs-start: 21 steps agree with kiln across 3 targets' "$oracle_lines"
           # RQ-91-RV32ISA: 4 profiles with M x 14 probes + rv32i x 7 base
           # probes, x 100 vectors; rv32i refuses the 7 M probes.
-          grep -qE '(^|\.\.\. )ORACLE rv32-isa: 6300 cases agree across 5 profiles, 7 M functions refused$' "$log"
+          grep -qx 'ORACLE rv32-isa: 6300 cases agree across 5 profiles, 7 M functions refused' "$oracle_lines"
           # 4 run; the corpus leg needs gale's (unvendored) drivers and is
           # #[ignore]d, so it is reported, never counted as a pass (review 12 F3).
           test "$(grep -cE '^test result: ok\. 4 passed; 0 failed; 1 ignored' "$itlog")" = 1
@@ -390,12 +403,12 @@ jobs:
           # accesses trap under software. #1724: a call in
           # a control frame with values pending beneath its arguments, host
           # stubs clobbering every caller-saved register. Plus one potency test (4 tests).
-          grep -qE '(^|\.\.\. )ORACLE rv32-reach-1254: 1771 cases agree across 3 bounds modes$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE rv32-reach-1254 software: 133 functions, 417 in-bounds agree, 520 trap/trap$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE rv32-reach-1724: 200 cases agree over 25 functions, 158 host calls matched$' "$log"
+          grep -qx 'ORACLE rv32-reach-1254: 1771 cases agree across 3 bounds modes' "$oracle_lines"
+          grep -qx 'ORACLE rv32-reach-1254 software: 133 functions, 417 in-bounds agree, 520 trap/trap' "$oracle_lines"
+          grep -qx 'ORACLE rv32-reach-1724: 200 cases agree over 25 functions, 158 host calls matched' "$oracle_lines"
           # The cold review's 19 further #1724 shapes (values below the frame,
           # loops, a defined callee, slot sharing with i64 div_u, locals).
-          grep -qE '(^|\.\.\. )ORACLE rv32-reach-1724-review: 171 cases agree over 19 functions, 177 host calls matched$' "$log"
+          grep -qx 'ORACLE rv32-reach-1724-review: 171 cases agree over 19 functions, 177 host calls matched' "$oracle_lines"
           # Its result line is the second "4 passed; 0 failed; 0 ignored"
           # pinned above (float_local_1763 is the first).
           # VCR-RA-003 RV32 local homes (tests/rv32_local_home_redef_ra003.rs):
@@ -408,7 +421,7 @@ jobs:
           # the local's second store off its home and must be caught on every
           # vector that can tell. One of the three test binaries that report 2
           # passed (local_export_1726_oracle below is the other).
-          grep -qE '(^|\.\.\. )ORACLE rv32-local-home-ra003: 97 cases agree over 7 functions, 42 host calls matched$' "$log"
+          grep -qx 'ORACLE rv32-local-home-ra003: 97 cases agree over 7 functions, 42 host calls matched' "$oracle_lines"
           # Refs #1726 (tests/local_export_1726_oracle.rs): `--local-export
           # cabi_realloc` binds that export LOCAL; the GLOBAL export that calls
           # it internally runs a 5-call sequence through linear memory against
@@ -416,7 +429,7 @@ jobs:
           # byte-identical to the compile without the flag. Potency: a LOCAL
           # body with another heap base disagrees on every step. The second
           # "2 passed"; tests/i64_udiv_fastpath_oracle.rs is the third.
-          grep -qE '(^|\.\.\. )ORACLE local-export: 10 steps agree with kiln across 2 targets$' "$log"
+          grep -qx 'ORACLE local-export: 10 steps agree with kiln across 2 targets' "$oracle_lines"
           # tests/rv32_i64_load_narrow_oracle.rs (rv32-i64-load-narrow): the six
           # `i64.load{8,16,32}_{s,u}` and the three `i64.store{8,16,32}` against
           # kiln on RV32, whole i64 result and linear memory byte for byte, at
@@ -424,8 +437,8 @@ jobs:
           # first out-of-bounds address, under none/software/mask. The FOURTH
           # binary that reports "2 passed" (2 loads+stores tests), so the count
           # pin below moved 3 -> 4.
-          grep -qE '(^|\.\.\. )ORACLE rv32-i64-load-narrow: 360 cases agree across 3 bounds modes$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE rv32-i64-store-narrow: 180 cases agree across 3 bounds modes$' "$log"
+          grep -qx 'ORACLE rv32-i64-load-narrow: 360 cases agree across 3 bounds modes' "$oracle_lines"
+          grep -qx 'ORACLE rv32-i64-store-narrow: 180 cases agree across 3 bounds modes' "$oracle_lines"
           test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 4
           # RQ-91-WRONGCODECENSUS (Refs #1741; tests/wrong_code_census.rs):
           # the wrong-code census measured every exec, arm64 and structural row
@@ -450,7 +463,7 @@ jobs:
           # overlapping d > s probes, and a reference that writes one byte
           # before trapping disagrees on all 13 trapping bulk steps. Its
           # result line is the eighth "3 passed" above.
-          grep -qE '(^|\.\.\. )ORACLE aarch64-kiln bulk-memory: 124 steps agree across 35 probes, 15 traps$' "$log"
+          grep -qx 'ORACLE aarch64-kiln bulk-memory: 124 steps agree across 35 probes, 15 traps' "$oracle_lines"
           grep -qx 'test forward_only_copy_is_caught ... ok' "$log"
           grep -qx 'test a_write_before_the_trap_is_caught ... ok' "$log"
           # v0.92 plan B step 2 (tests/aarch64_data_segments_kiln_oracle.rs):
@@ -465,7 +478,7 @@ jobs:
           # reference with the segments in reversed order (first-wins)
           # disagrees on exactly the 2 probes whose overlaps differ. Its
           # result line is the ninth "3 passed" above.
-          grep -qE '(^|\.\.\. )ORACLE aarch64-kiln data-segments: 8615 steps agree across 5 probes, each after __synth_init_memory on zeroed memory$' "$log"
+          grep -qx 'ORACLE aarch64-kiln data-segments: 8615 steps agree across 5 probes, each after __synth_init_memory on zeroed memory' "$oracle_lines"
           grep -qx 'test skipping_the_copy_is_caught ... ok' "$log"
           grep -qx 'test first_wins_is_caught ... ok' "$log"
           # RQ-92-EMBEDPROT (Refs #1811, tests/aarch64_embedder_protects_kiln_oracle.rs):
@@ -479,11 +492,11 @@ jobs:
           # minus its guards is the flag object word for word. Potency: a 32-bit
           # offset add and a sign-extending base add are each caught. Its result
           # line is the second "5 passed" above.
-          grep -qE '(^|\.\.\. )ORACLE aarch64-kiln embedder-protects: 22 in-bounds steps agree on the embedder-protects object, memory compared after each$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64-kiln embedder-protects: 22 in-bounds steps agree on the default object, memory compared after each$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: 10 OOB accesses fault at x28 \+ zext\(addr\) \+ offset with nothing written; the default object traps on all 10 \(kiln agrees\)$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: the widest access at the highest address and offset spans x28\+0x1fffffffe\.\.=x28\+0x200000005, the last byte of the 8589934598-byte window$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 embedder-protects: 10 straight-line functions = default minus 7 cmp guards and 3 always-trap brk; 3 more byte-identical$' "$log"
+          grep -qx 'ORACLE aarch64-kiln embedder-protects: 22 in-bounds steps agree on the embedder-protects object, memory compared after each' "$oracle_lines"
+          grep -qx 'ORACLE aarch64-kiln embedder-protects: 22 in-bounds steps agree on the default object, memory compared after each' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 embedder-protects: 10 OOB accesses fault at x28 + zext(addr) + offset with nothing written; the default object traps on all 10 (kiln agrees)' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 embedder-protects: the widest access at the highest address and offset spans x28+0x1fffffffe\.\.=x28+0x200000005, the last byte of the 8589934598-byte window' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 embedder-protects: 10 straight-line functions = default minus 7 cmp guards and 3 always-trap brk; 3 more byte-identical' "$oracle_lines"
           grep -qx 'test a_wrapping_or_sign_extending_address_is_caught ... ok' "$log"
           # Refs #1826 (tests/aarch64_memory_4gib_1826_oracle.rs): a 65536-page
           # (4 GiB) memory 0 on AArch64, sized exactly (it was a saturated u32,
@@ -496,12 +509,12 @@ jobs:
           # --func-name, and a 65535-page control. Potency: an explicit
           # one-byte-short limit fails exactly 14 of 27 cases. Its result line
           # is the only "8 passed".
-          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 cli default: 27 cases match the spec on a 65536-page memory$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 compile_module: 27 cases match the spec on a 65536-page memory$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 embedder-protects: 27 cases match the spec on a 65536-page memory$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 control: 27 cases match the spec on a 65535-page memory$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 single-function: 7 cases match the spec$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 data: a segment ships; one reaching byte 0xFFFFFFFF is refused by name on 3 paths$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 potency: a one-byte-short limit fails 14 of 27 cases$' "$log"
-          grep -qE '(^|\.\.\. )ORACLE aarch64 4gib-1826 library: a caller.s 65536-byte figure stays 1 page$' "$log"
+          grep -qx 'ORACLE aarch64 4gib-1826 cli default: 27 cases match the spec on a 65536-page memory' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 4gib-1826 compile_module: 27 cases match the spec on a 65536-page memory' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 4gib-1826 embedder-protects: 27 cases match the spec on a 65536-page memory' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 4gib-1826 control: 27 cases match the spec on a 65535-page memory' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 4gib-1826 single-function: 7 cases match the spec' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 4gib-1826 data: a segment ships; one reaching byte 0xFFFFFFFF is refused by name on 3 paths' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 4gib-1826 potency: a one-byte-short limit fails 14 of 27 cases' "$oracle_lines"
+          grep -qx 'ORACLE aarch64 4gib-1826 library: a caller'\''s 65536-byte figure stays 1 page' "$oracle_lines"
           test "$(grep -cE '^test result: ok\. 8 passed; 0 failed' "$itlog")" = 1
