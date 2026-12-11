@@ -3526,7 +3526,7 @@
           "@@//crates/synth-frontend/Cargo.toml": "8789ee34131713af5e564eafe5fffadb09417fca2255c43ef92f28eee4e5f38c",
           "@@//crates/synth-wit/Cargo.toml": "e26ec0f9b4e0a7e10d5756a9fee1a0f97d9cb8f50384c16969993d33c1fdcf63",
           "@@//crates/synth-abi/Cargo.toml": "c45b9af6e0aa2144d893ecf2c3702a7fac58b33d068eb80c5a5d5f6f09941c54",
-          "@@//crates/synth-oracle/Cargo.toml": "daabf70ca635fef0612049ca60de8f86b8247ae2e1ea5be8a43ed83b4a0e2bfd",
+          "@@//crates/synth-oracle/Cargo.toml": "561a86f18209ea6a8e6c525e5803a3208ed9140661c9e3d5c2e3627a7a1ee81c",
           "@@//crates/synth-analysis/Cargo.toml": "9aa3d2e0eaf2c101ba92fc95aea7752c4b2e24c4e39e96b1d41e39e34a1b9dc9",
           "@@//crates/synth-memory/Cargo.toml": "88abe117c7913c305afa88f1008635169c7b49e9f33407ec3aa949641edbb47b",
           "@@//Cargo.lock": "4c189142319b2c90696b31aa51ad7c9d6bb4a615690f652f36c0fd5dcf370052",

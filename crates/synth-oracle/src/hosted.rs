@@ -78,8 +78,9 @@ use crate::emulate::{
 use crate::reference::{HostCall, HostFn, Imports};
 use crate::synth::{CompiledObject, Machine, R_ARM_ABS32, R_ARM_THM_CALL, patch_thm_call};
 use crate::value::{
-    FuncImport, Signature, ValType, WasmValue, export_signature, function_imports,
-    memory_initial_bytes_all, memory0_initial_bytes, start_function, uninstantiated_state_with,
+    FuncImport, Signature, ValType, WasmValue, export_signature, funcref_table_image,
+    function_imports, memory_initial_bytes_all, memory0_initial_bytes, start_function,
+    uninstantiated_state_opts,
 };
 
 /// The symbol `synth compile --embedder-runs-start` defines for the module's
@@ -112,6 +113,8 @@ pub struct HostConfig {
     /// Extra zero-filled RAM `(base, len)`, both 4 KiB aligned: memory an
     /// embedder's board has that is NOT the module's linear memory.
     pub ram: Vec<(u32, u32)>,
+    /// Write the module's funcref tables at R11 (see [`Self::funcref_tables`]).
+    pub funcref_tables: bool,
     raw: Vec<(String, RawStub)>,
     /// `(k, base)`: where memory k >= 1 is placed.
     memories: Vec<(u32, u32)>,
@@ -124,6 +127,7 @@ impl HostConfig {
             budget: 1_000_000,
             linmem_base,
             ram: Vec::new(),
+            funcref_tables: false,
             raw: Vec::new(),
             memories: Vec::new(),
         }
@@ -132,6 +136,19 @@ impl HostConfig {
     /// Also map `len` bytes of zero-filled RAM at `base`.
     pub fn ram(mut self, base: u32, len: u32) -> Self {
         self.ram.push((base, len));
+        self
+    }
+
+    /// Play the embedder's table step (Refs #1785): write the module's funcref
+    /// tables as raw Thumb code pointers (`func_N`'s address | 1, null = 0)
+    /// at `R11 + 0`, the #650 layout `docs/embedder-abi-relocatable-arm.md`
+    /// names, so `call_indirect` dispatches. A module without a memory gets
+    /// one zero-filled page at `linmem_base` for the region. The tables then
+    /// alias linear memory's first words, as that document says they do;
+    /// memory is not compared. What [`funcref_table_image`] refuses is
+    /// refused here too.
+    pub fn funcref_tables(mut self) -> Self {
+        self.funcref_tables = true;
         self
     }
 
@@ -275,7 +292,9 @@ impl Hosted {
         let start = start_function(wasm).map_err(EmuError::Abi)?;
         let runs_start = start.is_some() && obj.func(START_SYMBOL).is_some_and(|f| f.global);
         let sizes = memory_initial_bytes_all(wasm).map_err(EmuError::Abi)?;
-        if let Some(what) = uninstantiated_state_with(wasm, runs_start).map_err(EmuError::Abi)? {
+        if let Some(what) = uninstantiated_state_opts(wasm, runs_start, cfg.funcref_tables)
+            .map_err(EmuError::Abi)?
+        {
             // Memory k >= 1 is state this harness CAN set up, when the test
             // placed every one of them.
             let placed = (1..sizes.len() as u32).all(|k| cfg.memories.iter().any(|m| m.0 == k));
@@ -453,6 +472,45 @@ impl Hosted {
                 (bytes32, cfg.linmem_base)
             }
             None => (0, LINMEM_UNMAPPED),
+        };
+        // The embedder's table step (`HostConfig::funcref_tables`).
+        let r11 = match funcref_table_image(wasm).map_err(EmuError::Abi)? {
+            Some(slots) if cfg.funcref_tables => {
+                let r11 = if r11 == LINMEM_UNMAPPED {
+                    uc(
+                        emu.mem_map(
+                            u64::from(cfg.linmem_base),
+                            page_up((slots.len() as u64 * 4).max(1)),
+                            Prot::READ | Prot::WRITE,
+                        ),
+                        "map the funcref table region",
+                    )?;
+                    cfg.linmem_base
+                } else {
+                    r11
+                };
+                let mut words = Vec::with_capacity(slots.len() * 4);
+                for s in &slots {
+                    let w = match s {
+                        None => 0u32,
+                        Some(f) => {
+                            let sym = obj.func(&format!("func_{f}")).ok_or_else(|| {
+                                EmuError::NoSymbol(format!(
+                                    "func_{f} (a funcref table slot names function {f})"
+                                ))
+                            })?;
+                            (TEXT_BASE + sym.offset) as u32 | 1
+                        }
+                    };
+                    words.extend_from_slice(&w.to_le_bytes());
+                }
+                uc(
+                    emu.mem_write(u64::from(r11), &words),
+                    "write funcref tables",
+                )?;
+                r11
+            }
+            _ => r11,
         };
         for &(k, base) in &cfg.memories {
             let len = page_up(sizes[k as usize]);

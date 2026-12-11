@@ -297,12 +297,38 @@ one package.
 
 `release-npm.yml` runs after `release.yml` succeeds, resolves the version from
 the tag, pins `npm/package.json`'s `version` to it (so no manual bump is
-needed in the release commit), and runs `npm publish`. It requires the
-`NPM_TOKEN` repo secret to be a classic **Automation** token (or a granular
-token with read-write on `@pulseengine/*`); a classic *Publish* token fails
-under the org's 2FA-on-publish with `EOTP`. A preflight `npm whoami` step fails
-loud + early if the token is wrong. Backfill a missed release with the manual
-`workflow_dispatch` (pass the existing tag).
+needed in the release commit), and runs `npm stage publish`. That puts the
+version in npm's **staging area**; it is not installable until a maintainer
+approves it.
+
+**Approve the staged version (a person, with 2FA), once per release:**
+
+- on npmjs.com: the package page, **Staged Packages** tab, **Approve**; or
+- in a logged-in shell (npm 11.15.0 or later):
+  `npm stage list @pulseengine/synth`, then `npm stage approve <stage-id>`.
+
+Why staged: the last successful run published 0.69.0 on 2026-09-18 (#1460).
+The 18 failed runs from 2026-09-22 to 2026-10-22 stopped at the `npm whoami`
+preflight (the token no longer authenticated). The token was replaced that
+day, and the 5 failed runs since authenticate and then fail at `npm publish`
+with `E403 ... This token can only publish to a staging area. Run npm stage
+publish to publish this version, then approve it. (E_STAGE_REQUIRED)`.
+`NPM_TOKEN` is now a granular token with the
+"Read and write (stage only)" permission, which npm rejects for a direct
+publish. Legacy (classic) tokens no longer exist, and npm's token
+documentation says direct publishing with a granular token is removed in
+January 2027, so the workflow stages instead of asking for a wider token.
+
+Requirements: Node 22.14.0 or later and npm 11.15.0 or later (the workflow
+uses Node 24 and checks the npm version first). A preflight `npm whoami` step
+fails loud + early if the token cannot authenticate. Backfill a missed release
+with the manual `workflow_dispatch` (pass the existing tag), then approve it
+the same way.
+
+The unattended alternative is npm trusted publishing (OIDC): a trusted
+publisher for `pulseengine/synth` + `release-npm.yml` whose allowed actions
+include `npm publish`, `id-token: write` on the job, and no token on the
+publish step. This workflow does not use it.
 
 ### Publishing (manual fallback)
 
@@ -314,7 +340,7 @@ cd npm
 npm version 0.3.1 --no-git-tag-version   # match the release tag (bare semver)
 npm test                                 # platform->tarball mapping unit tests
 npm pack --dry-run                        # sanity-check the file list
-npm publish --access public               # requires NPM_TOKEN / npm login
+npm publish --access public               # a logged-in maintainer; prompts for 2FA
 ```
 
 Then smoke-test: `npx @pulseengine/synth@0.3.1 --version` on macOS and Linux.
@@ -323,8 +349,11 @@ Then smoke-test: `npx @pulseengine/synth@0.3.1 --version` on macOS and Linux.
 
 Add to the post-workflow checks below:
 
-- [ ] `release-npm.yml` ran green (or was backfilled via `workflow_dispatch`);
-      <https://www.npmjs.com/package/@pulseengine/synth> shows the new version.
+- [ ] `release-npm.yml` ran green (or was backfilled via `workflow_dispatch`),
+      the staged version was **approved**, and
+      <https://www.npmjs.com/package/@pulseengine/synth> shows the new version
+      (`npm view @pulseengine/synth version`). A green run alone means staged,
+      not published.
 - [ ] `npx @pulseengine/synth@<version> --version` prints the matching version
       on a clean machine (verifies the download + checksum path end-to-end).
 

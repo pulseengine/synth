@@ -208,7 +208,7 @@ impl Backend for ArmBackend {
         // say memory 0 is byte-paged — and off `relocatable` the optimized
         // path's `memory.size` would ignore that and shift by a literal 16.
         check_page_log2(0, config.memory0_page_log2, config.relocatable)?;
-        let (code, relocations, line_map, branch_map, final_instrs) =
+        let (code, relocations, line_map, branch_map, final_instrs, data_ranges) =
             compile_wasm_to_arm(ops, config).map_err(BackendError::CompilationFailed)?;
 
         // #778: derive the SOUND static WCET intermediate from the final Thumb-2
@@ -270,6 +270,7 @@ impl Backend for ArmBackend {
             wcet,
             wcet_intermediate,
             stack_frame,
+            data_ranges,
         })
     }
 
@@ -476,6 +477,10 @@ type CompileArmOutput = (
     // by `compile_function` (which knows the function name); `None` for the A32
     // path. Purely additive metadata — does not touch `code`.
     Option<Vec<synth_synthesis::ArmInstruction>>,
+    // #1831: the `[start, end)` byte ranges of `code` that are literal-pool
+    // DATA (the pooled words), for the AAELF mapping symbols. Additive
+    // metadata, recorded as the pool is written — does not touch `code`.
+    Vec<std::ops::Range<u32>>,
 );
 
 /// RQ-71-STACKDEPTH/#345: one deferred `LdrSym` — where its placeholder LDR
@@ -1062,6 +1067,13 @@ fn compile_wasm_to_arm(
         // #1785: declared callee param widths, so an i64 call argument is
         // marshalled as an AAPCS register pair / 8-aligned stack slot.
         selector.set_callee_params_i64(config.func_params_i64.clone());
+        // #1785: the per-TYPE twins, so a call_indirect's i64 argument is
+        // marshalled by the same layout as a direct call's.
+        selector.set_callee_type_params(
+            config.type_params_i64.clone(),
+            config.type_params_f32.clone(),
+            config.type_params_f64.clone(),
+        );
         // #197: in relocatable host-link mode, emit direct `func_N` BLs for
         // imports (rewritten to the wasm field name by build_relocatable_elf)
         // instead of `__meld_dispatch_import`.
@@ -2300,6 +2312,17 @@ fn compile_wasm_to_arm(
     // does not touch `code`.
     let mut nzcv_segments: Vec<crate::nzcv::Segment> = Vec::new();
     let mut nzcv_segment_op: Vec<Option<usize>> = Vec::new();
+    // #1831 (AAELF32 "Mapping symbols"): every byte range `emit_literal_pool`
+    // writes as pooled DATA words. The alignment halfword before a pool stays
+    // in the code run, where GNU `as` puts it: a `$d` on the unaligned padding
+    // makes llvm-objdump print every pool word one halfword out of phase
+    // (measured). The pool starts at the next 4-byte boundary — the rule
+    // `emit_literal_pool` pads to, and functions are 4-aligned in `.text`, so
+    // the function offset and the section offset agree on it. Recorded HERE,
+    // where the pool is written, so the `$d`/`$t` the ELF writers emit come
+    // from the same decision that placed the bytes, not from a re-read of
+    // them. Additive: it does not touch `code`.
+    let mut data_ranges: Vec<std::ops::Range<u32>> = Vec::new();
 
     for (instr_index, instr) in arm_instrs.iter().enumerate() {
         // ORDER IS LOAD-BEARING, and getting it wrong was a SILENT MISCOMPILE.
@@ -2390,6 +2413,12 @@ fn compile_wasm_to_arm(
                 contract: crate::nzcv::FlagContract::Preserves,
             });
             nzcv_segment_op.push(None);
+            // #1831: everything after the branch-over is data; the next
+            // instruction (this one) resumes code at `code.len()`.
+            let data_at = ((island_at + branch_len) as u32).next_multiple_of(4);
+            if data_at < code.len() as u32 {
+                data_ranges.push(data_at..code.len() as u32);
+            }
             pending_literals.clear();
         }
 
@@ -2507,7 +2536,12 @@ fn compile_wasm_to_arm(
         // described is unreachable and an explanation of it would be a false
         // statement. What remains is the genuine out-of-range case: a pool that
         // no placement can bring within the 12-bit window.
+        let pool_at = (code.len() as u32).next_multiple_of(4);
         emit_literal_pool(&mut code, &mut relocations, &pending_literals, None)?;
+        // #1831: the trailing pool's words run to the function end.
+        if pool_at < code.len() as u32 {
+            data_ranges.push(pool_at..code.len() as u32);
+        }
     }
 
     // RQ-73-ISLANDPASS (#1331): every planned island must have been emitted.
@@ -2605,6 +2639,7 @@ fn compile_wasm_to_arm(
         line_map,
         branch_map,
         final_instrs_for_wcet,
+        data_ranges,
     ))
 }
 

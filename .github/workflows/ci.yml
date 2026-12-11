@@ -1212,9 +1212,9 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_param_homing_851_differential.py | tee paramhoming851.txt
-          grep -Eq 'emulations=[1-9][0-9]*' paramhoming851.txt
-          grep -q '^RESULT: PASS' paramhoming851.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_param_homing_851_differential.py | tee "$RUNNER_TEMP/paramhoming851.txt"
+          grep -Eq 'emulations=[1-9][0-9]*' "$RUNNER_TEMP/paramhoming851.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/paramhoming851.txt"
       - name: Run #851 control-flow (if/else + loop back-edge + return) execution oracle
         run: SYNTH=./target/debug/synth python scripts/oracle_run.py scripts/repro/aarch64_ctrlflow_851_differential.py
       - name: "Run #1740 dead-code-below-entry execution oracle (AArch64 vs wasmtime)"
@@ -1227,18 +1227,18 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/imported_memory_size_1584_differential.py | tee impsize1584.txt
-          grep -Eq '^#1584 compiled=28 refused=14 compared=[1-9][0-9]{2,}$' impsize1584.txt
-          grep -q '^PASS' impsize1584.txt
+            python scripts/oracle_run.py scripts/repro/imported_memory_size_1584_differential.py | tee "$RUNNER_TEMP/impsize1584.txt"
+          grep -Eq '^#1584 compiled=28 refused=14 compared=[1-9][0-9]{2,}$' "$RUNNER_TEMP/impsize1584.txt"
+          grep -q '^PASS' "$RUNNER_TEMP/impsize1584.txt"
       - name: "Run RQ-91-COMPEXPORTS component-input refusal oracle (#1191 — every backend x mode, controls EXECUTED vs wasmtime)"
         # Rationale: docs/ci/aarch64-oracle.md#note-7
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/component_input_1191_differential.py | tee compin1191.txt
-          grep -Eq '^refusals: 35$' compin1191.txt
-          grep -Eq '^executions: [4-9]$' compin1191.txt
-          grep -q '^RESULT: PASS$' compin1191.txt
+            python scripts/oracle_run.py scripts/repro/component_input_1191_differential.py | tee "$RUNNER_TEMP/compin1191.txt"
+          grep -Eq '^refusals: 35$' "$RUNNER_TEMP/compin1191.txt"
+          grep -Eq '^executions: [4-9]$' "$RUNNER_TEMP/compin1191.txt"
+          grep -q '^RESULT: PASS$' "$RUNNER_TEMP/compin1191.txt"
       - name: Run #851 v0.53 op-surface oracle (select x4 types + wrap/extends + drop/nop + memory.size/grow)
         # Rationale: docs/ci/aarch64-oracle.md#note-8
         run: SYNTH=./target/debug/synth python scripts/oracle_run.py scripts/repro/aarch64_surface_851_differential.py
@@ -1247,42 +1247,42 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_globals_851_differential.py | tee globals851.txt
-          grep -Eq '^[1-9][0-9]* checks across [1-9][0-9]* exported' globals851.txt
-          grep -q '^RESULT: PASS' globals851.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_globals_851_differential.py | tee "$RUNNER_TEMP/globals851.txt"
+          grep -Eq '^[1-9][0-9]* checks across [1-9][0-9]* exported' "$RUNNER_TEMP/globals851.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/globals851.txt"
       - name: Run #851 lane L3 CALL_INDIRECT execution oracle (§4.4.8 OOB + null + type traps)
         # Rationale: docs/ci/aarch64-oracle.md#note-10
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_call_indirect_851_differential.py | tee ci851.txt
-          grep -Eq '^[1-9][0-9]* checks \([1-9][0-9]* trap, [1-9][0-9]* value\)' ci851.txt
-          grep -q '^RESULT: PASS' ci851.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_call_indirect_851_differential.py | tee "$RUNNER_TEMP/ci851.txt"
+          grep -Eq '^[1-9][0-9]* checks \([1-9][0-9]* trap, [1-9][0-9]* value\)' "$RUNNER_TEMP/ci851.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/ci851.txt"
       - name: Run RQ-60-A64IMPORT import-dispatch oracle (#1017 — SHN_UNDEF externals, linked + executed)
         # Rationale: docs/ci/aarch64-oracle.md#note-11
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_import_dispatch_1017_differential.py | tee impdisp1017.txt
-          grep -Eq '^executions: [1-9][0-9]* \([1-9][0-9]* value, [1-9][0-9]* trap\)' impdisp1017.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_import_dispatch_1017_differential.py | tee "$RUNNER_TEMP/impdisp1017.txt"
+          grep -Eq '^executions: [1-9][0-9]* \([1-9][0-9]* value, [1-9][0-9]* trap\)' "$RUNNER_TEMP/impdisp1017.txt"
           # The `ci-checks: emulations >= 6` floor counts only the wasmtime/
           # unicorn differentials; it cannot see the decline-honesty half, so
           # that half carries its own floor here (#1104 follow-up).
-          grep -Eq '^refusals: [1-9][0-9]*$' impdisp1017.txt
-          grep -q '^RESULT: PASS' impdisp1017.txt
+          grep -Eq '^refusals: [1-9][0-9]*$' "$RUNNER_TEMP/impdisp1017.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/impdisp1017.txt"
       - name: Run RQ-63-A64STACK call value-stack oracle (values BELOW a call's args survive the call — spilled, reloaded, canaried)
         # Rationale: docs/ci/aarch64-oracle.md#note-12
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_call_valstack_rq63_differential.py | tee a64stack.txt
-          grep -Eq '^executions: [1-9][0-9]* \([1-9][0-9]* value, [1-9][0-9]* trap\)' a64stack.txt
-          grep -Eq '^callee-saved checks: [1-9][0-9]*$' a64stack.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_call_valstack_rq63_differential.py | tee "$RUNNER_TEMP/a64stack.txt"
+          grep -Eq '^executions: [1-9][0-9]* \([1-9][0-9]* value, [1-9][0-9]* trap\)' "$RUNNER_TEMP/a64stack.txt"
+          grep -Eq '^callee-saved checks: [1-9][0-9]*$' "$RUNNER_TEMP/a64stack.txt"
           # The `ci-checks: emulations >= 13` floor counts only the wasmtime/
           # unicorn differentials; the decline-honesty half emulates nothing,
           # so it carries its own floor here (the #1104 pattern).
-          grep -Eq '^refusals: [1-9][0-9]*$' a64stack.txt
-          grep -q '^RESULT: PASS' a64stack.txt
+          grep -Eq '^refusals: [1-9][0-9]*$' "$RUNNER_TEMP/a64stack.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/a64stack.txt"
       - name: Run v0.54 L2 float-completion oracle (#851 rounding / i64 converts / GUARDED i64 trunc / FP mem)
         # Rationale: docs/ci/aarch64-oracle.md#note-13
         run: |
@@ -1317,27 +1317,27 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/macho_host_link_rq64_differential.py | tee macho-identity.txt
-          grep -Eq '^byte-identical modules: [1-9][0-9]{2,}$' macho-identity.txt
-          grep -q '^acceptance disagreements: 0$' macho-identity.txt
-          grep -q '^identity mutation: detected$' macho-identity.txt
+            python scripts/oracle_run.py scripts/repro/macho_host_link_rq64_differential.py | tee "$RUNNER_TEMP/macho-identity.txt"
+          grep -Eq '^byte-identical modules: [1-9][0-9]{2,}$' "$RUNNER_TEMP/macho-identity.txt"
+          grep -q '^acceptance disagreements: 0$' "$RUNNER_TEMP/macho-identity.txt"
+          grep -q '^identity mutation: detected$' "$RUNNER_TEMP/macho-identity.txt"
           # RQ-65-FUNCN: the per-symbol BINDING identity (STB_LOCAL <-> N_EXT
           # clear) can fail — N_EXT set on _func_1 must be reported.
-          grep -q '^binding mutation: detected$' macho-identity.txt
-          grep -q '^RESULT: PASS' macho-identity.txt
+          grep -q '^binding mutation: detected$' "$RUNNER_TEMP/macho-identity.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/macho-identity.txt"
       - name: Run RQ-64-ARM64LINUX host-link oracle (ld.lld -m aarch64linux + EXECUTED under qemu-user and unicorn, vs wasmtime)
         # Rationale: docs/ci/aarch64-oracle.md#note-16
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth REQUIRE_QEMU=1 \
-            python scripts/oracle_run.py scripts/repro/arm64_linux_host_link_rq64_differential.py | tee arm64linux.txt
-          grep -Eq '^executions: [1-9][0-9]*$' arm64linux.txt
-          grep -Eq '^host-linker refusals: [1-9][0-9]*$' arm64linux.txt
-          grep -Eq '^native-abi runs: [1-9][0-9]*$' arm64linux.txt
-          grep -Eq '^co-link runs: [1-9][0-9]*$' arm64linux.txt
-          grep -q '^binding red-first: refused$' arm64linux.txt
-          grep -q '^mutation: detected$' arm64linux.txt
-          grep -q '^RESULT: PASS' arm64linux.txt
+            python scripts/oracle_run.py scripts/repro/arm64_linux_host_link_rq64_differential.py | tee "$RUNNER_TEMP/arm64linux.txt"
+          grep -Eq '^executions: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -Eq '^host-linker refusals: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -Eq '^native-abi runs: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -Eq '^co-link runs: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -q '^binding red-first: refused$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -q '^mutation: detected$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/arm64linux.txt"
       # Rationale: docs/ci/aarch64-oracle.md#note-17
       - name: Differential evidence ledger (#910)
         if: always()
@@ -1452,18 +1452,18 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth REQUIRE_NATIVE=1 \
-            python scripts/oracle_run.py scripts/repro/arm64_linux_host_link_rq64_differential.py | tee arm64linux-native.txt
-          grep -Eq '^executions: [1-9][0-9]*$' arm64linux-native.txt
-          grep -Eq '^host-linker refusals: [1-9][0-9]*$' arm64linux-native.txt
+            python scripts/oracle_run.py scripts/repro/arm64_linux_host_link_rq64_differential.py | tee "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -Eq '^executions: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -Eq '^host-linker refusals: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux-native.txt"
           # The native leg ran, and it is the ONLY leg this job exists for.
-          grep -q 'ok   native arm64-linux:' arm64linux-native.txt
-          grep -Eq '^native-abi runs: [1-9][0-9]*$' arm64linux-native.txt
+          grep -q 'ok   native arm64-linux:' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -Eq '^native-abi runs: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux-native.txt"
           # RQ-65-FUNCN: the co-linked image ran under unicorn AND natively here.
-          grep -Eq '^co-link runs: 2$' arm64linux-native.txt
-          grep -q 'ok   co-linked image natively:' arm64linux-native.txt
-          grep -q '^binding red-first: refused$' arm64linux-native.txt
-          grep -q '^mutation: detected$' arm64linux-native.txt
-          grep -q '^RESULT: PASS' arm64linux-native.txt
+          grep -Eq '^co-link runs: 2$' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -q 'ok   co-linked image natively:' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -q '^binding red-first: refused$' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -q '^mutation: detected$' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/arm64linux-native.txt"
       # #910: close the job with what it EXECUTED (one oracle, by design).
       - name: Differential evidence ledger (#910)
         if: always()
@@ -1766,16 +1766,16 @@ jobs:
       - name: Audit the SHIPPING allocator against the ABI contract (#242)
         run: |
           set -euo pipefail
-          SYNTH=./target/debug/synth python scripts/oracle_run.py scripts/repro/vcr_ver_004_shipping_path_audit.py | tee vcr_ver_004_ship.out
-          grep -q "^VCR-VER-004-SHIPPING .* VIOLATED=0 " vcr_ver_004_ship.out
-          test "$(grep -c '^  Holds ' vcr_ver_004_ship.out)" -eq 1
+          SYNTH=./target/debug/synth python scripts/oracle_run.py scripts/repro/vcr_ver_004_shipping_path_audit.py | tee "$RUNNER_TEMP/vcr_ver_004_ship.out"
+          grep -q "^VCR-VER-004-SHIPPING .* VIOLATED=0 " "$RUNNER_TEMP/vcr_ver_004_ship.out"
+          test "$(grep -c '^  Holds ' "$RUNNER_TEMP/vcr_ver_004_ship.out")" -eq 1
       # Rationale: docs/ci/instrument-independence-oracle.md#note-3
       - name: Re-run the v0.53 mutation against all three instruments (#242)
         run: |
           set -euo pipefail
-          python scripts/oracle_run.py scripts/repro/vcr_ver_004_instrument_independence.py | tee vcr_ver_004.out
-          grep -q "^VCR-VER-004-INDEPENDENCE ASSERTIONS=4/4$" vcr_ver_004.out
-          test "$(grep -c '^OK   ' vcr_ver_004.out)" -eq 5
+          python scripts/oracle_run.py scripts/repro/vcr_ver_004_instrument_independence.py | tee "$RUNNER_TEMP/vcr_ver_004.out"
+          grep -q "^VCR-VER-004-INDEPENDENCE ASSERTIONS=4/4$" "$RUNNER_TEMP/vcr_ver_004.out"
+          test "$(grep -c '^OK   ' "$RUNNER_TEMP/vcr_ver_004.out")" -eq 5
       - name: Assert the tree was restored (the mutation must never persist)
         run: git diff --exit-code
       # Rationale: docs/ci/instrument-independence-oracle.md#note-4
@@ -1936,7 +1936,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/synth-bin
-      - name: "Planted control: a snippet whose output differs is refused"
+      - name: "Planted controls: a snippet whose output differs, and a page without snippet markers, are refused"
         run: |
           set -uo pipefail
           rc=0
@@ -1944,6 +1944,11 @@ jobs:
           cat /tmp/ds-planted.txt
           [ "$rc" = 1 ] || { echo "planted snippet: exit $rc, want 1"; exit 1; }
           grep -q '^snippet wrong-output: output differs' /tmp/ds-planted.txt
+          # wrong-output's page is marked correctly: output is its only failure.
+          if grep -q '^snippet wrong-output: page' /tmp/ds-planted.txt; then echo "wrong-output failed its page check too"; exit 1; fi
+          # unmarked-page prints what it declares but its page has no markers.
+          grep -q '^snippet unmarked-page: page 0 marker(s) "<!-- snippet:unmarked-page command -->", expected 1$' /tmp/ds-planted.txt
+          grep -q '^docs-snippets: 2 snippet(s), 2 failure(s)$' /tmp/ds-planted.txt
       - name: Run every docs snippet against this commit's synth
         run: |
           set -euo pipefail
@@ -1990,6 +1995,34 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/om-target/debug/oracle-matrix" .github/oracle-matrix.yaml --github-output "$GITHUB_OUTPUT"
+
+  ci-line-citations:
+    name: "no ci.yml line-number citations (ci-line-citations)"
+    # Rationale: docs/ci/ci-line-citations.md#note-1
+    runs-on: *fc-light
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Build the checker
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/cl-target" cargo build --locked -p synth-oracle --bin ci-line-citations
+      - name: "Planted control: a page citing a ci.yml line number is refused"
+        run: |
+          set -uo pipefail
+          rc=0
+          "$RUNNER_TEMP/cl-target/debug/ci-line-citations" --paths crates/synth-oracle/tests/fixtures/ci-line-citations/planted.md \
+            > "$RUNNER_TEMP/cl-planted.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/cl-planted.txt"
+          [ "$rc" = 1 ] || { echo "planted citation: exit $rc, want 1"; exit 1; }
+          grep -q '^crates/synth-oracle/tests/fixtures/ci-line-citations/planted.md:[0-9][0-9]*: ci.yml:[0-9][0-9]*$' "$RUNNER_TEMP/cl-planted.txt"
+          grep -q '^ci-line-citations: REFUSED 1 citation' "$RUNNER_TEMP/cl-planted.txt"
+      - name: The tracked tree cites no ci.yml line number
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/cl-target/debug/ci-line-citations" | tee "$RUNNER_TEMP/cl-live.txt"
+          grep -Eq '^ci-line-citations: [1-9][0-9]* file\(s\) scanned, [0-9]+ skipped \(binary or absent\), 0 finding\(s\)$' "$RUNNER_TEMP/cl-live.txt"
 
   oracle-matrix:
     name: "oracle: ${{ matrix.script }}"
@@ -2571,7 +2604,13 @@ jobs:
           # (+1 / +13), endianness.wast i64_load (+1 / +6),
           # aarch64_call_valstack_rq63.wat below_i64 (+1 / +11). The CALL10
           # fix (Refs #1785) prints the same 7937 / 9435 / 245462. `hits: 0`.
-          grep -Eq '^functions audited: 7937$' haa1189.txt
+          # CALLIND (call_indirect i64 args, Refs #1785): 7937 -> 7941 and
+          # 245462 -> 245570 (+4 functions, +108 attributed), homes 9435 and
+          # `hits: 0` unchanged; measured by this job on the branch (run
+          # 47488868774). +1 function per leg, consistent with (not attributed
+          # line by line to) the spec census's one moved export,
+          # left-to-right.wast i64_call_indirect.
+          grep -Eq '^functions audited: 7941$' haa1189.txt
           grep -Eq '^homes watched: 9435$' haa1189.txt
           # RQ-71-STACKDEPTH: this figure is ASSERTED, not narrated. The #1321
           # comment above said "217081 attributed instructions ... UNCHANGED"
@@ -2585,8 +2624,8 @@ jobs:
           # else. Both still return 0xf / 0x1f executed. functions audited
           # 7307, homes watched 8370 and hits 0 are UNCHANGED.
           # I64TEE (#1713): 244372 -> 244424; A64BELOW (#1740): -> 244880;
-          # BATCH1: -> 244722; I64ARGS (#1785): -> 245462 (all above).
-          grep -Eq '^attributed instructions: 245462 ' haa1189.txt
+          # BATCH1: -> 244722; I64ARGS (#1785): -> 245462; CALLIND: -> 245570 (all above).
+          grep -Eq '^attributed instructions: 245570 ' haa1189.txt
           # POTENCY: the detector still fires, on this binary, through the same
           # decline / needle / parse path: per (fixture, leg) EXACTLY 58/7/58/7
           # (i32 params r0-r3), 11/9/11/9 (promoted locals r4-r8), 0/0/11/11 (VFP
@@ -3684,24 +3723,24 @@ jobs:
           # llvm-objcopy" in aarch64-native-matrix is CORRECT and deliberately left
           # alone: that binary IS in the llvm formula. Class swept, one instance bad.
           SYNTH=./target/debug/synth REQUIRE_NATIVE=1 \
-            python scripts/oracle_run.py scripts/repro/macho_host_link_rq64_differential.py | tee macho-native.txt
-          grep -Eq '^byte-identical modules: [1-9][0-9]{2,}$' macho-native.txt
-          grep -q '^acceptance disagreements: 0$' macho-native.txt
-          grep -q '^identity mutation: detected$' macho-native.txt
-          grep -q '^binding mutation: detected$' macho-native.txt
+            python scripts/oracle_run.py scripts/repro/macho_host_link_rq64_differential.py | tee "$RUNNER_TEMP/macho-native.txt"
+          grep -Eq '^byte-identical modules: [1-9][0-9]{2,}$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^acceptance disagreements: 0$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^identity mutation: detected$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^binding mutation: detected$' "$RUNNER_TEMP/macho-native.txt"
           # The native leg ran, and it is the ONLY leg this job exists for.
-          grep -Eq '^executions: [1-9][0-9]*$' macho-native.txt
-          grep -Eq '^native-abi runs: 1$' macho-native.txt
+          grep -Eq '^executions: [1-9][0-9]*$' "$RUNNER_TEMP/macho-native.txt"
+          grep -Eq '^native-abi runs: 1$' "$RUNNER_TEMP/macho-native.txt"
           # ELF twin refused by Apple ld + missing import + ld.lld refuses the Mach-O.
-          grep -q '^host-linker refusals: 3$' macho-native.txt
-          grep -q 'ok   the ELF twin (same bytes, wrong container) into Apple ld: refused' macho-native.txt
-          grep -q '^mutation: detected$' macho-native.txt
+          grep -q '^host-linker refusals: 3$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q 'ok   the ELF twin (same bytes, wrong container) into Apple ld: refused' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^mutation: detected$' "$RUNNER_TEMP/macho-native.txt"
           # RQ-65-FUNCN: two Mach-O objects co-linked by Apple ld and EXECUTED,
           # and the binding red-first (synth.o with itself) refused.
-          grep -q '^co-link runs: 1$' macho-native.txt
-          grep -q 'ok   co-linked image executed natively:' macho-native.txt
-          grep -q '^binding red-first: refused$' macho-native.txt
-          grep -q '^RESULT: PASS' macho-native.txt
+          grep -q '^co-link runs: 1$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q 'ok   co-linked image executed natively:' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^binding red-first: refused$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/macho-native.txt"
       # #910: close the job with what it EXECUTED (one oracle, by design).
       - name: Differential evidence ledger (#910)
         if: always()
@@ -4092,3 +4131,30 @@ jobs:
           "$PY39" -c 'import sys; assert sys.version_info[:2] == (3, 9), sys.version'
           "$PY39" scripts/check_py_floor.py --self-test
           git ls-files -z '*.py' | xargs -0 -r "$PY39" scripts/check_py_floor.py
+
+  lever-docs:
+    name: "lever-docs: every SYNTH_* lever is documented in docs/levers.md"
+    # Rationale: docs/ci/lever-docs.md#note-1
+    runs-on: *fc-light
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Build the checker
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/ld-target" cargo build --locked -p synth-oracle --bin lever-docs
+      - name: "Planted control: an undocumented lever is refused and named"
+        run: |
+          set -uo pipefail
+          rc=0
+          "$RUNNER_TEMP/ld-target/debug/lever-docs" --root crates/synth-oracle/tests/fixtures/lever-docs \
+            > /tmp/ld-planted.txt 2>&1 || rc=$?
+          cat /tmp/ld-planted.txt
+          [ "$rc" = 1 ] || { echo "planted undocumented lever: exit $rc, want 1"; exit 1; }
+          grep -q '^lever-docs: REFUSED SYNTH_PLANTED_UNDOCUMENTED is read in non-test code' /tmp/ld-planted.txt
+      - name: Every lever read in non-test code is documented, and no entry is stale
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/ld-target/debug/lever-docs" | tee /tmp/ld.txt
+          grep -Eq '^lever-docs: [1-9][0-9]* lever\(s\) read in non-test code, [1-9][0-9]* documented, 0 undocumented, 0 stale$' /tmp/ld.txt
