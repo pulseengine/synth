@@ -1,0 +1,93 @@
+# Nightly advisory jobs, moved off pull_request so the shared rust-cpu pool
+# serves pull requests and the merge queue at weekday peaks
+# (rust-cpu-capacity, owner decision 2026-12-10). Nothing here is a required
+# context; a red run is a finding to triage, not a merge block.
+
+name: Nightly
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    # RENAMED from "Code Coverage" (#910). The old name implied whole-system
+    # coverage; the job measures ONE population — the Rust test suite, in-process,
+    # under llvm-cov instrumentation.
+    #
+    # What it CANNOT see, structurally: the execution differentials. Those spawn
+    # `$SYNTH` as a SEPARATE, UNINSTRUMENTED process, from OTHER jobs entirely
+    # (`repro sweep-*`, `trap-semantics oracle`, the per-issue oracles). An
+    # uninstrumented subprocess emits no profile data, so none of that execution
+    # reaches this percentage. That is why backend.rs — almost pure ELF emission,
+    # exercised end-to-end on every differential — reads ~42 % here.
+    #
+    # Consequence, stated so nobody has to rediscover it: this number UNDERSTATES
+    # the testing that exists, and it is NOT a completeness measure. The
+    # differential population is reported separately and in its own unit —
+    # asserted executed checks, see scripts/oracle_run.py and the
+    # `oracle-evidence-ledger` job. Do not add them together.
+    #
+    # Not a required status check on `main` (verified before renaming: renaming a
+    # required context deadlocks every merge until protection is updated).
+    name: Rust-test Line Coverage (unit + integration only)
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","linux","x64","rust-cpu"]') || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: nightly-2026-11-20
+      - name: Cache Cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: ${{ runner.os }}-coverage-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-coverage-
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-llvm-cov
+      - name: Generate coverage (LCOV)
+        # synth-verify is no longer excluded (#553): the default feature set is
+        # pure Rust (ordeal), so its tests run under llvm-cov like any crate.
+        run: |
+          cargo llvm-cov --workspace --lcov --output-path lcov.info \
+            --exclude synth-qemu \
+            --exclude synth-backend-awsm --exclude synth-backend-wasker
+      - name: Say what this number does and does not measure (#910)
+        # Rationale: docs/ci/coverage.md#note-1
+        run: |
+          set -euo pipefail
+          test -s lcov.info
+          {
+            echo "### Rust-test line coverage — SCOPE (#910)"
+            echo
+            echo "Measures: \`cargo llvm-cov --workspace\` — the **Rust test suite**, in-process."
+            echo
+            echo "Does **not** measure: the execution differentials"
+            echo "(\`scripts/repro/*.py\`). They spawn \`\$SYNTH\` as a separate,"
+            echo "UNINSTRUMENTED process, from other jobs — no profile data reaches"
+            echo "this figure. \`backend.rs\` reads ~42 % here while being exercised"
+            echo "end-to-end by nearly every differential."
+            echo
+            echo "So this number **understates** the testing that exists, and is"
+            echo "**not** a completeness measure. The differential population is"
+            echo "reported separately, in executed checks, by the"
+            echo "\`oracle evidence ledger\` job. **Do not add them together.**"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        name: Upload to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: lcov.info
+          fail_ci_if_error: false
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
