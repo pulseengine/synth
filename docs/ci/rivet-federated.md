@@ -110,6 +110,8 @@ $RUNNER_TEMP, so nothing this job does touches ~/.varve.
 0.47.0 is the floor the owner decided (varve#256): it installs a
 digest-pinned supported layer past a raised mark with a note instead
 of refusing. Pinned exactly, like every other tool in this file.
+0.48.3 since the covalent pin (wat2wasm-source, 2026-12-11): its
+varve-realms.toml is the first to name the covalent realm.
 ```
 
 <a id="note-4"></a>

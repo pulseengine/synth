@@ -649,84 +649,9 @@ jobs:
       - name: Run comprehensive verification (differential ordeal vs Z3)
         run: cargo test -p synth-verify --test comprehensive_verification --features z3-solver,arm
 
-  coverage:
-    # RENAMED from "Code Coverage" (#910). The old name implied whole-system
-    # coverage; the job measures ONE population — the Rust test suite, in-process,
-    # under llvm-cov instrumentation.
-    #
-    # What it CANNOT see, structurally: the execution differentials. Those spawn
-    # `$SYNTH` as a SEPARATE, UNINSTRUMENTED process, from OTHER jobs entirely
-    # (`repro sweep-*`, `trap-semantics oracle`, the per-issue oracles). An
-    # uninstrumented subprocess emits no profile data, so none of that execution
-    # reaches this percentage. That is why backend.rs — almost pure ELF emission,
-    # exercised end-to-end on every differential — reads ~42 % here.
-    #
-    # Consequence, stated so nobody has to rediscover it: this number UNDERSTATES
-    # the testing that exists, and it is NOT a completeness measure. The
-    # differential population is reported separately and in its own unit —
-    # asserted executed checks, see scripts/oracle_run.py and the
-    # `oracle-evidence-ledger` job. Do not add them together.
-    #
-    # Not a required status check on `main` (verified before renaming: renaming a
-    # required context deadlocks every merge until protection is updated).
-    name: Rust-test Line Coverage (unit + integration only)
-    needs: [test]
-    runs-on: *fc-rust-cpu
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
-        with:
-          toolchain: nightly-2026-11-20
-      - name: Cache Cargo dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target/
-          key: ${{ runner.os }}-coverage-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-coverage-
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
-        with:
-          tool: cargo-llvm-cov
-      - name: Generate coverage (LCOV)
-        # synth-verify is no longer excluded (#553): the default feature set is
-        # pure Rust (ordeal), so its tests run under llvm-cov like any crate.
-        run: |
-          cargo llvm-cov --workspace --lcov --output-path lcov.info \
-            --exclude synth-qemu \
-            --exclude synth-backend-awsm --exclude synth-backend-wasker
-      - name: Say what this number does and does not measure (#910)
-        # Rationale: docs/ci/coverage.md#note-1
-        run: |
-          set -euo pipefail
-          test -s lcov.info
-          {
-            echo "### Rust-test line coverage — SCOPE (#910)"
-            echo
-            echo "Measures: \`cargo llvm-cov --workspace\` — the **Rust test suite**, in-process."
-            echo
-            echo "Does **not** measure: the execution differentials"
-            echo "(\`scripts/repro/*.py\`). They spawn \`\$SYNTH\` as a separate,"
-            echo "UNINSTRUMENTED process, from other jobs — no profile data reaches"
-            echo "this figure. \`backend.rs\` reads ~42 % here while being exercised"
-            echo "end-to-end by nearly every differential."
-            echo
-            echo "So this number **understates** the testing that exists, and is"
-            echo "**not** a completeness measure. The differential population is"
-            echo "reported separately, in executed checks, by the"
-            echo "\`oracle evidence ledger\` job. **Do not add them together.**"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        name: Upload to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          files: lcov.info
-          fail_ci_if_error: false
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  # `coverage` (Rust-test line coverage) moved to nightly.yml: it is advisory and
+  # runs nightly on the rust-cpu pool, not per pull request (rust-cpu-capacity,
+  # 2026-12-10).
 
   kani:
     name: Kani Verification
@@ -951,16 +876,20 @@ jobs:
         run: |
           echo "VARVE_ROOT=$RUNNER_TEMP/varve" >> "$GITHUB_ENV"
           echo "VARVE_INSTALL_DIR=$RUNNER_TEMP/varve/bin" >> "$GITHUB_ENV"
-      - name: Install varve client v0.47.0 into the per-job root
+      - name: Install varve client v0.48.3 into the per-job root
         # Rationale: docs/ci/rivet-federated.md#note-3
         env:
-          VARVE_VERSION: v0.47.0
+          VARVE_VERSION: v0.48.3
         run: |
           set -euo pipefail
           case "$VARVE_ROOT" in "$RUNNER_TEMP"/*) ;; *) echo "::error::VARVE_ROOT is not per-job: $VARVE_ROOT"; exit 1 ;; esac
           case "$VARVE_INSTALL_DIR" in "$RUNNER_TEMP"/*) ;; *) echo "::error::VARVE_INSTALL_DIR is not per-job: $VARVE_INSTALL_DIR"; exit 1 ;; esac
-          curl -fsSL https://github.com/pulseengine/varve/releases/download/v0.47.0/install.sh | sh
-          "$VARVE_INSTALL_DIR/varve" --version | grep -q "0.47.0"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/varve-install.sh" https://github.com/pulseengine/varve/releases/download/v0.48.3/install.sh
+          # install.sh verifies the archive against the SAME release's SHA256SUMS.txt,
+          # so the script itself is checked against a hash pinned here first.
+          echo "5c239251d149c802c37dcac5600e58245cfb030a0b1980e831ab7209f9d63187  $RUNNER_TEMP/varve-install.sh" | sha256sum --check --strict
+          sh "$RUNNER_TEMP/varve-install.sh"
+          "$VARVE_INSTALL_DIR/varve" --version | grep -q "0.48.3"
           "$VARVE_INSTALL_DIR/varve" --version
       - name: varve install — resolve + fetch + verify the pinned layer
         # Rationale: docs/ci/rivet-federated.md#note-4
@@ -1212,9 +1141,9 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_param_homing_851_differential.py | tee paramhoming851.txt
-          grep -Eq 'emulations=[1-9][0-9]*' paramhoming851.txt
-          grep -q '^RESULT: PASS' paramhoming851.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_param_homing_851_differential.py | tee "$RUNNER_TEMP/paramhoming851.txt"
+          grep -Eq 'emulations=[1-9][0-9]*' "$RUNNER_TEMP/paramhoming851.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/paramhoming851.txt"
       - name: Run #851 control-flow (if/else + loop back-edge + return) execution oracle
         run: SYNTH=./target/debug/synth python scripts/oracle_run.py scripts/repro/aarch64_ctrlflow_851_differential.py
       - name: "Run #1740 dead-code-below-entry execution oracle (AArch64 vs wasmtime)"
@@ -1227,18 +1156,18 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/imported_memory_size_1584_differential.py | tee impsize1584.txt
-          grep -Eq '^#1584 compiled=28 refused=14 compared=[1-9][0-9]{2,}$' impsize1584.txt
-          grep -q '^PASS' impsize1584.txt
+            python scripts/oracle_run.py scripts/repro/imported_memory_size_1584_differential.py | tee "$RUNNER_TEMP/impsize1584.txt"
+          grep -Eq '^#1584 compiled=28 refused=14 compared=[1-9][0-9]{2,}$' "$RUNNER_TEMP/impsize1584.txt"
+          grep -q '^PASS' "$RUNNER_TEMP/impsize1584.txt"
       - name: "Run RQ-91-COMPEXPORTS component-input refusal oracle (#1191 — every backend x mode, controls EXECUTED vs wasmtime)"
         # Rationale: docs/ci/aarch64-oracle.md#note-7
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/component_input_1191_differential.py | tee compin1191.txt
-          grep -Eq '^refusals: 35$' compin1191.txt
-          grep -Eq '^executions: [4-9]$' compin1191.txt
-          grep -q '^RESULT: PASS$' compin1191.txt
+            python scripts/oracle_run.py scripts/repro/component_input_1191_differential.py | tee "$RUNNER_TEMP/compin1191.txt"
+          grep -Eq '^refusals: 35$' "$RUNNER_TEMP/compin1191.txt"
+          grep -Eq '^executions: [4-9]$' "$RUNNER_TEMP/compin1191.txt"
+          grep -q '^RESULT: PASS$' "$RUNNER_TEMP/compin1191.txt"
       - name: Run #851 v0.53 op-surface oracle (select x4 types + wrap/extends + drop/nop + memory.size/grow)
         # Rationale: docs/ci/aarch64-oracle.md#note-8
         run: SYNTH=./target/debug/synth python scripts/oracle_run.py scripts/repro/aarch64_surface_851_differential.py
@@ -1247,42 +1176,42 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_globals_851_differential.py | tee globals851.txt
-          grep -Eq '^[1-9][0-9]* checks across [1-9][0-9]* exported' globals851.txt
-          grep -q '^RESULT: PASS' globals851.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_globals_851_differential.py | tee "$RUNNER_TEMP/globals851.txt"
+          grep -Eq '^[1-9][0-9]* checks across [1-9][0-9]* exported' "$RUNNER_TEMP/globals851.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/globals851.txt"
       - name: Run #851 lane L3 CALL_INDIRECT execution oracle (§4.4.8 OOB + null + type traps)
         # Rationale: docs/ci/aarch64-oracle.md#note-10
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_call_indirect_851_differential.py | tee ci851.txt
-          grep -Eq '^[1-9][0-9]* checks \([1-9][0-9]* trap, [1-9][0-9]* value\)' ci851.txt
-          grep -q '^RESULT: PASS' ci851.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_call_indirect_851_differential.py | tee "$RUNNER_TEMP/ci851.txt"
+          grep -Eq '^[1-9][0-9]* checks \([1-9][0-9]* trap, [1-9][0-9]* value\)' "$RUNNER_TEMP/ci851.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/ci851.txt"
       - name: Run RQ-60-A64IMPORT import-dispatch oracle (#1017 — SHN_UNDEF externals, linked + executed)
         # Rationale: docs/ci/aarch64-oracle.md#note-11
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_import_dispatch_1017_differential.py | tee impdisp1017.txt
-          grep -Eq '^executions: [1-9][0-9]* \([1-9][0-9]* value, [1-9][0-9]* trap\)' impdisp1017.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_import_dispatch_1017_differential.py | tee "$RUNNER_TEMP/impdisp1017.txt"
+          grep -Eq '^executions: [1-9][0-9]* \([1-9][0-9]* value, [1-9][0-9]* trap\)' "$RUNNER_TEMP/impdisp1017.txt"
           # The `ci-checks: emulations >= 6` floor counts only the wasmtime/
           # unicorn differentials; it cannot see the decline-honesty half, so
           # that half carries its own floor here (#1104 follow-up).
-          grep -Eq '^refusals: [1-9][0-9]*$' impdisp1017.txt
-          grep -q '^RESULT: PASS' impdisp1017.txt
+          grep -Eq '^refusals: [1-9][0-9]*$' "$RUNNER_TEMP/impdisp1017.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/impdisp1017.txt"
       - name: Run RQ-63-A64STACK call value-stack oracle (values BELOW a call's args survive the call — spilled, reloaded, canaried)
         # Rationale: docs/ci/aarch64-oracle.md#note-12
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/aarch64_call_valstack_rq63_differential.py | tee a64stack.txt
-          grep -Eq '^executions: [1-9][0-9]* \([1-9][0-9]* value, [1-9][0-9]* trap\)' a64stack.txt
-          grep -Eq '^callee-saved checks: [1-9][0-9]*$' a64stack.txt
+            python scripts/oracle_run.py scripts/repro/aarch64_call_valstack_rq63_differential.py | tee "$RUNNER_TEMP/a64stack.txt"
+          grep -Eq '^executions: [1-9][0-9]* \([1-9][0-9]* value, [1-9][0-9]* trap\)' "$RUNNER_TEMP/a64stack.txt"
+          grep -Eq '^callee-saved checks: [1-9][0-9]*$' "$RUNNER_TEMP/a64stack.txt"
           # The `ci-checks: emulations >= 13` floor counts only the wasmtime/
           # unicorn differentials; the decline-honesty half emulates nothing,
           # so it carries its own floor here (the #1104 pattern).
-          grep -Eq '^refusals: [1-9][0-9]*$' a64stack.txt
-          grep -q '^RESULT: PASS' a64stack.txt
+          grep -Eq '^refusals: [1-9][0-9]*$' "$RUNNER_TEMP/a64stack.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/a64stack.txt"
       - name: Run v0.54 L2 float-completion oracle (#851 rounding / i64 converts / GUARDED i64 trunc / FP mem)
         # Rationale: docs/ci/aarch64-oracle.md#note-13
         run: |
@@ -1317,100 +1246,33 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth \
-            python scripts/oracle_run.py scripts/repro/macho_host_link_rq64_differential.py | tee macho-identity.txt
-          grep -Eq '^byte-identical modules: [1-9][0-9]{2,}$' macho-identity.txt
-          grep -q '^acceptance disagreements: 0$' macho-identity.txt
-          grep -q '^identity mutation: detected$' macho-identity.txt
+            python scripts/oracle_run.py scripts/repro/macho_host_link_rq64_differential.py | tee "$RUNNER_TEMP/macho-identity.txt"
+          grep -Eq '^byte-identical modules: [1-9][0-9]{2,}$' "$RUNNER_TEMP/macho-identity.txt"
+          grep -q '^acceptance disagreements: 0$' "$RUNNER_TEMP/macho-identity.txt"
+          grep -q '^identity mutation: detected$' "$RUNNER_TEMP/macho-identity.txt"
           # RQ-65-FUNCN: the per-symbol BINDING identity (STB_LOCAL <-> N_EXT
           # clear) can fail — N_EXT set on _func_1 must be reported.
-          grep -q '^binding mutation: detected$' macho-identity.txt
-          grep -q '^RESULT: PASS' macho-identity.txt
+          grep -q '^binding mutation: detected$' "$RUNNER_TEMP/macho-identity.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/macho-identity.txt"
       - name: Run RQ-64-ARM64LINUX host-link oracle (ld.lld -m aarch64linux + EXECUTED under qemu-user and unicorn, vs wasmtime)
         # Rationale: docs/ci/aarch64-oracle.md#note-16
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth REQUIRE_QEMU=1 \
-            python scripts/oracle_run.py scripts/repro/arm64_linux_host_link_rq64_differential.py | tee arm64linux.txt
-          grep -Eq '^executions: [1-9][0-9]*$' arm64linux.txt
-          grep -Eq '^host-linker refusals: [1-9][0-9]*$' arm64linux.txt
-          grep -Eq '^native-abi runs: [1-9][0-9]*$' arm64linux.txt
-          grep -Eq '^co-link runs: [1-9][0-9]*$' arm64linux.txt
-          grep -q '^binding red-first: refused$' arm64linux.txt
-          grep -q '^mutation: detected$' arm64linux.txt
-          grep -q '^RESULT: PASS' arm64linux.txt
+            python scripts/oracle_run.py scripts/repro/arm64_linux_host_link_rq64_differential.py | tee "$RUNNER_TEMP/arm64linux.txt"
+          grep -Eq '^executions: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -Eq '^host-linker refusals: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -Eq '^native-abi runs: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -Eq '^co-link runs: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -q '^binding red-first: refused$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -q '^mutation: detected$' "$RUNNER_TEMP/arm64linux.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/arm64linux.txt"
       # Rationale: docs/ci/aarch64-oracle.md#note-17
       - name: Differential evidence ledger (#910)
         if: always()
         run: |
           set -euo pipefail
           python3 scripts/oracle_evidence.py "$ORACLE_EVIDENCE_JSONL" --min-oracles 19
-
-  aarch64-native-matrix:
-    name: aarch64 native execution matrix (gale #851 acceptance gate)
-    # Rationale: docs/ci/aarch64-native-matrix.md#note-1
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
-        with:
-          toolchain: 1.100.0
-      - name: Cache Cargo dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
-      - name: Build synth
-        run: cargo build -p synth-cli
-      - name: Install wasm-tools + wasmtime + llvm (objcopy)
-        run: brew install wasm-tools wasmtime llvm
-      - name: Run gale's aarch64 execution matrix (miscompile → non-zero)
-        # Rationale: docs/ci/aarch64-native-matrix.md#note-2
-        run: |
-          out=$(SYNTH=./target/debug/synth \
-            OBJCOPY="$(brew --prefix llvm)/bin/llvm-objcopy" \
-            ./scripts/repro/aarch64_matrix.sh); rc=$?
-          echo "$out"
-          # Primary purpose: a MISCOMPILE makes the matrix exit non-zero. Check
-          # that explicitly (don't lean on set -e propagating through $(...)).
-          if [ "$rc" -ne 0 ]; then
-            echo "aarch64 matrix reported a miscompile/error (rc=$rc)"; exit "$rc"
-          fi
-          # Non-vacuity: extraction failure counts every op as declined (=PASS),
-          # so a broken objcopy/objdump would green the gate having checked
-          # nothing. TIGHT floor — the MEASURED accepted-op count (61 as of
-          # RQ-57-A64PARAM, #851), not gale's stale 0.50.x baseline of 32. At 32
-          # the gate tolerated HALF the surface silently disappearing; the
-          # accepted count is deterministic (it is synth's own compile-accept
-          # decision, not a host property), so pinning it to the real figure is
-          # safe. A lowering that legitimately lands raises this number.
-          acc=$(echo "$out" | sed -n 's/aarch64: \([0-9]*\) ops accepted.*/\1/p')
-          if [ "${acc:-0}" -lt 61 ]; then
-            echo "VACUOUS GATE: only ${acc:-0} ops accepted (expected >= 61) — \
-          objcopy/objdump/synth extraction likely broke, or an op that used to \
-          compile now declines"; exit 1
-          fi
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.x"
-      - name: Install wasmtime python bindings
-        run: pip install wasmtime || pip install --break-system-packages wasmtime
-      - name: Run #851 direct-call execution differential
-        # Rationale: docs/ci/aarch64-native-matrix.md#note-3
-        run: |
-          SYNTH=./target/debug/synth \
-            WASMTOOLS=wasm-tools WASMTIME=wasmtime \
-            python scripts/oracle_run.py scripts/repro/aarch64_calls_851.py
-      # Rationale: docs/ci/aarch64-native-matrix.md#note-4
-      - name: Differential evidence ledger (#910)
-        if: always()
-        run: |
-          set -euo pipefail
-          python3 scripts/oracle_evidence.py "$ORACLE_EVIDENCE_JSONL" --min-oracles 1
 
   arm64-linux-native:
     name: arm64-Linux host-link oracle, NATIVE (RQ-64-ARM64LINUX)
@@ -1452,18 +1314,18 @@ jobs:
         run: |
           set -euo pipefail
           SYNTH=./target/debug/synth REQUIRE_NATIVE=1 \
-            python scripts/oracle_run.py scripts/repro/arm64_linux_host_link_rq64_differential.py | tee arm64linux-native.txt
-          grep -Eq '^executions: [1-9][0-9]*$' arm64linux-native.txt
-          grep -Eq '^host-linker refusals: [1-9][0-9]*$' arm64linux-native.txt
+            python scripts/oracle_run.py scripts/repro/arm64_linux_host_link_rq64_differential.py | tee "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -Eq '^executions: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -Eq '^host-linker refusals: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux-native.txt"
           # The native leg ran, and it is the ONLY leg this job exists for.
-          grep -q 'ok   native arm64-linux:' arm64linux-native.txt
-          grep -Eq '^native-abi runs: [1-9][0-9]*$' arm64linux-native.txt
+          grep -q 'ok   native arm64-linux:' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -Eq '^native-abi runs: [1-9][0-9]*$' "$RUNNER_TEMP/arm64linux-native.txt"
           # RQ-65-FUNCN: the co-linked image ran under unicorn AND natively here.
-          grep -Eq '^co-link runs: 2$' arm64linux-native.txt
-          grep -q 'ok   co-linked image natively:' arm64linux-native.txt
-          grep -q '^binding red-first: refused$' arm64linux-native.txt
-          grep -q '^mutation: detected$' arm64linux-native.txt
-          grep -q '^RESULT: PASS' arm64linux-native.txt
+          grep -Eq '^co-link runs: 2$' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -q 'ok   co-linked image natively:' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -q '^binding red-first: refused$' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -q '^mutation: detected$' "$RUNNER_TEMP/arm64linux-native.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/arm64linux-native.txt"
       # #910: close the job with what it EXECUTED (one oracle, by design).
       - name: Differential evidence ledger (#910)
         if: always()
@@ -1766,16 +1628,16 @@ jobs:
       - name: Audit the SHIPPING allocator against the ABI contract (#242)
         run: |
           set -euo pipefail
-          SYNTH=./target/debug/synth python scripts/oracle_run.py scripts/repro/vcr_ver_004_shipping_path_audit.py | tee vcr_ver_004_ship.out
-          grep -q "^VCR-VER-004-SHIPPING .* VIOLATED=0 " vcr_ver_004_ship.out
-          test "$(grep -c '^  Holds ' vcr_ver_004_ship.out)" -eq 1
+          SYNTH=./target/debug/synth python scripts/oracle_run.py scripts/repro/vcr_ver_004_shipping_path_audit.py | tee "$RUNNER_TEMP/vcr_ver_004_ship.out"
+          grep -q "^VCR-VER-004-SHIPPING .* VIOLATED=0 " "$RUNNER_TEMP/vcr_ver_004_ship.out"
+          test "$(grep -c '^  Holds ' "$RUNNER_TEMP/vcr_ver_004_ship.out")" -eq 1
       # Rationale: docs/ci/instrument-independence-oracle.md#note-3
       - name: Re-run the v0.53 mutation against all three instruments (#242)
         run: |
           set -euo pipefail
-          python scripts/oracle_run.py scripts/repro/vcr_ver_004_instrument_independence.py | tee vcr_ver_004.out
-          grep -q "^VCR-VER-004-INDEPENDENCE ASSERTIONS=4/4$" vcr_ver_004.out
-          test "$(grep -c '^OK   ' vcr_ver_004.out)" -eq 5
+          python scripts/oracle_run.py scripts/repro/vcr_ver_004_instrument_independence.py | tee "$RUNNER_TEMP/vcr_ver_004.out"
+          grep -q "^VCR-VER-004-INDEPENDENCE ASSERTIONS=4/4$" "$RUNNER_TEMP/vcr_ver_004.out"
+          test "$(grep -c '^OK   ' "$RUNNER_TEMP/vcr_ver_004.out")" -eq 5
       - name: Assert the tree was restored (the mutation must never persist)
         run: git diff --exit-code
       # Rationale: docs/ci/instrument-independence-oracle.md#note-4
@@ -1862,6 +1724,8 @@ jobs:
       # Rationale: docs/ci/fact-spec-oracle.md#note-8
       - name: Run bounds-elision gates (#494 bounds byte evidence)
         run: cargo test -p synth-cli --features verify --test fact_spec_bounds_494
+      - name: Run raw value_id translation gate (a nop must not skew a wsc.facts key)
+        run: cargo test -p synth-cli --features verify --test fact_spec_raw_value_id_nop
       - name: Run bounds-elision in-bounds differential (green)
         run: python scripts/oracle_run.py scripts/repro/fact_spec_bounds_494_differential.py
       - name: Run bounds-including-OOB loud-decline path
@@ -1898,6 +1762,8 @@ jobs:
       # canary, and the attestation contents.
       - name: Run --proven-safe byte gates (#901)
         run: cargo test -p synth-cli --test proven_safe_bounds_901
+      - name: Run --proven-safe raw-pc translation gate (a nop must not skew the key)
+        run: cargo test -p synth-cli --test proven_safe_raw_pc_nop
       # The fact-spec combination refusal needs the solver-carrying build (the
       # pass is inert without it), so it is a separate feature-gated run.
       - name: Run the fact-spec-combination refusal gate (verify feature)
@@ -1932,7 +1798,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/synth-bin
-      - name: "Planted control: a snippet whose output differs is refused"
+      - name: "Planted controls: a snippet whose output differs, and a page without snippet markers, are refused"
         run: |
           set -uo pipefail
           rc=0
@@ -1940,6 +1806,11 @@ jobs:
           cat /tmp/ds-planted.txt
           [ "$rc" = 1 ] || { echo "planted snippet: exit $rc, want 1"; exit 1; }
           grep -q '^snippet wrong-output: output differs' /tmp/ds-planted.txt
+          # wrong-output's page is marked correctly: output is its only failure.
+          if grep -q '^snippet wrong-output: page' /tmp/ds-planted.txt; then echo "wrong-output failed its page check too"; exit 1; fi
+          # unmarked-page prints what it declares but its page has no markers.
+          grep -q '^snippet unmarked-page: page 0 marker(s) "<!-- snippet:unmarked-page command -->", expected 1$' /tmp/ds-planted.txt
+          grep -q '^docs-snippets: 2 snippet(s), 2 failure(s)$' /tmp/ds-planted.txt
       - name: Run every docs snippet against this commit's synth
         run: |
           set -euo pipefail
@@ -1986,6 +1857,34 @@ jobs:
         run: |
           set -euo pipefail
           "$RUNNER_TEMP/om-target/debug/oracle-matrix" .github/oracle-matrix.yaml --github-output "$GITHUB_OUTPUT"
+
+  ci-line-citations:
+    name: "no ci.yml line-number citations (ci-line-citations)"
+    # Rationale: docs/ci/ci-line-citations.md#note-1
+    runs-on: *fc-light
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Build the checker
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/cl-target" cargo build --locked -p synth-oracle --bin ci-line-citations
+      - name: "Planted control: a page citing a ci.yml line number is refused"
+        run: |
+          set -uo pipefail
+          rc=0
+          "$RUNNER_TEMP/cl-target/debug/ci-line-citations" --paths crates/synth-oracle/tests/fixtures/ci-line-citations/planted.md \
+            > "$RUNNER_TEMP/cl-planted.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/cl-planted.txt"
+          [ "$rc" = 1 ] || { echo "planted citation: exit $rc, want 1"; exit 1; }
+          grep -q '^crates/synth-oracle/tests/fixtures/ci-line-citations/planted.md:[0-9][0-9]*: ci.yml:[0-9][0-9]*$' "$RUNNER_TEMP/cl-planted.txt"
+          grep -q '^ci-line-citations: REFUSED 1 citation' "$RUNNER_TEMP/cl-planted.txt"
+      - name: The tracked tree cites no ci.yml line number
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/cl-target/debug/ci-line-citations" | tee "$RUNNER_TEMP/cl-live.txt"
+          grep -Eq '^ci-line-citations: [1-9][0-9]* file\(s\) scanned, [0-9]+ skipped \(binary or absent\), 0 finding\(s\)$' "$RUNNER_TEMP/cl-live.txt"
 
   oracle-matrix:
     name: "oracle: ${{ matrix.script }}"
@@ -2567,7 +2466,13 @@ jobs:
           # (+1 / +13), endianness.wast i64_load (+1 / +6),
           # aarch64_call_valstack_rq63.wat below_i64 (+1 / +11). The CALL10
           # fix (Refs #1785) prints the same 7937 / 9435 / 245462. `hits: 0`.
-          grep -Eq '^functions audited: 7937$' haa1189.txt
+          # CALLIND (call_indirect i64 args, Refs #1785): 7937 -> 7941 and
+          # 245462 -> 245570 (+4 functions, +108 attributed), homes 9435 and
+          # `hits: 0` unchanged; measured by this job on the branch (run
+          # 47488868774). +1 function per leg, consistent with (not attributed
+          # line by line to) the spec census's one moved export,
+          # left-to-right.wast i64_call_indirect.
+          grep -Eq '^functions audited: 7941$' haa1189.txt
           grep -Eq '^homes watched: 9435$' haa1189.txt
           # RQ-71-STACKDEPTH: this figure is ASSERTED, not narrated. The #1321
           # comment above said "217081 attributed instructions ... UNCHANGED"
@@ -2581,8 +2486,8 @@ jobs:
           # else. Both still return 0xf / 0x1f executed. functions audited
           # 7307, homes watched 8370 and hits 0 are UNCHANGED.
           # I64TEE (#1713): 244372 -> 244424; A64BELOW (#1740): -> 244880;
-          # BATCH1: -> 244722; I64ARGS (#1785): -> 245462 (all above).
-          grep -Eq '^attributed instructions: 245462 ' haa1189.txt
+          # BATCH1: -> 244722; I64ARGS (#1785): -> 245462; CALLIND: -> 245570 (all above).
+          grep -Eq '^attributed instructions: 245570 ' haa1189.txt
           # POTENCY: the detector still fires, on this binary, through the same
           # decline / needle / parse path: per (fixture, leg) EXACTLY 58/7/58/7
           # (i32 params r0-r3), 11/9/11/9 (promoted locals r4-r8), 0/0/11/11 (VFP
@@ -2610,6 +2515,11 @@ jobs:
 
   mutation-survey-discrimination:
     name: "mutation survey — the instrument still discriminates (RQ-65-MUTANTS, #1189)"
+    # merge queue and push to main only, not pull_request: about 24 rust-cpu
+    # minutes per run (rust-cpu-capacity, 2026-12-10). It is a potency control
+    # for the mutation instrument, so it still runs on every merge-queue entry
+    # (it is not a required context, so a red run is seen, not a block).
+    if: github.event_name != 'pull_request'
     # Rationale: docs/ci/mutation-survey-discrimination.md#note-1
     runs-on: *fc-rust-cpu
     timeout-minutes: 45
@@ -3120,9 +3030,9 @@ jobs:
       - name: Install emulation deps (unicorn PINNED)
         # Rationale: docs/ci/repro-sweep-selector-oracle.md#note-2
         run: pip install wasmtime unicorn==2.1.4 pyelftools capstone || pip install --break-system-packages wasmtime unicorn==2.1.4 pyelftools capstone
-      - name: Install wabt (wat2wasm — required by the newly-wired oracles)
+      - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-selector-oracle.md#note-3
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends wabt
+        uses: ./.github/actions/wasm-tools
       - name: Install ARM binutils (verify-embedder gate #1132)
         # Rationale: docs/ci/repro-sweep-selector-oracle.md#note-4
         run: sudo apt-get install -y --no-install-recommends binutils-arm-none-eabi
@@ -3309,9 +3219,9 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps
         run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
-      - name: Install wabt (wat2wasm — required by the newly-wired oracles)
+      - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-memory-oracle.md#note-2
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends wabt
+        uses: ./.github/actions/wasm-tools
       - name: bulk-memory copy/fill numeric differential (#374)
         run: |
           ./target/debug/synth compile scripts/repro/bulk_memory_374_diff.wat -o /tmp/bmd.elf --target cortex-m7dp --all-exports --safety-bounds software
@@ -3393,9 +3303,9 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps
         run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
-      - name: Install wabt (wat2wasm — required by the newly-wired oracles)
+      - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-rv32-oracle.md#note-2
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends wabt
+        uses: ./.github/actions/wasm-tools
       - name: control_step RV32 correctness + ABI + shipped data (#223/#798)
         run: |
           ./target/debug/synth compile scripts/repro/control_step.wasm -b riscv -t rv32imac --all-exports --relocatable -o /tmp/cs_rv.o
@@ -3524,9 +3434,9 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps
         run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
-      - name: Install wabt (wat2wasm — required by the newly-wired oracles)
+      - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-wcet-oracle.md#note-2
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends wabt
+        uses: ./.github/actions/wasm-tools
       - name: WCET phase-2 const-loop bound soundness (#778)
         run: python scripts/oracle_run.py scripts/repro/wcet_phase2_778_unicorn_soundness.py
       - name: WCET phase-3 inter-procedural composition soundness (#778)
@@ -3635,81 +3545,6 @@ jobs:
             # stable branch-population surface — without it the inventory
             # behind a floor movement cannot be audited from the artifact.
             target/mcdc/instrumented.wasm.witness.json
-  macho-host-link-native:
-    name: Mach-O host-link oracle, NATIVE arm64-macOS (RQ-64-MACHO)
-    # Rationale: docs/ci/macho-host-link-native.md#note-1
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
-        with:
-          toolchain: 1.100.0
-      - name: Cache Cargo dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target/
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-
-      - name: Build synth
-        run: cargo build -p synth-cli
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.x"
-      - name: Install oracle deps
-        run: pip install wasmtime pyelftools || pip install --break-system-packages wasmtime pyelftools
-      - name: Install lld (ld.lld for the reverse-refusal control)
-        # Rationale: docs/ci/macho-host-link-native.md#note-2
-        run: brew install lld
-      - name: Assert this runner IS arm64 macOS with the host toolchain (the leg the claim is about)
-        # Rationale: docs/ci/macho-host-link-native.md#note-3
-        run: |
-          set -euo pipefail
-          uname -m | grep -qx arm64
-          uname -s | grep -qx Darwin
-          clang --version
-          ld -v 2>&1 | head -1
-          command -v ld.lld
-          ld.lld --version
-      - name: Run RQ-64-MACHO host-link oracle NATIVELY (Apple ld via clang; EXECUTED vs wasmtime)
-        run: |
-          set -euo pipefail
-          # No LLD= override: `brew --prefix llvm` names a path that does NOT exist,
-          # because the llvm formula ships llvm-objcopy and clang but NOT ld.lld
-          # (measured on an arm64 Darwin host with llvm 22.1.8 installed). The `lld`
-          # formula installed above puts `ld.lld` on PATH, which is where the oracle's
-          # find_tool looks by default. The OBJCOPY="$(brew --prefix llvm)/bin/
-          # llvm-objcopy" in aarch64-native-matrix is CORRECT and deliberately left
-          # alone: that binary IS in the llvm formula. Class swept, one instance bad.
-          SYNTH=./target/debug/synth REQUIRE_NATIVE=1 \
-            python scripts/oracle_run.py scripts/repro/macho_host_link_rq64_differential.py | tee macho-native.txt
-          grep -Eq '^byte-identical modules: [1-9][0-9]{2,}$' macho-native.txt
-          grep -q '^acceptance disagreements: 0$' macho-native.txt
-          grep -q '^identity mutation: detected$' macho-native.txt
-          grep -q '^binding mutation: detected$' macho-native.txt
-          # The native leg ran, and it is the ONLY leg this job exists for.
-          grep -Eq '^executions: [1-9][0-9]*$' macho-native.txt
-          grep -Eq '^native-abi runs: 1$' macho-native.txt
-          # ELF twin refused by Apple ld + missing import + ld.lld refuses the Mach-O.
-          grep -q '^host-linker refusals: 3$' macho-native.txt
-          grep -q 'ok   the ELF twin (same bytes, wrong container) into Apple ld: refused' macho-native.txt
-          grep -q '^mutation: detected$' macho-native.txt
-          # RQ-65-FUNCN: two Mach-O objects co-linked by Apple ld and EXECUTED,
-          # and the binding red-first (synth.o with itself) refused.
-          grep -q '^co-link runs: 1$' macho-native.txt
-          grep -q 'ok   co-linked image executed natively:' macho-native.txt
-          grep -q '^binding red-first: refused$' macho-native.txt
-          grep -q '^RESULT: PASS' macho-native.txt
-      # #910: close the job with what it EXECUTED (one oracle, by design).
-      - name: Differential evidence ledger (#910)
-        if: always()
-        run: |
-          set -euo pipefail
-          python3 scripts/oracle_evidence.py "$ORACLE_EVIDENCE_JSONL" --min-oracles 1
-
 
   # Rationale: docs/ci/litpool-islands-345.md#note-1
   litpool-islands-345:
@@ -4093,3 +3928,30 @@ jobs:
           "$PY39" -c 'import sys; assert sys.version_info[:2] == (3, 9), sys.version'
           "$PY39" scripts/check_py_floor.py --self-test
           git ls-files -z '*.py' | xargs -0 -r "$PY39" scripts/check_py_floor.py
+
+  lever-docs:
+    name: "lever-docs: every SYNTH_* lever is documented in docs/levers.md"
+    # Rationale: docs/ci/lever-docs.md#note-1
+    runs-on: *fc-light
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Build the checker
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/ld-target" cargo build --locked -p synth-oracle --bin lever-docs
+      - name: "Planted control: an undocumented lever is refused and named"
+        run: |
+          set -uo pipefail
+          rc=0
+          "$RUNNER_TEMP/ld-target/debug/lever-docs" --root crates/synth-oracle/tests/fixtures/lever-docs \
+            > /tmp/ld-planted.txt 2>&1 || rc=$?
+          cat /tmp/ld-planted.txt
+          [ "$rc" = 1 ] || { echo "planted undocumented lever: exit $rc, want 1"; exit 1; }
+          grep -q '^lever-docs: REFUSED SYNTH_PLANTED_UNDOCUMENTED is read in non-test code' /tmp/ld-planted.txt
+      - name: Every lever read in non-test code is documented, and no entry is stale
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/ld-target/debug/lever-docs" | tee /tmp/ld.txt
+          grep -Eq '^lever-docs: [1-9][0-9]* lever\(s\) read in non-test code, [1-9][0-9]* documented, 0 undocumented, 0 stale$' /tmp/ld.txt

@@ -343,7 +343,9 @@ fn a64_legs() -> Vec<(&'static str, CompileConfig)> {
 #[test]
 fn a64_compile_module_agrees_with_kiln_1745() {
     let (agree, total, bad) = sweep_a64("a64-compile_module", &a64_legs(), a64_module);
-    eprintln!("ORACLE 1745 a64 compile_module: {agree} of {total} cases agree");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE 1745 a64 compile_module: {agree} of {total} cases agree"
+    ));
     assert!(
         bad.is_empty(),
         "compile_module disagrees with wasm:\n{}",
@@ -359,7 +361,9 @@ fn a64_compile_module_agrees_with_kiln_1745() {
 #[test]
 fn a64_compile_function_cli_shape_agrees_with_kiln_1745() {
     let (agree, total, bad) = sweep_a64("a64-compile_function", &a64_legs(), a64_function);
-    eprintln!("ORACLE 1745 a64 compile_function (control): {agree} of {total} cases agree");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE 1745 a64 compile_function (control): {agree} of {total} cases agree"
+    ));
     assert!(bad.is_empty(), "the control is red:\n{}", bad.join("\n"));
     assert_eq!((agree, total), (54, 54), "case count moved");
 }
@@ -378,7 +382,9 @@ fn a64_module_facts_win_over_the_callers_config_1745() {
         ..CompileConfig::default()
     };
     let (agree, total, bad) = sweep_a64("a64-stale-caller", &[("stale", stale)], a64_module);
-    eprintln!("ORACLE 1745 a64 stale caller config: {agree} of {total} cases agree");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE 1745 a64 stale caller config: {agree} of {total} cases agree"
+    ));
     assert!(
         bad.is_empty(),
         "a caller table overrode the module:\n{}",
@@ -564,7 +570,9 @@ fn arm_compile_module_twin_1745() {
         &[],
         |m, c| ArmBackend::new().compile_module(m, c),
     );
-    eprintln!("ORACLE 1745 arm compile_module: {agree} of {total} cases agree");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE 1745 arm compile_module: {agree} of {total} cases agree"
+    ));
     assert!(bad.is_empty(), "ARM twin:\n{}", bad.join("\n"));
     // 15 rows x 3 vectors x 3 configs.
     assert_eq!((agree, total), (135, 135), "case count moved");
@@ -609,7 +617,9 @@ fn rv32_compile_module_twin_1745() {
         &[],
         |m, c| RiscVBackend::new().compile_module(m, c),
     );
-    eprintln!("ORACLE 1745 rv32 compile_module: {agree} of {total} cases agree, {refused} refused");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE 1745 rv32 compile_module: {agree} of {total} cases agree, {refused} refused"
+    ));
     assert!(bad.is_empty(), "RV32 twin:\n{}", bad.join("\n"));
     // 15 rows, less 2 refused, x 3 vectors.
     assert_eq!((agree, total, refused), (39, 39, 2), "case count moved");
@@ -712,7 +722,9 @@ fn arm_vfp_compile_module_twin_1745() {
     );
     bad.extend(bad7);
     let (agree, total) = (a4 + a7, t4 + t7);
-    eprintln!("ORACLE 1745 arm vfp compile_module: {agree} of {total} cases agree");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE 1745 arm vfp compile_module: {agree} of {total} cases agree"
+    ));
     assert!(bad.is_empty(), "ARM VFP twin:\n{}", bad.join("\n"));
     assert_eq!((agree, total), (15, 15), "case count moved");
 }

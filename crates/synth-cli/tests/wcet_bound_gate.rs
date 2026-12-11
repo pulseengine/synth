@@ -33,8 +33,10 @@
 //!     (`hint-verified`, trip = synth's DERIVED count, never the raw hint); a
 //!     hint on a data-dependent loop is rejected `hint-unverifiable-induction`;
 //!     CLI misuse (no `--emit-wcet`, malformed JSON, wrong schema) fails loudly.
-//!  5. **Unsupported-core fixtures** (M7 dual-issue, and the ambiguous `-eabihf`
-//!     M4F triple) decline as `unsupported-core` — the conservative gap spar sees.
+//!  5. **Unsupported-core fixtures** (M7 / M7dp dual-issue, and the bare
+//!     `thumbv7em-none-eabihf` triple, whose CPU is unknown) decline as
+//!     `unsupported-core`. The named `cortex-m4f` target is the M4 class
+//!     (#1829): integer code gets the M4 bound, VFP ops decline by name.
 //!  6. **Inter-procedural composition** (#778 phase 3): a caller with a DIRECT
 //!     call to a LOCAL bounded callee is BOUNDED (own body + Σ callee × call-site
 //!     multiplier); a callee invoked inside a proven loop is counted `trip` times.
@@ -899,17 +901,137 @@ fn m7_declines_unsupported_core() {
 }
 
 #[test]
-fn m4f_declines_unsupported_core_ambiguous_triple() {
-    // Cortex-M4F shares the `thumbv7em-none-eabihf` triple with M7/M7dp, so the
-    // triple alone cannot distinguish the in-order M4F (sound) from the dual-issue
-    // M7 (not sound). We conservatively DECLINE the ambiguous triple — a known
-    // gap, not a surprise (documented in `sound_core_class`).
+fn m7dp_declines_unsupported_core_1829() {
+    // #1829 keys the gate on the CPU; the M7 with the double-precision FPU is
+    // still the dual-issue M7 and must keep declining.
     let wat = r#"
         (module (func (export "add3") (param i32 i32 i32) (result i32)
           local.get 0 local.get 1 i32.add local.get 2 i32.add))
     "#;
-    let report = compile_wcet(wat, "cortex-m4f");
+    let report = compile_wcet(wat, "cortex-m7dp");
     assert_declined(&report, "add3", "unsupported-core");
+    assert_eq!(
+        report.get("core_class").and_then(Value::as_str),
+        Some("thumbv7em-none-eabihf")
+    );
+}
+
+#[test]
+fn bare_eabihf_triple_declines_unsupported_core_1829() {
+    // `thumbv7em-none-eabihf` builds the M4F code profile, but LLVM/Rust use
+    // that triple for M4F AND M7 parts, so naming it does not say which core
+    // the code runs on. The gate keeps declining it (#1829); only the named
+    // `cortex-m4f` target is priced.
+    let wat = r#"
+        (module (func (export "add3") (param i32 i32 i32) (result i32)
+          local.get 0 local.get 1 i32.add local.get 2 i32.add))
+    "#;
+    let report = compile_wcet(wat, "thumbv7em-none-eabihf");
+    assert_declined(&report, "add3", "unsupported-core");
+}
+
+/// #1829 (RED on main c840aef4: every function declined `unsupported-core`
+/// with an M7 reason). The Cortex-M4F is the M4 core plus an FPU, and for
+/// integer code synth emits the same `.text` for both targets, so the WHOLE
+/// sidecar must be identical to `cortex-m4`'s: same core class, same bound,
+/// same loop certificates, same composed call-graph totals. The unicorn
+/// cross-checks (`scripts/repro/wcet_phase*_soundness.py`) were run with
+/// `-t cortex-m4f` for this change and print the same executed-instruction
+/// counts and bounds as on `cortex-m4`.
+#[test]
+fn m4f_sidecar_equals_m4_sidecar_for_integer_code_1829() {
+    let fixtures = [
+        r#"(module (func (export "add3") (param i32 i32 i32) (result i32)
+             local.get 0 local.get 1 i32.add local.get 2 i32.add))"#,
+        r#"(module
+             (func $leaf (param i32) (result i32) local.get 0 i32.const 1 i32.add)
+             (func $mid (param i32) (result i32) local.get 0 call $leaf i32.const 2 i32.add)
+             (func (export "root") (param i32) (result i32)
+               local.get 0 call $mid call $mid))"#,
+        r#"(module (func (export "sum10") (result i32) (local i32 i32)
+             (block (loop
+               local.get 0 i32.const 10 i32.lt_s i32.eqz br_if 1
+               local.get 1 local.get 0 i32.add local.set 1
+               local.get 0 i32.const 1 i32.add local.set 0
+               br 0))
+             local.get 1))"#,
+        r#"(module (func (export "dv") (param i32 i32) (result i32)
+             local.get 0 local.get 1 i32.div_s local.get 0 i32.const 10 i32.div_u i32.add))"#,
+    ];
+    for wat in fixtures {
+        for relocatable in [false, true] {
+            let m4 = compile_wcet_inner(wat, "cortex-m4", None, relocatable);
+            let m4f = compile_wcet_inner(wat, "cortex-m4f", None, relocatable);
+            assert_eq!(
+                m4f.get("core_class").and_then(Value::as_str),
+                Some("cortex-m4"),
+                "cortex-m4f is priced as the M4 class"
+            );
+            let fns = |r: &Value| r.get("functions").cloned().expect("functions");
+            assert!(
+                fns(&m4f)
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|f| f.get("status").and_then(Value::as_str) == Some("bounded")),
+                "every fixture function bounds on cortex-m4f: {m4f}"
+            );
+            assert_eq!(fns(&m4), fns(&m4f), "relocatable={relocatable}: {wat}");
+        }
+    }
+    // The pinned literals of the M4 gate hold on the M4F unchanged.
+    let report = compile_wcet(fixtures[0], "cortex-m4f");
+    assert_bounded(&report, "add3", 19);
+    let report = compile_wcet(fixtures[1], "cortex-m4f");
+    assert_bounded(&report, "root", 136);
+    let report = compile_wcet(fixtures[2], "cortex-m4f");
+    assert_bounded(&report, "sum10", 349);
+}
+
+/// #1829: on the M4F, f32 code reaches the op scan. No VFP instruction is
+/// priced, so a function containing one declines `unmodeled-op` with the op
+/// NAMED (never an integer price); a float-signature function whose body has
+/// no FP instruction (the hard-float ABI passes `s0` through) and integer
+/// functions in the same module still bound. Scalar f64 is refused by the
+/// selector on a single-precision FPU (GI-FPU-002) before WCET runs.
+#[test]
+fn m4f_float_ops_decline_by_name_1829() {
+    let wat = r#"
+        (module
+          (memory 1)
+          (func (export "fadd") (param f32 f32) (result f32)
+            local.get 0 local.get 1 f32.add)
+          (func (export "fpass") (param f32) (result f32) local.get 0)
+          (func (export "fmix") (param i32 f32) (result i32)
+            local.get 0 local.get 1 f32.const 2.5 f32.mul i32.trunc_f32_s i32.add)
+          (func (export "fld") (param i32) (result f32) local.get 0 f32.load)
+          (func (export "iadd") (param i32) (result i32) local.get 0 i32.const 7 i32.mul))
+    "#;
+    let report = compile_wcet_relocatable(wat, "cortex-m4f");
+    for (name, op) in [
+        ("fadd", "F32Add"),
+        ("fmix", "F32Const"),
+        ("fld", "F32ReinterpretI32"),
+    ] {
+        assert_declined(&report, name, "unmodeled-op");
+        assert_eq!(
+            func(&report, name).get("op").and_then(Value::as_str),
+            Some(op),
+            "{name}: the decline must NAME the VFP op"
+        );
+    }
+    // PUSH {r4, lr} + POP {r4, pc}: (1+2+3) + (1+2+3). No FP instruction.
+    assert_bounded(&report, "fpass", 12);
+    let m4 = compile_wcet_relocatable(
+        r#"(module (func (export "iadd") (param i32) (result i32)
+             local.get 0 i32.const 7 i32.mul))"#,
+        "cortex-m4",
+    );
+    assert_eq!(func(&report, "iadd"), func(&m4, "iadd"));
+    assert_eq!(
+        func(&report, "iadd").get("status").and_then(Value::as_str),
+        Some("bounded")
+    );
 }
 
 // ---------------------------------------------------------------------------

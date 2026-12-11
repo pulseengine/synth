@@ -36,6 +36,12 @@ The script asserts this version and aborts on any other.
 #890: these oracles were never CI-run, so their host deps were never
 discovered. wat2wasm is absent on the runner and several fixtures
 build their .wasm from .wat at test time (the #850/#881 class).
+Since 2026-12-11 (wat2wasm-source) the assembler is `wasm-tools parse`
+from the varve layer (.github/actions/wasm-tools), not apt's wabt: an
+`apt-get update` 403 from packages.microsoft.com once left wabt
+uninstalled and no oracle ran (run 48833722033). Equivalence vs wabt
+1.0.42 over the fixtures: identical once custom sections are
+stripped (the only difference is wasm-tools' `name` section).
 ```
 
 <a id="note-4"></a>

@@ -1,0 +1,51 @@
+# wasm-tools from the varve layer pinned in varve.toml, put first on PATH and
+# exported as WASM_TOOLS for the rest of the job. `wasm-tools parse IN -o OUT`
+# replaces wabt's `wat2wasm IN -o OUT` (owner decision wat2wasm-source,
+# 2026-12-11): the oracle jobs no longer `apt-get update` to install wabt, so
+# an unrelated apt repository going bad cannot red them (run 48833722033: a
+# 403 from packages.microsoft.com left wabt uninstalled and no oracle ran).
+#
+# A FRESH varve root per job, never the shared ~/.varve, for the reason given
+# in .github/actions/rivet-yaml/action.yml. Both actions install into the same
+# per-job root with the same client, so a job may use both.
+#
+# FAIL-CLOSED: the step fails unless the resolved wasm-tools lives under this
+# job's own root and reports the version the layer carries, so an oracle can
+# never assemble its fixtures with a shadowing or different wasm-tools.
+name: wasm-tools (varve-pinned)
+description: Install the varve-pinned wasm-tools into a per-job root and put it on PATH
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned wasm-tools (varve, per-job root), PATH and WASM_TOOLS
+      shell: bash
+      env:
+        VARVE_VERSION: v0.48.3  # install.sh installs the LATEST release without it
+      run: |
+        set -euo pipefail
+        export VARVE_ROOT="$RUNNER_TEMP/varve" VARVE_INSTALL_DIR="$RUNNER_TEMP/varve/bin"
+        if [ ! -x "$VARVE_INSTALL_DIR/varve" ] || ! "$VARVE_INSTALL_DIR/varve" --version | grep -q "0.48.3"; then
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/varve-install.sh" https://github.com/pulseengine/varve/releases/download/v0.48.3/install.sh
+          # install.sh verifies the archive against the SAME release's SHA256SUMS.txt,
+          # so the script itself is checked against a hash pinned here first.
+          echo "5c239251d149c802c37dcac5600e58245cfb030a0b1980e831ab7209f9d63187  $RUNNER_TEMP/varve-install.sh" | sha256sum --check --strict
+          sh "$RUNNER_TEMP/varve-install.sh"
+        fi
+        "$VARVE_INSTALL_DIR/varve" --version | grep -q "0.48.3"
+        "$VARVE_INSTALL_DIR/varve" install
+        # Line 1 of `varve which` is the pinned binary's path. Its exit code is
+        # not the test (it is 1 when something else named wasm-tools is on
+        # PATH); the checks below are.
+        wt="$("$VARVE_INSTALL_DIR/varve" which wasm-tools | head -n 1)" || true
+        case "$wt" in "$VARVE_ROOT"/*) ;; *) echo "::error::pinned wasm-tools not under $VARVE_ROOT: '$wt'"; exit 1 ;; esac
+        "$wt" --version
+        "$wt" --version | grep -q '^wasm-tools 1\.264\.0 '
+        echo "WASM_TOOLS=$wt" >> "$GITHUB_ENV"
+        # ONLY wasm-tools goes on PATH. Its layer directory also holds
+        # wasmtime, wac, wkg and others; putting that directory on PATH would
+        # shadow the wasmtime the oracles pin themselves.
+        only="$RUNNER_TEMP/wasm-tools-only"
+        mkdir -p "$only"
+        ln -sf "$wt" "$only/wasm-tools"
+        test "$(ls "$only")" = wasm-tools
+        echo "$only" >> "$GITHUB_PATH"

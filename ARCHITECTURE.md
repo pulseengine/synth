@@ -74,7 +74,7 @@ It carries **five backends**:
 
 Synth works alongside [Loom](https://github.com/pulseengine/loom), the
 PulseEngine WebAssembly optimizer: Loom transforms WASM → optimized WASM
-(Z3-validated); Synth transforms WASM → native ELF (Rocq proofs +
+(translation-validated); Synth transforms WASM → native ELF (Rocq proofs +
 per-compilation validators). Synth can consume Loom-optimized modules and,
 with `SYNTH_FACT_SPEC`, use Loom's exported `wsc.facts` invariants as premises
 for certificate-checked specializations. See

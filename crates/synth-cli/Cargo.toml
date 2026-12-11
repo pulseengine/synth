@@ -47,6 +47,14 @@ required-features = ["verify"]
 name = "verify_report_935"
 required-features = ["verify"]
 
+# #901/#494 raw value_id: a wsc.facts value_id is the RAW operator index (nop
+# counted); the elision byte gates need the solver-carrying binary, so the
+# fact-spec CI job runs it via
+# `cargo test -p synth-cli --features verify --test fact_spec_raw_value_id_nop`.
+[[test]]
+name = "fact_spec_raw_value_id_nop"
+required-features = ["verify"]
+
 [features]
 default = ["riscv"]
 awsm = ["synth-backend-awsm"]

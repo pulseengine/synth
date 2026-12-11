@@ -1,8 +1,9 @@
 name: Release NPM
 
-# Publishes the @pulseengine/synth npm wrapper after the main Release
-# workflow (release.yml) has created the GitHub Release with the per-target
-# binary archives + SHA256SUMS.txt.
+# STAGES the @pulseengine/synth npm wrapper after the main Release workflow
+# (release.yml) has created the GitHub Release with the per-target binary
+# archives + SHA256SUMS.txt. A maintainer then APPROVES the staged version
+# (2FA) and only that makes it live; see "Stage on npm" below (#1460).
 #
 # Unlike rivet (which ships one npm package per platform with the binaries
 # bundled), synth's wrapper is a SINGLE package that downloads and
@@ -36,7 +37,7 @@ permissions:
 
 jobs:
   publish:
-    name: Publish @pulseengine/synth
+    name: Stage @pulseengine/synth
     # Skip on failed/cancelled upstream Release runs; always run for manual
     # workflow_dispatch (backfills).
     # workflow_run: only a successful Release run started by a push to this
@@ -50,22 +51,34 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Node 24, not 20: staged publishing needs Node >= 22.14.0 and npm >=
+      # 11.15.0 (docs.npmjs.com/staged-publishing). Node 20 bundles npm 10,
+      # which has no `npm stage` at all.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "20"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
 
+      - name: Preflight — npm can stage
+        run: |
+          v=$(npm --version)
+          echo "node $(node --version), npm $v"
+          if [ "$(printf '%s\n' 11.15.0 "$v" | sort -V | head -n1)" != "11.15.0" ]; then
+            echo "::error title=npm too old::npm $v has no staged publishing; it needs npm >= 11.15.0 (Node >= 22.14.0)."
+            exit 1
+          fi
+
       # Preflight: fail loud + early if NPM_TOKEN can't authenticate, instead
-      # of letting `npm publish` crash with a cryptic E404 (expired/no-access)
-      # or EOTP (a classic *Publish* token, which the org's 2FA-on-publish
-      # rejects in CI). npm publish needs a classic *Automation* token or a
-      # granular token with read-write on @pulseengine/*.
+      # of letting the publish step crash with a cryptic E404 (expired or
+      # no-access). Classic tokens no longer exist; NPM_TOKEN is a granular
+      # token with write access to @pulseengine/synth, and "Read and write
+      # (stage only)" is enough for this workflow.
       - name: Preflight — verify npm auth
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if ! who=$(npm whoami 2>/dev/null); then
-            echo "::error title=npm auth failed::NPM_TOKEN is invalid, expired, or the wrong type. npm publish needs a classic *Automation* token (or a granular token with read-write on @pulseengine/*); a classic *Publish* token fails under 2FA with EOTP. Regenerate at npmjs.com -> Access Tokens and update the NPM_TOKEN secret."
+            echo "::error title=npm auth failed::NPM_TOKEN is invalid or expired. This workflow needs a granular access token with write access to @pulseengine/synth (\"Read and write (stage only)\" is enough). Create one at npmjs.com -> Access Tokens and update the NPM_TOKEN secret."
             exit 1
           fi
           echo "npm auth OK as: $who"
@@ -103,23 +116,35 @@ jobs:
           mv package.json.tmp package.json
           cat package.json
 
-      - name: Publish to npm
+      # STAGE, do not publish. Since the token was replaced on 2026-10-22,
+      # every run authenticated and then failed at `npm publish` with E403
+      # E_STAGE_REQUIRED: "This token can only publish to a staging area. Run
+      # `npm stage publish` to publish this version, then approve it."
+      # (#1460; the registry stopped at 0.69.0.) The token is stage-only, so
+      # this step does what the registry asks. Staging never prompts for 2FA; approving always does, so the
+      # version goes live only when a maintainer approves it:
+      #   npmjs.com -> the package -> Staged Packages -> Approve, or
+      #   `npm stage list @pulseengine/synth` then `npm stage approve <stage-id>`.
+      - name: Stage on npm
         working-directory: npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public
+        run: npm stage publish --access public
 
       - name: Summary
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           {
-            echo "## NPM package published";
+            echo "## NPM package STAGED, not live yet";
             echo "";
-            echo "- \`@pulseengine/synth@$VERSION\`";
+            echo "- \`@pulseengine/synth@$VERSION\` is in the npm staging area.";
+            echo "- A maintainer must approve it (2FA): npmjs.com, the package's **Staged Packages** tab, **Approve**;";
+            echo "  or \`npm stage list @pulseengine/synth\` and \`npm stage approve <stage-id>\`.";
             echo "";
-            echo "### Usage";
+            echo "### After approval";
             echo '```bash';
+            echo "npm view @pulseengine/synth@$VERSION version";
             echo "npx @pulseengine/synth@$VERSION --version";
             echo '```';
           } >> "$GITHUB_STEP_SUMMARY"

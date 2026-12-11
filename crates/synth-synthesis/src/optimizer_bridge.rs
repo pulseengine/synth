@@ -568,12 +568,15 @@ pub fn estimate_arm_byte_size(op: &ArmOp) -> usize {
         // the fused zero-trap (ORRS.W + BNE + UDF = 8 bytes); div_s's #633
         // overflow guard (22 bytes) is a SEPARATE obligation. Sizes must track
         // the flags or the estimator↔encoder agreement oracle (#511) drifts.
+        // The unsigned pair also carries the 32-bit fast path ahead of the
+        // core (`emit_i64_udiv_fast_path`): ORRS.W(4) + BNE(2) + B(2) plus
+        // UDIV(4) for div_u = 12, plus UDIV + MLS (8) for rem_u = 16.
         ArmOp::I64DivU {
             elide_zero_guard, ..
-        } => 120 - if *elide_zero_guard { 8 } else { 0 },
+        } => 132 - if *elide_zero_guard { 8 } else { 0 },
         ArmOp::I64RemU {
             elide_zero_guard, ..
-        } => 124 - if *elide_zero_guard { 8 } else { 0 },
+        } => 140 - if *elide_zero_guard { 8 } else { 0 },
         // Signed versions have additional negation logic. div_s also carries
         // the #633 INT64_MIN/-1 overflow guard (+22 bytes); rem_s deliberately
         // does NOT (rem_s(INT64_MIN, -1) == 0, no trap).

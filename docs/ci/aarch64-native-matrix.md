@@ -1,7 +1,15 @@
-# ci.yml notes: job `aarch64-native-matrix`
+# macos.yml notes: job `aarch64-native-matrix`
 
 Moved verbatim from `.github/workflows/ci.yml`, where each note was a
 comment block; the workflow keeps a `# Rationale:` pointer in its place.
+
+The job itself now lives in `.github/workflows/macos.yml` (owner decision
+macos-off-gate, 2026-12-10): it runs on push to `main`, nightly and on
+`workflow_dispatch`, never on `pull_request` or `merge_group`, and it is
+not a required context. A red run or a runner no-show opens or updates the
+tracking issue "macOS CI: hosted macOS job red or no-show". The notes
+below are kept verbatim; where they say "gate" or point at a job
+"above", they describe the ci.yml placement they were written for.
 
 <a id="note-1"></a>
 ## Note 1

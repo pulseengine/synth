@@ -195,9 +195,9 @@ def main():
 
 
 def _wasm_bytes_path():
-    # wat2wasm the harness module once.
+    # Assemble the harness module once (`wasm-tools parse`, wat2wasm-source).
     out = "/tmp/bmd.wasm"
-    subprocess.run(["wat2wasm", WASM, "-o", out], check=True)
+    subprocess.run(["wasm-tools", "parse", WASM, "-o", out], check=True)
     return out
 
 

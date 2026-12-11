@@ -658,7 +658,7 @@ artifacts:
 
       TWO INDEPENDENT REASONS THE NUMBER CANNOT EXIST, and the second is the
       one that makes this structural rather than a missing job:
-        1. No workflow runs the suite. `ci.yml:742` RECORDS this honestly
+        1. No workflow runs the suite. the ci.yml step `Run Renode emulation tests` (job `bazel`) RECORDS this honestly
            ("that 257-file suite is checked out and entirely unrun") — credit
            where due; the note is why the issue was findable at all.
         2. `tests/spec-testsuite` is a SUBMODULE and no workflow passes

@@ -356,10 +356,10 @@ fn data_segments_agree_with_kiln_on_aarch64() {
     assert_eq!(all.len(), 5, "probe count moved");
     assert_eq!(inits, 5, "init count moved");
     assert_eq!(steps, STEPS, "step count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE aarch64-kiln data-segments: {steps} steps agree across {} probes, each after __synth_init_memory on zeroed memory",
         all.len()
-    );
+    ));
 }
 
 /// The exact step total over the five probes (see `Probe::steps`).

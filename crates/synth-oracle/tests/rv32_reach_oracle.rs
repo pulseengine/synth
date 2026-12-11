@@ -367,8 +367,12 @@ fn rv32_memarg_offsets_past_imm12_1254() {
         );
         total += values + traps;
     }
-    print!("{summary}");
-    println!("ORACLE rv32-reach-1254: {total} cases agree across 3 bounds modes");
+    for line in summary.lines() {
+        synth_oracle::oracle_line(line);
+    }
+    synth_oracle::oracle_line(&format!(
+        "ORACLE rv32-reach-1254: {total} cases agree across 3 bounds modes"
+    ));
     // 10 ops x 11 offsets, in-bounds addresses per (op, offset) as
     // `in_bounds_addrs` derives them (414), in each of the 3 modes; plus
     // under `software` 4 out-of-bounds addresses x 10 ops x 13 offsets; plus
@@ -542,10 +546,10 @@ fn rv32_call_in_frame_with_survivors_1724() {
         wr[0].args,
         vec![WasmValue::I32(64), WasmValue::I32(64 * 3 + 0x101)]
     );
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE rv32-reach-1724: {agree} cases agree over {} functions, {host_calls} host calls matched",
         names.len()
-    );
+    ));
     assert_eq!(names.len(), 1 + FRAMES.len() * KINDS.len());
     assert_eq!(agree, names.len() * CALL_VECTORS.len());
     // Measured: the calls the taken paths make (a vector with bit 0 or 1 set
@@ -764,10 +768,10 @@ fn rv32_call_shapes_from_review_1724() {
             agree += 1;
         }
     }
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE rv32-reach-1724-review: {agree} cases agree over {} functions, {host_calls} host calls matched",
         names.len()
-    );
+    ));
     assert_eq!(names.len(), 19);
     assert_eq!(agree, names.len() * REVIEW_VECTORS.len());
     // Measured: the calls the taken paths make (`$heavy` is a synth callee,

@@ -279,14 +279,28 @@ pub fn uninstantiated_state_with(
     wasm: &[u8],
     start_runs: bool,
 ) -> Result<Option<&'static str>, String> {
+    uninstantiated_state_opts(wasm, start_runs, false)
+}
+
+/// [`uninstantiated_state_with`], except that funcref tables and their
+/// element segments are NOT reported when `tables_materialized` is true: the
+/// hosted harness then writes them itself ([`funcref_table_image`], Refs
+/// #1785).
+pub fn uninstantiated_state_opts(
+    wasm: &[u8],
+    start_runs: bool,
+    tables_materialized: bool,
+) -> Result<Option<&'static str>, String> {
     use wasmparser::{Parser, Payload, TypeRef};
     let mut memories = 0u32;
     for payload in Parser::new(0).parse_all(wasm) {
         match payload.map_err(|e| e.to_string())? {
             Payload::DataSection(r) if r.count() > 0 => return Ok(Some("a data segment")),
             Payload::GlobalSection(r) if r.count() > 0 => return Ok(Some("a global")),
-            Payload::TableSection(r) if r.count() > 0 => return Ok(Some("a table")),
-            Payload::ElementSection(r) if r.count() > 0 => {
+            Payload::TableSection(r) if r.count() > 0 && !tables_materialized => {
+                return Ok(Some("a table"));
+            }
+            Payload::ElementSection(r) if r.count() > 0 && !tables_materialized => {
                 return Ok(Some("an element segment"));
             }
             Payload::StartSection { .. } if !start_runs => return Ok(Some("a start function")),
@@ -308,6 +322,117 @@ pub fn uninstantiated_state_with(
         return Ok(Some("more than one memory"));
     }
     Ok(None)
+}
+
+/// The funcref table region an embedder links for synth's `--relocatable`
+/// ARM object (`docs/embedder-abi-relocatable-arm.md`, the #650 layout):
+/// every table, contiguous, table N starting at slot `sum(size(0..N))`, one
+/// word per slot. Returns the function index in each slot (`None` = null),
+/// or `None` for a module without a table.
+///
+/// Refused, because the region would not be what instantiation builds or
+/// what synth's dispatch expects: an imported table, a passive or declared
+/// segment, an offset that is not a plain `i32.const`, an entry that is not
+/// a plain function reference, a segment that leaves its table, and a table
+/// whose slots hold functions of different type indices (that layout also
+/// needs the object's type-id section copied, which this does not do).
+pub fn funcref_table_image(wasm: &[u8]) -> Result<Option<Vec<Option<u32>>>, String> {
+    use wasmparser::{ElementItems, ElementKind, Operator, Parser, Payload, TypeRef};
+    let mut tables: Vec<Vec<Option<u32>>> = Vec::new();
+    let mut func_types: Vec<u32> = Vec::new();
+    for payload in Parser::new(0).parse_all(wasm) {
+        match payload.map_err(|e| e.to_string())? {
+            Payload::ImportSection(r) => {
+                for imp in r.into_imports() {
+                    match imp.map_err(|e| e.to_string())?.ty {
+                        TypeRef::Table(_) => return Err("an imported table".into()),
+                        TypeRef::Func(t) => func_types.push(t),
+                        _ => {}
+                    }
+                }
+            }
+            Payload::FunctionSection(r) => {
+                for t in r {
+                    func_types.push(t.map_err(|e| e.to_string())?);
+                }
+            }
+            Payload::TableSection(r) => {
+                for t in r {
+                    let t = t.map_err(|e| e.to_string())?;
+                    let n = u32::try_from(t.ty.initial)
+                        .ok()
+                        .filter(|n| *n <= 1 << 16)
+                        .ok_or("a table too large to map")?;
+                    tables.push(vec![None; n as usize]);
+                }
+            }
+            Payload::ElementSection(r) => {
+                for e in r {
+                    let e = e.map_err(|e| e.to_string())?;
+                    let ElementKind::Active {
+                        table_index,
+                        offset_expr,
+                    } = e.kind
+                    else {
+                        return Err("a passive or declared element segment".into());
+                    };
+                    let mut ops = offset_expr.get_operators_reader();
+                    let off = match (ops.read(), ops.read()) {
+                        (Ok(Operator::I32Const { value }), Ok(Operator::End)) => value as u32,
+                        _ => return Err("an element offset that is not `i32.const`".into()),
+                    };
+                    let mut funcs: Vec<u32> = Vec::new();
+                    match e.items {
+                        ElementItems::Functions(r) => {
+                            for f in r {
+                                funcs.push(f.map_err(|e| e.to_string())?);
+                            }
+                        }
+                        ElementItems::Expressions(_, r) => {
+                            for x in r {
+                                let x = x.map_err(|e| e.to_string())?;
+                                let mut ops = x.get_operators_reader();
+                                match (ops.read(), ops.read()) {
+                                    (
+                                        Ok(Operator::RefFunc { function_index }),
+                                        Ok(Operator::End),
+                                    ) => funcs.push(function_index),
+                                    _ => {
+                                        return Err(
+                                            "an element entry that is not `ref.func`".into()
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let t = tables
+                        .get_mut(table_index.unwrap_or(0) as usize)
+                        .ok_or("an element segment for a missing table")?;
+                    let end = off as usize + funcs.len();
+                    if end > t.len() {
+                        return Err(format!("element segment [{off}, {end}) leaves its table"));
+                    }
+                    for (k, f) in funcs.into_iter().enumerate() {
+                        t[off as usize + k] = Some(f);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if tables.is_empty() {
+        return Ok(None);
+    }
+    for t in &tables {
+        let mut tys = t.iter().flatten().map(|&f| func_types.get(f as usize));
+        if let Some(first) = tys.next()
+            && tys.any(|x| x != first)
+        {
+            return Err("a table holding functions of different types".into());
+        }
+    }
+    Ok(Some(tables.into_iter().flatten().collect()))
 }
 
 /// The module's start function index, if it declares a start section.
@@ -337,6 +462,25 @@ pub fn memory0_initial_bytes(wasm: &[u8]) -> Result<Option<u64>, String> {
         }
     }
     Ok(None)
+}
+
+/// Every DEFINED memory's declared initial size in bytes, by index (Refs
+/// #1830). Imported memories are refused by [`uninstantiated_state`].
+pub fn memory_initial_bytes_all(wasm: &[u8]) -> Result<Vec<u64>, String> {
+    use wasmparser::{Parser, Payload};
+    let mut out = Vec::new();
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let Payload::MemorySection(r) = payload.map_err(|e| e.to_string())? {
+            for m in r {
+                let m = m.map_err(|e| e.to_string())?;
+                if m.memory64 || m.page_size_log2.is_some() {
+                    return Err("memory64 / custom page size is not carried".into());
+                }
+                out.push(m.initial * 65536);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The initial image of the module's linear memory: `initial` pages of
@@ -478,6 +622,30 @@ mod tests {
         assert_eq!(memory0_initial_bytes(&w), Ok(Some(3 * 65536)));
         let w = wat::parse_str("(module)").unwrap();
         assert_eq!(memory0_initial_bytes(&w), Ok(None));
+    }
+
+    /// Refs #1785: the #650 layout (tables contiguous, null = `None`), and
+    /// the shapes the hosted harness cannot build refused.
+    #[test]
+    fn funcref_table_image_lays_tables_out_contiguously_and_refuses_the_rest() {
+        let img = |w: &str| funcref_table_image(&wat::parse_str(w).unwrap());
+        assert_eq!(img("(module (func))"), Ok(None));
+        assert_eq!(
+            img(
+                "(module (type $t (func)) (func $a (type $t)) (func $b (type $t)) \
+                 (table 3 funcref) (table 2 funcref) \
+                 (elem (i32.const 1) $b $a) (elem (table 1) (i32.const 0) func $a))"
+            ),
+            Ok(Some(vec![None, Some(1), Some(0), Some(0), None]))
+        );
+        for bad in [
+            "(module (import \"e\" \"t\" (table 1 funcref)))",
+            "(module (func $a) (table 1 funcref) (elem (i32.const 1) $a))",
+            "(module (func $a) (func $b (param i32)) (table 2 funcref) (elem (i32.const 0) $a $b))",
+            "(module (func $a) (table 1 funcref) (elem func $a))",
+        ] {
+            assert!(img(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

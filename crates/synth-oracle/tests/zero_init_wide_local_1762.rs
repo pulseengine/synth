@@ -361,14 +361,14 @@ fn a_never_written_local_reads_zero_at_its_declared_width() {
             .filter(|(_, p)| p.0 > 0)
             .map(|(n, p)| format!("{n} {}/{}", p.0, p.1))
             .collect();
-        eprintln!(
+        synth_oracle::oracle_line(&format!(
             "ORACLE zero-init-1762 [{}]: {} of {} wrong; wrong values: [{}]; refused: [{}]",
             leg.name,
             bad,
             n,
             wrong.join(", "),
             refused.join(", ")
-        );
+        ));
         if leg.rv32 {
             rv32_cases += n;
         }
@@ -383,10 +383,10 @@ fn a_never_written_local_reads_zero_at_its_declared_width() {
         "{bad_total} of {total} cases disagree with kiln"
     );
     assert_eq!(rv32_cases, 60, "RV32 case count moved");
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE zero-init-1762: {total} cases agree across {} legs",
         LEGS.len()
-    );
+    ));
 }
 
 /// The f64 twin on RV32. An f64 local is 8 bytes and returns in a0:a1 under
@@ -408,7 +408,9 @@ fn rv32_float_locals_are_lowered_like_their_integer_twins() {
     assert_eq!(d, l, "the f64 local is not lowered like the i64 local");
     assert_eq!(f, i, "the f32 local is not lowered like the i32 local");
     assert_ne!(l, i, "the i64 and i32 twins are the same code");
-    eprintln!("ORACLE zero-init-1762 rv32 float twins: 2 of 2 byte-identical to the integer twin");
+    synth_oracle::oracle_line(
+        "ORACLE zero-init-1762 rv32 float twins: 2 of 2 byte-identical to the integer twin",
+    );
 }
 
 /// The bytes main 6641efec emitted for the issue function on `-b riscv`:

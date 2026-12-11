@@ -321,7 +321,7 @@ def fmt(x):
 
 
 def main():
-    subprocess.run(["wat2wasm", WAT, "-o", WASM], check=True)
+    subprocess.run(["wasm-tools", "parse", WAT, "-o", WASM], check=True)
     steps = build_program()
     gt = run_wasmtime(steps)
 

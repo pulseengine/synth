@@ -286,13 +286,14 @@ impl InstructionSelector {
                         .unwrap_or_default();
                     (n, self.call_arg_widths(*func_idx, n, &floats))
                 }
-                CallIndirect { type_index, .. } => (
-                    self.type_arg_counts
+                CallIndirect { type_index, .. } => {
+                    let n = self
+                        .type_arg_counts
                         .get(*type_index as usize)
                         .copied()
-                        .unwrap_or(0),
-                    Vec::new(),
-                ),
+                        .unwrap_or(0);
+                    (n, self.indirect_call_arg_widths(*type_index, n))
+                }
                 _ => continue,
             };
             // #503: no conservative >8 cap — `emit_stack_args` is generic in the
@@ -6337,15 +6338,18 @@ impl InstructionSelector {
                         .get(*type_index as usize)
                         .copied()
                         .unwrap_or(0);
-                    // #929: no per-TYPE width table reaches the selector, so every
-                    // argument is declared narrow and a 64-bit operand here is
-                    // refused by the width check (not marshalled as one word).
+                    // #1785: the same plan as a direct call — core args laid out
+                    // by the static type's DECLARED widths (an i64 is an even
+                    // register pair or an 8-aligned slot). #929: an operand
+                    // whose width disagrees (or any 64-bit one when no per-type
+                    // table reached the selector) is still refused.
+                    let widths = self.indirect_call_arg_widths(*type_index, arg_count);
                     let (arg_srcs, early) = Self::pop_call_args(
                         &mut stack,
                         &mut next_temp,
                         &mut instructions,
                         &mut spill,
-                        &vec![false; arg_count as usize],
+                        &widths,
                         idx,
                     )?;
                     let (reg_moves, mut stack_stores) = Self::call_arg_marshal(&arg_srcs)?;
