@@ -464,6 +464,25 @@ pub fn memory0_initial_bytes(wasm: &[u8]) -> Result<Option<u64>, String> {
     Ok(None)
 }
 
+/// Every DEFINED memory's declared initial size in bytes, by index (Refs
+/// #1830). Imported memories are refused by [`uninstantiated_state`].
+pub fn memory_initial_bytes_all(wasm: &[u8]) -> Result<Vec<u64>, String> {
+    use wasmparser::{Parser, Payload};
+    let mut out = Vec::new();
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let Payload::MemorySection(r) = payload.map_err(|e| e.to_string())? {
+            for m in r {
+                let m = m.map_err(|e| e.to_string())?;
+                if m.memory64 || m.page_size_log2.is_some() {
+                    return Err("memory64 / custom page size is not carried".into());
+                }
+                out.push(m.initial * 65536);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The initial image of the module's linear memory: `initial` pages of
 /// zeros with every active data segment applied in declaration order (a
 /// later segment wins an overlap, as instantiation does). `None` for a

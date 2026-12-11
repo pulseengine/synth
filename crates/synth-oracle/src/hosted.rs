@@ -15,6 +15,15 @@
 //!   [`EmuError::UnresolvedSymbol`] unless the test supplied a raw stub for it
 //!   ([`HostConfig::raw_symbol`]): no embedder contract says what a call to it
 //!   does, so it is not guessed.
+//! - **Memory k > 0** (Refs #1830). A module with more than one memory is
+//!   linked only when the test places EVERY memory k >= 1
+//!   ([`HostConfig::memory`]): it is mapped zero-filled at its declared
+//!   initial size, and the object's `R_ARM_ABS32` literal words are resolved
+//!   as the embedder's linker resolves them — `__synth_wasm_data_k` to that
+//!   base, an `SHN_ABS` symbol (`__synth_mem_size_k`, the region table) to its
+//!   own `st_value`, which must equal memory k's declared size. The word
+//!   becomes `S + A`, `A` read from the word (REL). Any other `R_ARM_ABS32`
+//!   is refused.
 //! - **Host stubs.** A stub reads its arguments per AAPCS (R0-R3, then the stack) and the
 //!   import's own signature, calls the SAME host function the reference was
 //!   given, logs the call, writes the result, and then CLOBBERS every
@@ -67,10 +76,11 @@ use crate::emulate::{
     fault_pc, judge, uc,
 };
 use crate::reference::{HostCall, HostFn, Imports};
-use crate::synth::{CompiledObject, Machine, R_ARM_THM_CALL, patch_thm_call};
+use crate::synth::{CompiledObject, Machine, R_ARM_ABS32, R_ARM_THM_CALL, patch_thm_call};
 use crate::value::{
     FuncImport, Signature, ValType, WasmValue, export_signature, funcref_table_image,
-    function_imports, memory0_initial_bytes, start_function, uninstantiated_state_opts,
+    function_imports, memory_initial_bytes_all, memory0_initial_bytes, start_function,
+    uninstantiated_state_opts,
 };
 
 /// The symbol `synth compile --embedder-runs-start` defines for the module's
@@ -106,6 +116,8 @@ pub struct HostConfig {
     /// Write the module's funcref tables at R11 (see [`Self::funcref_tables`]).
     pub funcref_tables: bool,
     raw: Vec<(String, RawStub)>,
+    /// `(k, base)`: where memory k >= 1 is placed.
+    memories: Vec<(u32, u32)>,
 }
 
 impl HostConfig {
@@ -117,6 +129,7 @@ impl HostConfig {
             ram: Vec::new(),
             funcref_tables: false,
             raw: Vec::new(),
+            memories: Vec::new(),
         }
     }
 
@@ -136,6 +149,13 @@ impl HostConfig {
     /// refused here too.
     pub fn funcref_tables(mut self) -> Self {
         self.funcref_tables = true;
+        self
+    }
+
+    /// Place memory `k` (>= 1) at `base`, 4 KiB aligned (Refs #1830; see
+    /// the module doc).
+    pub fn memory(mut self, k: u32, base: u32) -> Self {
+        self.memories.push((k, base));
         self
     }
 
@@ -271,10 +291,23 @@ impl Hosted {
         // but only through the symbol the embedder contract names.
         let start = start_function(wasm).map_err(EmuError::Abi)?;
         let runs_start = start.is_some() && obj.func(START_SYMBOL).is_some_and(|f| f.global);
+        let sizes = memory_initial_bytes_all(wasm).map_err(EmuError::Abi)?;
         if let Some(what) = uninstantiated_state_opts(wasm, runs_start, cfg.funcref_tables)
             .map_err(EmuError::Abi)?
         {
-            return Err(EmuError::Uninstantiated(what));
+            // Memory k >= 1 is state this harness CAN set up, when the test
+            // placed every one of them.
+            let placed = (1..sizes.len() as u32).all(|k| cfg.memories.iter().any(|m| m.0 == k));
+            if !(what == "more than one memory" && placed) {
+                return Err(EmuError::Uninstantiated(what));
+            }
+        }
+        for &(k, base) in &cfg.memories {
+            if k == 0 || k as usize >= sizes.len() || base & 0xFFF != 0 {
+                return Err(EmuError::Abi(format!(
+                    "memory {k} at {base:#x}: no such memory k >= 1, or not 4 KiB aligned"
+                )));
+            }
         }
         let func_imports = function_imports(wasm).map_err(EmuError::Abi)?;
 
@@ -283,9 +316,48 @@ impl Hosted {
         let mut stub_of: Vec<(String, usize)> = Vec::new();
         let mut text = obj.text.clone();
         for r in &obj.relocs {
+            if r.r_type == R_ARM_ABS32 {
+                let data_k = r
+                    .symbol
+                    .strip_prefix("__synth_wasm_data_")
+                    .and_then(|k| k.parse::<u32>().ok());
+                let v = if let Some(v) = r.abs_value {
+                    if let Some(k) = r
+                        .symbol
+                        .strip_prefix("__synth_mem_size_")
+                        .and_then(|k| k.parse::<usize>().ok())
+                        && sizes.get(k) != Some(&v)
+                    {
+                        return Err(EmuError::Reloc(format!(
+                            "{} = {v:#x}, but memory {k} is declared {:?} bytes",
+                            r.symbol,
+                            sizes.get(k)
+                        )));
+                    }
+                    v as u32
+                } else if let Some(&(_, base)) =
+                    data_k.and_then(|k| cfg.memories.iter().find(|m| m.0 == k))
+                {
+                    base
+                } else {
+                    return Err(EmuError::Reloc(format!(
+                        "R_ARM_ABS32 at {:#x} against `{}`: not SHN_ABS and not a placed \
+                         memory's base",
+                        r.offset, r.symbol
+                    )));
+                };
+                let o = usize::try_from(r.offset).map_err(|_| EmuError::Reloc("offset".into()))?;
+                let word = text.get(o..o + 4).ok_or_else(|| {
+                    EmuError::Reloc(format!("R_ARM_ABS32 at {:#x} runs past .text", r.offset))
+                })?;
+                let a = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+                text[o..o + 4].copy_from_slice(&a.wrapping_add(v).to_le_bytes());
+                continue;
+            }
             if r.r_type != R_ARM_THM_CALL {
                 return Err(EmuError::Reloc(format!(
-                    "relocation type {} at {:#x} against `{}` (only R_ARM_THM_CALL is resolved)",
+                    "relocation type {} at {:#x} against `{}` (only R_ARM_THM_CALL, and \
+                     R_ARM_ABS32 against a placed memory, are resolved)",
                     r.r_type, r.offset, r.symbol
                 )));
             }
@@ -440,6 +512,15 @@ impl Hosted {
             }
             _ => r11,
         };
+        for &(k, base) in &cfg.memories {
+            let len = page_up(sizes[k as usize]);
+            if len > 0 {
+                uc(
+                    emu.mem_map(u64::from(base), len, Prot::READ | Prot::WRITE),
+                    "map memory k",
+                )?;
+            }
+        }
         for (base, len) in &cfg.ram {
             uc(
                 emu.mem_map(u64::from(*base), u64::from(*len), Prot::READ | Prot::WRITE),
@@ -651,6 +732,14 @@ impl Hosted {
                 .mem_read(u64::from(self.r11) + u64::from(addr), &mut b),
             "read linear memory",
         )?;
+        Ok(b)
+    }
+
+    /// Read `len` bytes at the absolute address `addr` (any mapped memory,
+    /// e.g. memory k placed with [`HostConfig::memory`]).
+    pub fn read_mem(&self, addr: u32, len: usize) -> Result<Vec<u8>, EmuError> {
+        let mut b = vec![0u8; len];
+        uc(self.emu.mem_read(u64::from(addr), &mut b), "read memory")?;
         Ok(b)
     }
 

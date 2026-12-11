@@ -8,8 +8,14 @@
 #   expected.txt  combined stdout+stderr
 #   exit          expected exit code
 #   normalise     perl expressions applied to both sides (optional)
-#   page          the docs page that shows it (repo-relative); the page must
-#                 contain the command and expected.txt verbatim
+#   page          the docs page that shows it (repo-relative). The page quotes
+#                 the snippet in two marked blocks, the format the site reads
+#                 (pulseengine.eu#460), each marker on its own line directly
+#                 before its fence:
+#                   <!-- snippet:<id> command -->   then a ```sh block = command
+#                   <!-- snippet:<id> output -->    then a ```text block = expected.txt
+#                 Each marker appears exactly once and each block equals its
+#                 file exactly (trailing newlines aside).
 # plus any input files the command reads. Outputs are written to a scratch
 # copy, never into the tree.
 #
@@ -48,9 +54,23 @@ for s in "$dir"/*/; do
   page="$root/$(tr -d '[:space:]' < "$s/page")"
   if [ ! -f "$page" ]; then echo "snippet $id: page $(cat "$s/page") does not exist"; ok=0
   else
-    grep -qF -- "$cmd" "$page" || { echo "snippet $id: page does not show the command verbatim"; ok=0; }
-    perl -0777 -e 'open my $p,"<",$ARGV[0] or die; my $pg=do{local $/;<$p>}; open my $e,"<",$ARGV[1] or die; my $ex=do{local $/;<$e>}; exit(index($pg,$ex)>=0?0:1)' "$page" "$s/expected.txt" \
-      || { echo "snippet $id: page does not show expected.txt verbatim"; ok=0; }
+    for part in command:sh:command output:text:expected.txt; do
+      IFS=: read -r kind lang file <<< "$part"
+      why=$(perl -0777 -e '
+        my ($pg, $id, $kind, $lang, $want) = @ARGV;
+        open my $p, "<", $pg or die; my $t = do { local $/; <$p> };
+        open my $w, "<", $want or die; my $x = do { local $/; <$w> };
+        my $m = "<!-- snippet:$id $kind -->";
+        my @hits = ($t =~ /^\Q$m\E[ \t]*$/mg);
+        if (@hits != 1) { print scalar(@hits), " marker(s) \"$m\", expected 1"; exit 1 }
+        $t =~ /^\Q$m\E[ \t]*\n```\Q$lang\E[ \t]*\n(.*?)^```[ \t]*$/ms
+          or do { print "marker \"$m\" is not directly followed by a ```$lang block"; exit 1 };
+        my $got = $1;
+        s/\n+\z// for $got, $x;
+        if ($got ne $x) { print "the $kind block differs from ", $want =~ s{.*/}{}r; exit 1 }
+        exit 0' "$page" "$id" "$kind" "$lang" "$s/$file") \
+        || { echo "snippet $id: page $why"; ok=0; }
+    done
   fi
   if [ $ok = 1 ]; then echo "snippet $id: tested OK (exit $rc)"; else fails=$((fails + 1)); fi
 done

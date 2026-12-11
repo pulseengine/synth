@@ -72,7 +72,7 @@ artifacts:
         editing it in the main checkout while #1480's ritual was waiting would have fed
         half-finished code to the gate judging another PR. The v0.80 deferral in this artifact's
         own premise was made for the same reason; this is that deferral honoured.
-        BOTH CI STEPS OVER THIS FILE PASS: `--self-test` (ci.yml:617) 0 failures, and
-        `test_merge_gate_callsite.py` (ci.yml:625) 0 failures. The first draft cited 583/591, which
+        BOTH CI STEPS OVER THIS FILE PASS: `--self-test` (ci.yml step `Merge-ritual gate self-test (#1269, RQ-72-RITUAL)`) 0 failures, and
+        `test_merge_gate_callsite.py` (ci.yml step `Merge-gate CALL SITE driven against recorded input (RQ-75-CALLSITE, #1269)`) 0 failures. The first draft cited 583/591, which
         were correct at v0.80.0 and are mid-sentence comment lines at this commit — a line number is
         a fact about a tree, so it has to be re-derived in the tree being shipped.

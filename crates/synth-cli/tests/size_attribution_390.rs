@@ -67,7 +67,10 @@ fn per_function_sizes() -> BTreeMap<String, u64> {
     let mut starts: Vec<(u64, String)> = obj
         .symbols()
         .filter(|s| {
+            // #1831: AAELF mapping symbols (`$t`/`$a`/`$d`) mark code/data runs, not
+            // functions; a function's extent still runs to the next FUNCTION symbol.
             !s.name().unwrap_or("").is_empty()
+                && !s.name().unwrap_or("").starts_with('$')
                 && matches!(
                     s.kind(),
                     SymbolKind::Text | SymbolKind::Label | SymbolKind::Unknown
