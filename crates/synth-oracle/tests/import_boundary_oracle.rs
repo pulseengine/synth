@@ -362,12 +362,12 @@ fn value_live_across_an_import_call_1696() {
         add(&mut total, &mut red, t);
     }
     require_green(&red);
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE import-boundary #1696: {} steps agree across {} legs, {} host calls matched",
         total.0,
         LEGS.len(),
         total.1
-    );
+    ));
     assert_eq!(total, (60, 60));
 }
 
@@ -387,12 +387,12 @@ fn import_arguments_reach_r0_r3_1755() {
         add(&mut total, &mut red, t);
     }
     require_green(&red);
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE import-boundary #1755: {} steps agree across {} legs, {} host calls matched",
         total.0,
         LEGS.len(),
         total.1
-    );
+    ));
     assert_eq!(total, (63, 78));
 }
 
@@ -446,12 +446,12 @@ fn no_dispatch_fallback_1699() {
         add(&mut total, &mut red, t);
     }
     require_green(&red);
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE import-boundary #1699: {} steps agree across {} legs, {} host calls matched",
         total.0,
         LEGS.len(),
         total.1
-    );
+    ));
     assert_eq!(total, (33, 33));
 }
 
@@ -494,12 +494,12 @@ fn one_linear_memory_model_per_object_1758() {
         }
     }
     require_green(&red);
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE import-boundary #1758: {} steps agree across {} legs x 2 embedders, {} host calls matched",
         total.0,
         LEGS.len(),
         total.1
-    );
+    ));
     assert_eq!(total, (60, 6));
 }
 
@@ -541,12 +541,12 @@ fn control_relocatable_objects_agree() {
         }
     }
     require_green(&red);
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE import-boundary control: {} steps agree across {} --relocatable legs, {} host calls matched",
         total.0,
         LEGS.len(),
         total.1
-    );
+    ));
     assert_eq!(total, (186, 174));
 }
 
@@ -592,9 +592,9 @@ fn default_object_is_the_relocatable_object() {
             compared += 1;
         }
     }
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE import-boundary structural: {compared} default-flags objects are byte-identical to --relocatable"
-    );
+    ));
     assert_eq!(compared, 12);
 }
 

@@ -441,10 +441,10 @@ fn report(label: &str, pages: u32, failures: &[String]) {
         eprintln!("aarch64 4 GiB #1826: {x}");
     }
     assert!(failures.is_empty(), "{label}: {} failures", failures.len());
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE aarch64 4gib-1826 {label}: {} cases match the spec on a {pages}-page memory",
         cases(pages).len()
-    );
+    ));
 }
 
 fn wasm(pages: u32) -> Vec<u8> {
@@ -553,8 +553,8 @@ fn a_data_segment_ships_and_one_reaching_the_last_byte_is_refused_1826() {
         "compile_module",
     );
     assert!(named(&e), "compile_module: {e}");
-    eprintln!(
-        "ORACLE aarch64 4gib-1826 data: a segment ships; one reaching byte 0xFFFFFFFF is refused by name on 3 paths"
+    synth_oracle::oracle_line(
+        "ORACLE aarch64 4gib-1826 data: a segment ships; one reaching byte 0xFFFFFFFF is refused by name on 3 paths",
     );
 }
 
@@ -585,7 +585,9 @@ fn the_single_function_path_is_sized_to_the_whole_4_gib_1826() {
         }
     }
     assert_eq!(n, 7, "case count moved");
-    eprintln!("ORACLE aarch64 4gib-1826 single-function: {n} cases match the spec");
+    synth_oracle::oracle_line(&format!(
+        "ORACLE aarch64 4gib-1826 single-function: {n} cases match the spec"
+    ));
 }
 
 #[test]
@@ -634,11 +636,11 @@ fn a_limit_one_byte_short_is_caught_1826() {
         "the one-byte-short limit is not caught exactly:\n{}",
         failures.join("\n")
     );
-    eprintln!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE aarch64 4gib-1826 potency: a one-byte-short limit fails {} of {} cases",
         failures.len(),
         cases(65536).len()
-    );
+    ));
 }
 
 #[test]
@@ -654,5 +656,7 @@ fn the_library_keeps_a_smaller_caller_figure_1826() {
     let sig = export_signature(&w, "sz").unwrap();
     let (out, _, _) = exec(&obj, &sig, "sz", &[], &Image::seeded(65536));
     assert_eq!(out, EmuOutcome::Values(vec![i32v(1)]));
-    eprintln!("ORACLE aarch64 4gib-1826 library: a caller's 65536-byte figure stays 1 page");
+    synth_oracle::oracle_line(
+        "ORACLE aarch64 4gib-1826 library: a caller's 65536-byte figure stays 1 page",
+    );
 }

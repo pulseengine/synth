@@ -410,10 +410,10 @@ fn rv32_local_home_redefinition_matches_kiln_ra003() {
         host_calls += c.host_calls.len();
         agree += 1;
     }
-    println!(
+    synth_oracle::oracle_line(&format!(
         "ORACLE rv32-local-home-ra003: {agree} cases agree over {} functions, {host_calls} host calls matched",
         SMALL.len() + 3
-    );
+    ));
     // SMALL and `display` per vector, `display_fmt` per direct value, `br_if3` once.
     assert_eq!(agree, (SMALL.len() + 1) * VECTORS.len() + DIRECT.len() + 1);
     // One `g` per `redefine_call`, one `pad` per `display`/`display_fmt`.
