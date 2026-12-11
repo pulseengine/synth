@@ -122,6 +122,10 @@ belongs to `VCR-VER-002`, which is still `proposed`.
 Note the distinction that matters: `--proven-safe` / fact-spec elisions remove
 the GUARD on an access PROVEN in bounds, fail-closed. That is categorically
 different from eliding the trap of a possibly-OOB access, and it is legitimate.
+`--proven-safe` strips the `--safety-bounds software` guard on ARM, RV32 and
+AArch64 (where software bounds is the default), only at i32 loads and stores of
+memory 0; a listed i64/float/v128 access, a bulk op and memory k > 0 keep their
+guard, and an access no address makes in-bounds keeps its unconditional trap.
 
 ## What an issue number in a diagnostic MEANS (RQ-74-STALEMSG, #345)
 

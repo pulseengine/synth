@@ -424,8 +424,14 @@ fn compile_function_with_opts(
     // BEFORE selection (shared with ARM), so the legal `memory.grow(0)` "return
     // current size" idiom isn't miscompiled to the fixed-memory `-1` sentinel.
     // `num_params` is unaffected (the fold only touches the memory-op body).
-    let ops = synth_core::rewrite_memory_grow_zero(ops);
-    let ops = ops.as_slice();
+    let folded = synth_core::rewrite_memory_grow_zero(ops);
+    // VCR-MEM-004 (#901): the proven-safe marks index the DRIVER's stream;
+    // the fold above is the only rewrite between it and selection, and if it
+    // fired (or a mark names anything but an i32 access) every mark is
+    // dropped, loudly, and every guard is emitted. Guards exist only under
+    // `Software`, so no other mode reads a mark.
+    let guard_elide = guard_elision_marks(ops, &folded, config, opts);
+    let ops = folded.as_slice();
     // #312: pass the decoder's "returns i64" tables down so call-fed i64
     // locals get 8-byte frame slots and i64 call results the a0:a1 pair.
     // RQ-63-RVGLOBAL: and the module-level globals context (fail-safe —
@@ -444,6 +450,7 @@ fn compile_function_with_opts(
         &config.current_func_block_arity,
         // #1762: a never-written i64/f64 local is wide by declaration only.
         &declared_wide_locals(config),
+        &guard_elide,
     )
     .map_err(|e| BackendError::CompilationFailed(format!("RISC-V selector: {e}")))?;
 
@@ -645,8 +652,10 @@ fn compile_to_riscv_ops(
     // Same `memory.grow(0)` fold as `compile_function_with_opts` — this path
     // re-runs selection to produce the ELF bytes and MUST match it op-for-op
     // (#539/#242), or the two selections would disagree.
-    let ops = synth_core::rewrite_memory_grow_zero(ops);
-    let ops = ops.as_slice();
+    let folded = synth_core::rewrite_memory_grow_zero(ops);
+    // #901: the same marks as the first selection run.
+    let guard_elide = guard_elision_marks(ops, &folded, config, opts);
+    let ops = folded.as_slice();
     let selection = select_with_declared_locals(
         ops,
         num_params,
@@ -661,9 +670,31 @@ fn compile_to_riscv_ops(
         &config.current_func_block_arity,
         // #1762: a never-written i64/f64 local is wide by declaration only.
         &declared_wide_locals(config),
+        &guard_elide,
     )
     .map_err(|e| BackendError::CompilationFailed(format!("RISC-V selector: {e}")))?;
     Ok(selection.ops)
+}
+
+/// VCR-MEM-004 (#901): the bounds-guard elision marks the selector may
+/// consume for `folded`, the stream it is handed. Both selection runs of a
+/// function (`compile_function_with_opts` and `compile_to_riscv_ops`) take
+/// them from here, so they cannot disagree.
+fn guard_elision_marks(
+    driver_ops: &[WasmOp],
+    folded: &[WasmOp],
+    config: &CompileConfig,
+    opts: SelectorOptions,
+) -> Vec<usize> {
+    if !matches!(opts.bounds, RvBoundsMode::Software { .. }) {
+        return Vec::new();
+    }
+    synth_core::proven_safe::marks_for_selection(
+        driver_ops,
+        folded,
+        &config.proven_safe_mem_elide,
+        "riscv",
+    )
 }
 
 /// #1762: which non-param locals of the current function are DECLARED with

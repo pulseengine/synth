@@ -31,6 +31,7 @@ fn lower(declared: &[bool]) -> Vec<RiscVOp> {
         &[false],
         &[],
         declared,
+        &[],
     )
     .expect("selects")
     .ops
