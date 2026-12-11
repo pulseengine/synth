@@ -418,6 +418,7 @@ pub fn select_with_block_arity(
         params_wide,
         block_arity,
         &[],
+        &[],
     )
 }
 
@@ -430,6 +431,10 @@ pub fn select_with_block_arity(
 /// `(local i64) local.get 0` was laid out as a 4-byte slot, pushed as one
 /// register, and the function returned with a1 never written. An empty
 /// table keeps the inference alone (hand-built op streams).
+///
+/// `guard_elide` (VCR-MEM-004, #901): indices into `wasm_ops` of the accesses
+/// proven in bounds, whose `Software` guard is not emitted. The driver has
+/// validated them (`synth_core::proven_safe::marks_for_selection`).
 #[allow(clippy::too_many_arguments)]
 pub fn select_with_declared_locals(
     wasm_ops: &[WasmOp],
@@ -443,6 +448,7 @@ pub fn select_with_declared_locals(
     params_wide: &[bool],
     block_arity: &[(u8, u8)],
     declared_wide_locals: &[bool],
+    guard_elide: &[usize],
 ) -> Result<RiscVSelection, SelectorError> {
     // #472: read the local-promotion flag exactly once, here, so the rest of the
     // selector (and its unit tests) work off a plain bool.
@@ -488,6 +494,7 @@ pub fn select_with_declared_locals(
         params_wide,
         block_arity,
         declared_wide_locals,
+        guard_elide,
     )
 }
 
@@ -523,6 +530,7 @@ fn select_inner(
     params_wide: &[bool],
     block_arity: &[(u8, u8)],
     declared_wide_locals: &[bool],
+    guard_elide: &[usize],
 ) -> Result<RiscVSelection, SelectorError> {
     // The unpromoted lowering. With the flag off this IS the result (single
     // run, byte-identical baseline); with the flag on it is the size bar every
@@ -544,6 +552,7 @@ fn select_inner(
         params_wide,
         block_arity,
         declared_wide_locals,
+        guard_elide,
     );
     if !promote_locals {
         return baseline.map(|(sel, _)| sel);
@@ -565,6 +574,7 @@ fn select_inner(
         params_wide,
         block_arity,
         declared_wide_locals,
+        guard_elide,
     ) {
         Ok((_, promoted)) => promoted,
         Err(_) => Vec::new(),
@@ -599,6 +609,7 @@ fn select_inner(
             params_wide,
             block_arity,
             declared_wide_locals,
+            guard_elide,
         ) else {
             continue;
         };
@@ -657,8 +668,10 @@ fn select_attempt(
     params_wide: &[bool],
     block_arity: &[(u8, u8)],
     declared_wide_locals: &[bool],
+    guard_elide: &[usize],
 ) -> Result<(RiscVSelection, Vec<u32>), SelectorError> {
     let mut ctx = Selector::new_with_options(num_params, options);
+    ctx.guard_elide = guard_elide.to_vec(); // #901
     ctx.declared_wide_locals = declared_wide_locals.to_vec(); // #1762
     ctx.globals = globals.clone();
     ctx.block_arity = block_arity.to_vec(); // #1739
@@ -1664,6 +1677,10 @@ struct Selector {
     /// after the edge's moves. `move_top_into` relocates it if a move would
     /// overwrite it.
     edge_cond: Option<Reg>,
+    /// #901: op indices whose `Software` bounds guard is elided (proven in
+    /// bounds), and the index of the op `lower_seq` is lowering.
+    guard_elide: Vec<usize>,
+    op_idx: usize,
 }
 
 impl Selector {
@@ -1718,6 +1735,8 @@ impl Selector {
             block_arity: Vec::new(),
             block_ord: 0,
             edge_cond: None,
+            guard_elide: Vec::new(),
+            op_idx: 0,
         }
     }
 
@@ -2082,7 +2101,8 @@ impl Selector {
     }
 
     fn lower_seq(&mut self, wasm_ops: &[WasmOp]) -> Result<(), SelectorError> {
-        for op in wasm_ops {
+        for (i, op) in wasm_ops.iter().enumerate() {
+            self.op_idx = i;
             self.lower_one(op)?;
             // #882: `emitted_return` is set ONLY at the FUNCTION-level `end`
             // (every control frame closed) — a mid-function `return` enters
@@ -3221,6 +3241,13 @@ impl Selector {
                     // (strictly more total than the old ImmediateTooLarge
                     // decline for offsets past u32::MAX).
                     self.out.push(RiscVOp::Ebreak);
+                    return Ok((addr, offset));
+                }
+                // VCR-MEM-004 (#901): this access is proven in bounds — no
+                // guard, and the access below is the `None`-mode one. Checked
+                // AFTER the always-out-of-bounds trap above, which no proof
+                // can remove.
+                if self.guard_elide.contains(&self.op_idx) {
                     return Ok((addr, offset));
                 }
                 // mem_size >= k, so mem_size - k is exact in u32:
@@ -7862,6 +7889,62 @@ mod tests {
         );
     }
 
+    /// VCR-MEM-004 (#901): a marked op index loses its `Software` guard and
+    /// lowers exactly as under `None`; an unmarked one keeps it; a mark never
+    /// removes the unconditional trap of an access no address makes in-bounds.
+    #[test]
+    fn rv32_software_guard_is_elided_only_at_marked_ops_901() {
+        let sw = |mem_size| SelectorOptions {
+            bounds: RvBoundsMode::Software { mem_size },
+            signed_div_overflow_trap: true,
+            linear_memory_bytes: 0,
+        };
+        let sel = |ops: &[WasmOp], o: SelectorOptions, marks: &[usize]| {
+            select_with_declared_locals(
+                ops,
+                1,
+                o,
+                &[],
+                &[],
+                &[],
+                &[],
+                &RvGlobalsCtx::default(),
+                &[],
+                &[],
+                &[],
+                marks,
+            )
+            .unwrap()
+            .ops
+        };
+        let ld = |offset| WasmOp::I32Load { offset, align: 2 };
+        // op 1 and op 3 are the two loads.
+        let ops = [
+            WasmOp::LocalGet(0),
+            ld(0),
+            WasmOp::LocalGet(0),
+            ld(8),
+            WasmOp::I32Add,
+            WasmOp::End,
+        ];
+        let traps = |o: &[RiscVOp]| count(o, |op| matches!(op, RiscVOp::Ebreak));
+        let guarded = sel(&ops, sw(0x10000), &[]);
+        assert_eq!(traps(&guarded), 2);
+        let first = sel(&ops, sw(0x10000), &[1]);
+        assert_eq!(traps(&first), 1, "{first:?}");
+        assert_eq!(traps(&sel(&ops, sw(0x10000), &[3])), 1);
+        // A mark on an op that is not an access changes nothing.
+        assert_eq!(sel(&ops, sw(0x10000), &[0, 2, 4]), guarded);
+        // Both marked: the `None` lowering, op for op.
+        assert_eq!(
+            sel(&ops, sw(0x10000), &[1, 3]),
+            sel(&ops, SelectorOptions::wasm_compliant(), &[])
+        );
+        // `offset + 4 > mem_size`: the always-trap stays under a mark.
+        let oob = [WasmOp::LocalGet(0), ld(0x10000), WasmOp::End];
+        assert_eq!(traps(&sel(&oob, sw(0x10000), &[1])), 1);
+    }
+
     /// #752: `offset + access_size > mem_size` means every address is OOB —
     /// the guard degenerates to an unconditional ebreak instead of wrapping
     /// on the end-address computation. (A memory smaller than the access
@@ -10994,6 +11077,7 @@ mod tests {
             &[],
             &[],
             &[],
+            &[],
         )
         .unwrap()
         .ops
@@ -11276,6 +11360,7 @@ mod tests {
             None,
             false,
             &RvGlobalsCtx::default(),
+            &[],
             &[],
             &[],
             &[],
@@ -11739,6 +11824,7 @@ mod tests {
             false,
             fuse,
             &RvGlobalsCtx::default(),
+            &[],
             &[],
             &[],
             &[],

@@ -458,6 +458,7 @@ pub fn select_typed_cf_calls(
         bounds,
         ctx,
         &[],
+        &[],
     )
 }
 
@@ -475,6 +476,10 @@ pub fn select_typed_cf_calls(
 /// (`ldr s`/`ldr d`) and written from one (`str s`/`str d`), so the entry has
 /// the file its type says. An empty table keeps every local in the GP file
 /// (hand-built op streams).
+///
+/// `guard_elide` (VCR-MEM-004, #901): indices into `ops` of the accesses
+/// proven in bounds, whose [`MemBounds::Software`] check is not emitted. The
+/// driver has validated them (`synth_core::proven_safe::marks_for_selection`).
 #[allow(clippy::too_many_arguments)]
 pub fn select_with_declared_locals(
     ops: &[WasmOp],
@@ -488,6 +493,7 @@ pub fn select_with_declared_locals(
     bounds: MemBounds,
     ctx: &ModuleCtx,
     declared_float_locals: &[u8],
+    guard_elide: &[usize],
 ) -> Result<Selection, SelectError> {
     if num_params > 8 {
         return Err(SelectError(format!(
@@ -1495,6 +1501,8 @@ pub fn select_with_declared_locals(
     // access code that follows keeps the value-stack bookkeeping uniform).
     // K always fits u32 when non-negative: limit ≤ 2^32 and size ≥ 1.
     // Under `MemBounds::Unchecked` (explicit opt-out) no check is emitted.
+    // #901: set per op by the main loop, from `guard_elide`.
+    let elide_guard = std::cell::Cell::new(false);
     let bounds_check = |words: &mut Vec<u32>,
                         stack: &mut Vec<Val>,
                         addr: Reg,
@@ -1508,6 +1516,12 @@ pub fn select_with_declared_locals(
         let k = limit_bytes as i64 - offset as i64 - size as i64;
         if k < 0 {
             words.push(enc::brk(0));
+            return Ok(());
+        }
+        // VCR-MEM-004 (#901): the access being lowered is proven in bounds —
+        // no check, and what follows is the `Unchecked` access. Tested AFTER
+        // the always-out-of-bounds `brk` above, which no proof can remove.
+        if elide_guard.get() {
             return Ok(());
         }
         // Keep `addr` live while allocating the limit scratch so they are
@@ -1640,7 +1654,8 @@ pub fn select_with_declared_locals(
         Ok(())
     };
 
-    for op in ops {
+    for (op_idx, op) in ops.iter().enumerate() {
+        elide_guard.set(guard_elide.contains(&op_idx));
         if ctl.skip_dead(op) {
             continue;
         }
@@ -4046,6 +4061,54 @@ mod tests {
                 enc::ret(),
             ]
         );
+    }
+
+    /// VCR-MEM-004 (#901): a marked op index loses its `Software` check and
+    /// lowers exactly as under `Unchecked`; an unmarked one keeps it; a mark
+    /// never removes the `brk` of an access no address makes in-bounds.
+    #[test]
+    fn software_guard_is_elided_only_at_marked_ops_901() {
+        let sel = |ops: &[WasmOp], bounds: MemBounds, marks: &[usize]| {
+            select_with_declared_locals(
+                ops,
+                1,
+                &[],
+                &[],
+                &[],
+                &[],
+                &[],
+                &[],
+                bounds,
+                &ModuleCtx::default(),
+                &[],
+                marks,
+            )
+            .unwrap()
+            .0
+        };
+        let sw = MemBounds::Software { limit_bytes: 65536 };
+        let ld = |offset| WasmOp::I32Load { offset, align: 2 };
+        // op 1 and op 3 are the two loads.
+        let ops = [
+            WasmOp::LocalGet(0),
+            ld(0),
+            WasmOp::LocalGet(0),
+            ld(8),
+            WasmOp::I32Add,
+            WasmOp::End,
+        ];
+        let traps = |w: &[u32]| w.iter().filter(|w| **w == enc::brk(0)).count();
+        let guarded = sel(&ops, sw, &[]);
+        assert_eq!(traps(&guarded), 2);
+        assert_eq!(traps(&sel(&ops, sw, &[1])), 1);
+        assert_eq!(traps(&sel(&ops, sw, &[3])), 1);
+        // A mark on an op that is not an access changes nothing.
+        assert_eq!(sel(&ops, sw, &[0, 2, 4]), guarded);
+        // Both marked: the `Unchecked` lowering, word for word.
+        assert_eq!(sel(&ops, sw, &[1, 3]), sel(&ops, MemBounds::Unchecked, &[]));
+        // `offset + 4 > limit`: the always-trap stays under a mark.
+        let oob = [WasmOp::LocalGet(0), ld(65536), WasmOp::End];
+        assert_eq!(traps(&sel(&oob, sw, &[1])), 1);
     }
 
     #[test]

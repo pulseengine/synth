@@ -716,11 +716,14 @@ enum Commands {
         /// scry version and the module hash — emitted on refusal too, so
         /// sigil can tell "nothing to elide" from "file rejected".
         ///
-        /// SCOPE: guards are stripped on the ARM backend under
-        /// `--safety-bounds software`. Under any other backend or bounds mode
-        /// the verdicts are ingested and verified but nothing is elided; the
-        /// attestation says so and records ZERO elisions, so it never claims
-        /// an elision that did not happen. NOT accepted on the
+        /// SCOPE: guards are stripped on the ARM, RV32 (`-b riscv`) and
+        /// AArch64 backends under `--safety-bounds software` (the AArch64
+        /// default), at i32 loads and stores of memory 0. An i64, float or
+        /// v128 access, a bulk operation and an access to memory k > 0 keep
+        /// their guard, as does every access under any other backend or
+        /// bounds mode: the verdicts are ingested and verified, the
+        /// attestation says what was not elided and lists only the sites
+        /// whose guard was removed. NOT accepted on the
         /// single-function path (`--func-index` / `--func-name`), which
         /// refuses loudly rather than ignoring the flag.
         #[arg(long, value_name = "PATH")]
@@ -6769,11 +6772,12 @@ fn compile_all_exports(
             }
             r
         });
-    // Only the ARM direct selector consumes the marks
-    // (`apply_mem_bounds_elision`); RISC-V and aarch64 emit their own bounds
-    // guards from their own selectors and read no mark table. Recorded here so
-    // the attestation cannot claim an elision the backend never performed.
-    let proven_safe_backend_supported = backend.name() == "arm";
+    // The backends that consume the marks: the ARM direct selector
+    // (`apply_mem_bounds_elision`), the RV32 selector (`emit_bounds_check`)
+    // and the AArch64 selector (`form_ea`'s check). Any other backend reads no
+    // mark table. Recorded here so the attestation cannot claim an elision
+    // the backend never performed.
+    let proven_safe_backend_supported = matches!(backend.name(), "arm" | "riscv" | "aarch64");
     // Accumulated across the function loop, for the sigil attestation.
     let mut proven_safe_elisions: Vec<synth_core::proven_safe::AttestedElision> = Vec::new();
     let mut proven_safe_diagnostics: Vec<String> = proven_safe_ingest
@@ -7230,16 +7234,21 @@ fn compile_all_exports(
         // THIS function. `pc` is an operator index into the ORIGINAL stream, so
         // the marks are only sound when that stream is what the backend
         // compiles — see the fact-spec refusal below.
-        // Gated on `Software` AND on the ARM backend: `Software` is the only
-        // mode that emits an inline guard, and the ARM direct selector
-        // (`apply_mem_bounds_elision`) is the only consumer of the marks —
-        // RISC-V and aarch64 emit their own guards and read no mark table, so
-        // a mark there would change nothing. Without BOTH gates the
-        // attestation records elisions that never happened, and a false
-        // attestation is worse than no attestation. (Found on `-b riscv` /
-        // `-b aarch64`, which do accept `--safety-bounds software`: the
+        // Gated on `Software` AND on a backend that consumes the marks:
+        // `Software` is the only mode that emits an inline guard, and a mark
+        // handed to a backend that reads no mark table would change nothing.
+        // Without BOTH gates the attestation records elisions that never
+        // happened, and a false attestation is worse than no attestation.
+        // (Found on `-b riscv` / `-b aarch64` before they consumed marks: the
         // sidecar claimed 5 elisions while the ELF was byte-identical to the
         // guarded baseline.)
+        //
+        // The attested set is the set the backend strips, for the same
+        // reason: `strippable_marks` narrows the key-validated marks to the
+        // access classes whose guard a mark removes, the `memory.grow(0)`
+        // fold refusal below mirrors the backends' own index-shift gate, and
+        // the entries are recorded only once the function has compiled.
+        let mut proven_safe_pending: Vec<synth_core::proven_safe::AttestedElision> = Vec::new();
         if let Some(ing) = &proven_safe_ingest
             && ing.accepted
             && safety_bounds == SafetyBounds::Software
@@ -7251,6 +7260,14 @@ fn compile_all_exports(
             // into `func.ops` — the space `proven_safe_mem_elide` is read in.
             let marks =
                 ing.validate_function(func.index, &func.ops, &func.op_raw_index, &mut notes);
+            let marks = synth_core::proven_safe::strippable_marks(
+                func.index,
+                &func.ops,
+                marks,
+                // An accepted ingest has a floor; 0 strips nothing.
+                proven_safe_module_min_bytes.unwrap_or(0),
+                &mut notes,
+            );
             for n in &notes {
                 eprintln!("proven-safe: DROP {n}");
             }
@@ -7270,6 +7287,20 @@ fn compile_all_exports(
                     eprintln!("proven-safe: {msg}");
                     proven_safe_diagnostics.push(msg);
                 }
+            } else if !marks.is_empty()
+                && synth_core::rewrite_memory_grow_zero(&func.ops).len() != func.ops.len()
+            {
+                // The backends fold `i32.const 0; memory.grow` to
+                // `memory.size` before selection and then drop every mark
+                // (their index-shift gate). Refused here too, so the
+                // attestation does not list guards the backend kept.
+                let msg = format!(
+                    "func {} ('{name}') — REFUSED: the memory.grow(0) fold shifts the operator index space the scry verdicts are keyed in. {} externally-proven mark(s) dropped; every guard is retained (VCR-MEM-004, #901)",
+                    func.index,
+                    marks.len()
+                );
+                eprintln!("proven-safe: {msg}");
+                proven_safe_diagnostics.push(msg);
             } else if !marks.is_empty() {
                 // The attestation names each site by the RAW pc the producer
                 // wrote, recovered from the decoded mark.
@@ -7280,7 +7311,7 @@ fn compile_all_exports(
                         .into_iter()
                         .find(|s| s.pc == raw_pc)
                     {
-                        proven_safe_elisions.push(synth_core::proven_safe::AttestedElision {
+                        proven_safe_pending.push(synth_core::proven_safe::AttestedElision {
                             func: func.index,
                             pc: site.pc,
                             op: site.op.clone(),
@@ -7368,6 +7399,15 @@ fn compile_all_exports(
                     backend.name(),
                     e
                 );
+                if !proven_safe_pending.is_empty() {
+                    let msg = format!(
+                        "func {} ('{name}') — NOT ATTESTED: the function was skipped, so its {} mark(s) elided nothing",
+                        func.index,
+                        proven_safe_pending.len()
+                    );
+                    eprintln!("proven-safe: {msg}");
+                    proven_safe_diagnostics.push(msg);
+                }
                 skipped_funcs.push((
                     name.clone(),
                     e.to_string(),
@@ -7379,6 +7419,8 @@ fn compile_all_exports(
             }
         };
         info!("  {} bytes of machine code", compiled.code.len());
+        // #901: this function is in the object, with its marked guards gone.
+        proven_safe_elisions.append(&mut proven_safe_pending);
 
         // VCR-DEC-003 (#396): derive this function's branch-transformation map
         // from the ops it compiled + the ARM line_map/branch_map it produced.
@@ -8549,8 +8591,8 @@ fn compile_all_exports(
                 "the document proves zero access sites".to_string()
             } else if !proven_safe_backend_supported {
                 format!(
-                    "the `{}` backend does not consume proven-safe marks — only the ARM \
-                     direct selector strips the inline guard today. Every guard is \
+                    "the `{}` backend does not consume proven-safe marks — only the ARM, \
+                     RV32 and AArch64 selectors strip the inline guard. Every guard is \
                      retained (sound), and this attestation records ZERO elisions rather \
                      than claiming an elision that never happened",
                     backend.name()

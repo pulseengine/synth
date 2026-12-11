@@ -521,6 +521,15 @@ BRANCH_POPULATION = {
     "synth_backend_riscv::backend::declared_wide_locals::_$u7b$$u7b$closure$u7d$$u7d$": 1,
     "synth_backend_riscv::backend::effective_num_params": 1,
     "synth_backend_riscv::backend::ensure_supported_target": 4,
+    # NEW (VCR-MEM-004 on RV32, Refs #901): `--proven-safe` guard elision.
+    # The function's one decision is `matches!(opts.bounds,
+    # RvBoundsMode::Software { .. })` — marks are consulted only under
+    # software bounds. 2 branches, value from the gate's own REPIN output on
+    # #1851's run 48833722033 (witness 0.42.0 / rustc 1.96.1), not
+    # hand-counted; it was the ONLY population that moved. No floor or
+    # ceiling moves: that run's report side was 40 dec / 8 full / 160 cond /
+    # 66 proved / 50 dead against 21/3/130/56/51.
+    "synth_backend_riscv::backend::guard_elision_marks": 2,
     "synth_core::static_data_addr::resolve_owner": 4,
     "synth_core::static_data_addr::resolve_owner::_$u7b$$u7b$closure$u7d$$u7d$": 2,
     "synth_core::static_data_addr::runtime_image": 3,
