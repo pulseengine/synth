@@ -3449,6 +3449,11 @@ jobs:
         run: python scripts/oracle_run.py scripts/repro/wcet_phase6_936_i64_leaf_soundness.py
       - name: WCET phase-7 I32WrapI64/I64ExtendI32S/U conversion soundness (RQ-59-WCETI64, #936)
         run: python scripts/oracle_run.py scripts/repro/wcet_phase7_936_i64_conv_soundness.py
+      - name: WCET phase-8 memory.fill register-counter loops + path-merge soundness, gale's fixture (#1846)
+        run: |
+          set -euo pipefail
+          python scripts/oracle_run.py scripts/repro/wcet_phase8_1846_fill_soundness.py | tee /tmp/wcet-phase8-1846.log
+          grep -qxF 'WCET-FILL-1846: PASS — 9 functions and 12 fill loops executed; 12 loops seen in full, 12 seen wrapped (0 iterations); 0 iterations over a derived trip, 0 runs over a bound' /tmp/wcet-phase8-1846.log
       # Rationale: docs/ci/repro-sweep-wcet-oracle.md#note-3
       - name: Stack-depth bound soundness — peak SP under execution (RQ-71-STACKDEPTH, #1341)
         run: python scripts/oracle_run.py scripts/repro/stack_depth_1341.py
@@ -3457,7 +3462,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          python3 scripts/oracle_evidence.py "$ORACLE_EVIDENCE_JSONL" --min-oracles 7
+          python3 scripts/oracle_evidence.py "$ORACLE_EVIDENCE_JSONL" --min-oracles 8
 
   mcdc-structural-coverage:
     name: MC/DC structural coverage over synth's decision logic (RQ-57-MCDC, #912)

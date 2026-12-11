@@ -26,8 +26,10 @@
 //!
 //! 1. **Single entry**: the global branch discipline (below) guarantees control
 //!    enters the region only at `head` — every other branch in the function is
-//!    either a region closer (targeting its own head) or a region exit
-//!    (targeting exactly its innermost region's fall-through resume point).
+//!    a region closer (targeting its own head), a region exit (targeting
+//!    exactly its innermost region's fall-through resume point), or (#1846) a
+//!    forward branch OUTSIDE every region whose target is not inside any
+//!    region's body.
 //! 2. **Monotone counter**: the walk proves the ONLY write to the counter slot
 //!    on the straight-line body is `old + step`, and no sub-word/dynamic store
 //!    can alias it (any such store taints the slot and fails the proof). SP
@@ -56,6 +58,28 @@
 //! below the derived count, or on a loop whose induction synth cannot verify
 //! (data-dependent bound, non-canonical shape), is REJECTED with a machine
 //! reason and never trusted into a bound.
+//!
+//! ## #1846 — forward control flow outside loops, and register counters
+//!
+//! Two additions, both proven from the final stream with no caller premise:
+//!
+//! - **Paths may fork outside regions.** A forward branch that sits outside
+//!   every region (an `if`, an `if/else`, an early return) used to decline the
+//!   whole function. It is now admitted, and the function-level walk that
+//!   resolves each loop's entry facts became a forward dataflow with a SOUND
+//!   join ([`WalkState::merge`]): where paths rejoin, a fact survives only if
+//!   every incoming path agrees on it. A value assigned on one path only is
+//!   unknown after the join — never one side's value. A return ends its path.
+//!   Exits from INSIDE a region are unchanged: still exactly the resume point.
+//! - **Register counters** ([`RegProof`]) — synth's own `memory.fill` byte
+//!   loop: `cmp ptr, end; bhs done; strb …; add ptr, ptr, #step; b head`, with
+//!   `end − ptr` a compile-time constant at entry (`end = base + (x + len)`,
+//!   `ptr = base + x`, tracked as a linear form over unknown register values,
+//!   [`Sym::Lin`]). The loop runs at most `len / step` times from ANY entry
+//!   state — if `ptr + len` wraps past 2^32 it runs zero times — see
+//!   [`reg_trip`]. The step must divide the distance exactly; every other step
+//!   is refused. The bound is fully static (source `static`), never
+//!   hint-gated; an offered hint is cross-checked like any other.
 
 use std::collections::BTreeMap;
 
@@ -185,6 +209,54 @@ enum Sym {
     /// decrement. Used ONLY as a data-dependent loop-bound ceiling (the compare
     /// RHS); the trip count it yields is always hint-gated.
     Masked { mask: i32 },
+    /// (#1846) A LINEAR form over unknown register values, modulo 2^32:
+    /// `(Σ atoms) + c`. An ATOM is a name for one concrete 32-bit value that is
+    /// unknown to the walk — the content of a register at one point of the
+    /// walked path. Ids `1..=16` name the registers' values at WALK ENTRY
+    /// (`r + 1` for register index `r`); every later unknown definition gets a
+    /// fresh id (see [`WalkState::name_unknowns`]). `0` marks an absent atom;
+    /// the pair is kept sorted descending so equal multisets compare equal.
+    ///
+    /// Two `Lin`s with the SAME atoms differ by exactly `c1 - c2` (mod 2^32)
+    /// whatever the atoms hold — the fact the register-counter proof rests on
+    /// (`end - pointer == len` for a `memory.fill` byte loop). A `Lin` carries
+    /// strictly more information than `Top` and nothing else reads it: every
+    /// pre-#1846 consumer matches `Const`/`Slot`/`Bool`/`Masked` and treats a
+    /// `Lin` exactly as it treated `Top`.
+    Lin { atoms: [u32; 2], c: i32 },
+}
+
+/// (#1846) May register index `r` hold a tracked symbolic value? Not SP: the
+/// walks model SP motion by re-basing slot offsets (`shift_slots`) and never
+/// update a value held for SP itself, so an SP-derived linear form taken before
+/// a `push`/`sub sp` and one taken after would differ by a stale constant. Not
+/// PC: its value changes with every instruction. Both stay `Top`, exactly as
+/// every register was before #1846.
+fn names_a_value(r: usize) -> bool {
+    r != Reg::SP as usize && r != Reg::PC as usize
+}
+
+/// First atom id that does not name a walk-entry register value.
+const FIRST_FREE_ATOM: u32 = 17;
+
+/// The `Lin` naming atom `id` alone.
+fn lin_atom(id: u32) -> Sym {
+    Sym::Lin {
+        atoms: [id, 0],
+        c: 0,
+    }
+}
+
+/// `a - b` (mod 2^32) when it is the same for EVERY valuation of the atoms:
+/// two `Lin`s over the same atom multiset, or two constants.
+fn lin_diff(a: Sym, b: Sym) -> Option<u32> {
+    match (a, b) {
+        (Sym::Lin { atoms: x, c: cx }, Sym::Lin { atoms: y, c: cy }) if x == y => {
+            Some(cx.wrapping_sub(cy) as u32)
+        }
+        (Sym::Const(x), Sym::Const(y)) => Some(x.wrapping_sub(y) as u32),
+        _ => None,
+    }
 }
 
 /// Walk state: symbolic registers, slot writes since walk start, tainted slots
@@ -199,16 +271,118 @@ struct WalkState {
     tainted: std::collections::BTreeSet<i64>,
     /// Operands of the last flag-setting compare, when precisely known.
     flags: Option<(Sym, Sym)>,
+    /// (#1846) Net bytes SP has moved DOWN since walk start (the sum of every
+    /// `shift_slots` delta). Slot offsets are relative to the CURRENT SP, so
+    /// two states may only be merged at equal depth.
+    sp_depth: i64,
 }
 
 impl WalkState {
+    /// Walk-entry state: every register holds its (unknown) entry value, named
+    /// by its entry atom `r + 1`.
     fn fresh() -> Self {
+        let mut regs = [Sym::Top; 16];
+        for (r, v) in regs.iter_mut().enumerate() {
+            if names_a_value(r) {
+                *v = lin_atom(r as u32 + 1);
+            }
+        }
         WalkState {
-            regs: [Sym::Top; 16],
+            regs,
             written: BTreeMap::new(),
             tainted: std::collections::BTreeSet::new(),
             flags: None,
+            sp_depth: 0,
         }
+    }
+
+    /// (#1846) Give every register that holds `Top` a FRESH atom drawn from
+    /// `next`. Sound by construction: `Top` claims nothing, and a fresh atom
+    /// only names "whatever this register holds here" — it is equal to no other
+    /// value the walk knows. `next` must be ONE counter per walk (shared by
+    /// every forked path), so two different unknown values can never get the
+    /// same id.
+    fn name_unknowns(&mut self, next: &mut u32) {
+        for (r, v) in self.regs.iter_mut().enumerate() {
+            if *v == Sym::Top && names_a_value(r) {
+                *v = lin_atom(*next);
+                *next += 1;
+            }
+        }
+    }
+
+    /// (#1846) Drop every `Lin` fact: registers holding one become `Top`, and a
+    /// remembered compare over one is forgotten. Called after any op that is
+    /// NOT a single machine instruction (see [`is_single_machine_insn`]).
+    fn forget_lin(&mut self) {
+        for v in self.regs.iter_mut() {
+            if matches!(v, Sym::Lin { .. }) {
+                *v = Sym::Top;
+            }
+        }
+        // R12 (IP) is the encoder's own expansion scratch (`arm_encoder.rs`,
+        // #212): an expansion may overwrite it without naming it, so no fact
+        // about it — a constant included — survives one.
+        self.regs[Reg::R12 as usize] = Sym::Top;
+        if let Some((a, b)) = self.flags
+            && (matches!(a, Sym::Lin { .. }) || matches!(b, Sym::Lin { .. }))
+        {
+            self.flags = None;
+        }
+    }
+
+    /// (#1846) SOUND join of two states that reach the same instruction along
+    /// different paths. A fact survives only when BOTH paths agree on it:
+    ///
+    /// - a register keeps its value only if both sides hold the identical
+    ///   symbol, else it becomes `Top`;
+    /// - a frame slot keeps a written value only if both sides wrote the
+    ///   identical symbol. A slot written on ONE side only — or with different
+    ///   values — is TAINTED: on the other path it still holds its older
+    ///   content, so neither side's value may be believed after the join;
+    /// - taints are unioned, flags survive only if identical.
+    ///
+    /// `None` when the two paths arrive at different SP depths (slot offsets
+    /// would not line up) — the caller gives up.
+    fn merge(&self, other: &WalkState) -> Option<WalkState> {
+        if self.sp_depth != other.sp_depth {
+            return None;
+        }
+        let mut regs = [Sym::Top; 16];
+        for (r, v) in regs.iter_mut().enumerate() {
+            if self.regs[r] == other.regs[r] {
+                *v = self.regs[r];
+            }
+        }
+        let mut written = BTreeMap::new();
+        let mut tainted: std::collections::BTreeSet<i64> =
+            self.tainted.union(&other.tainted).copied().collect();
+        for (&off, &v) in &self.written {
+            if other.written.get(&off) == Some(&v) {
+                written.insert(off, v);
+            } else {
+                tainted.insert(off);
+            }
+        }
+        for &off in other.written.keys() {
+            if !written.contains_key(&off) {
+                tainted.insert(off);
+            }
+        }
+        for off in &tainted {
+            written.remove(off);
+        }
+        Some(WalkState {
+            regs,
+            written,
+            tainted,
+            flags: if self.flags == other.flags {
+                self.flags
+            } else {
+                None
+            },
+            sp_depth: self.sp_depth,
+        })
     }
 
     fn reg(&self, r: Reg) -> Sym {
@@ -216,7 +390,12 @@ impl WalkState {
     }
 
     fn set_reg(&mut self, r: Reg, v: Sym) {
-        self.regs[r as usize] = v;
+        // (#1846) SP and PC never carry a tracked value (`names_a_value`).
+        self.regs[r as usize] = if names_a_value(r as usize) {
+            v
+        } else {
+            Sym::Top
+        };
     }
 
     fn kill_all_regs(&mut self) {
@@ -346,6 +525,12 @@ struct Region {
     proof: Option<(i64, i64, ExitShape)>,
     /// Constant initial counter value (resolved by the enclosing walk).
     init: Option<i32>,
+    /// (#1846) Register-counter proof (the `memory.fill` byte-loop shape), when
+    /// the slot-counter proof did not apply.
+    reg_proof: Option<RegProof>,
+    /// (#1846) `end - counter` (mod 2^32) at region entry, resolved by the
+    /// enclosing walk — the same on EVERY entry, for any register contents.
+    dist: Option<u32>,
     /// Proven trip count (body executions) + whether it is hint-gated.
     trip: Option<(u64, bool)>,
     /// (#778 phase 5) True when the exit bound is a DATA-DEPENDENT masked ceiling
@@ -354,6 +539,59 @@ struct Region {
     masked_bound: bool,
     /// Per-iteration execution-count factor for instructions in this region.
     factor: u128,
+}
+
+/// (#1846) Does this encoding hold AT MOST ONE machine instruction? Zero bytes
+/// (a label), one 16-bit Thumb instruction, or one 32-bit Thumb-2 instruction
+/// (first halfword `0b11101…`/`0b11110…`/`0b11111…`). Anything else is an
+/// encoder EXPANSION.
+///
+/// Why the `Lin` tracking asks: a register counter must keep its value across
+/// a whole loop iteration, and `sym_step` models an op by the registers the op
+/// NAMES. An expansion may also write a scratch register it does not name (the
+/// encoder's R12, the #1021 R11 class), so after any expansion every `Lin`
+/// fact is dropped ([`WalkState::forget_lin`]). A single machine instruction
+/// writes only its own destination. Read from the bytes the encoder really
+/// emitted, so a new expansion cannot go unnoticed.
+fn is_single_machine_insn(bytes: &[u8]) -> bool {
+    match bytes.len() {
+        0 | 2 => true,
+        4 => matches!(u16::from_le_bytes([bytes[0], bytes[1]]) >> 11, 0x1D..=0x1F),
+        _ => false,
+    }
+}
+
+/// (#1846) A REGISTER-counter induction: a head-test region whose forward exit
+/// is `cmp counter, end; bhs <resume>` (unsigned `counter >= end` leaves),
+/// where one walk of the body leaves `counter = entry + step` and `end`
+/// unchanged. Register indices are `Reg as usize`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RegProof {
+    counter: usize,
+    end: usize,
+    step: u32,
+}
+
+/// (#1846) Worst-case body executions of a [`RegProof`] region entered with
+/// `end - counter == dist` (mod 2^32). Holds for ANY entry state:
+///
+/// - `counter + dist` does NOT wrap past 2^32: then `end = counter + dist`
+///   as integers, `counter + n·step ≤ end` for every `n ≤ dist/step`, nothing
+///   wraps on the way, and at `n = dist/step` the pointer EQUALS `end`, so the
+///   unsigned `>=` exit fires. Exactly `dist/step` body executions.
+/// - it DOES wrap: then `end = counter + dist − 2^32 < counter`, the exit fires
+///   on the very first head evaluation, and the body runs 0 times.
+///
+/// The step must divide the distance EXACTLY. With a remainder the pointer
+/// steps OVER `end`; if that overshoot also crosses 2^32 the pointer lands
+/// below `end` again and the loop keeps running — so every such step is
+/// refused (`None` → the `loop` decline, and `hint-unverifiable-induction` for
+/// an offered hint), never rounded up.
+fn reg_trip(dist: u32, step: u32) -> Option<u64> {
+    if step == 0 || !dist.is_multiple_of(step) {
+        return None;
+    }
+    Some((dist / step) as u64)
 }
 
 /// Analyze the loop structure of `instrs`. `hints` is the (already
@@ -374,9 +612,16 @@ pub(crate) fn analyze_loops(
     let n = instrs.len();
     let encoder = crate::arm_encoder::ArmEncoder::new_thumb2();
     let mut sizes: Vec<i64> = Vec::with_capacity(n);
+    // (#1846) Whether each op encodes to AT MOST ONE machine instruction — read
+    // off the encoder's own bytes, never assumed per op kind. See
+    // `is_single_machine_insn` for why the register-value tracking needs it.
+    let mut single: Vec<bool> = Vec::with_capacity(n);
     for instr in instrs {
         match encoder.encode(&instr.op) {
-            Ok(bytes) => sizes.push(bytes.len() as i64),
+            Ok(bytes) => {
+                sizes.push(bytes.len() as i64);
+                single.push(is_single_machine_insn(&bytes));
+            }
             Err(_) => return unproven(hints, &[]),
         }
     }
@@ -419,6 +664,8 @@ pub(crate) fn analyze_loops(
             has_parent: false,
             proof: None,
             init: None,
+            reg_proof: None,
+            dist: None,
             trip: None,
             masked_bound: false,
             factor: 1,
@@ -482,9 +729,20 @@ pub(crate) fn analyze_loops(
     }
 
     // ---- global branch discipline ----
-    // Every branch must be (a) a region closer, or (b) a forward conditional
+    // Every branch must be (a) a region closer, (b) a forward conditional
     // branch inside a region targeting EXACTLY its innermost region's resume
-    // point (the byte after the closer). Anything else → unproven.
+    // point (the byte after the closer), or (c) (#1846) a forward branch —
+    // conditional or not — that sits OUTSIDE every region and whose target is
+    // an instruction start that is not inside any region's body (a region HEAD
+    // is allowed: that is entry at the head). Anything else → unproven.
+    //
+    // (c) keeps both facts the multipliers rest on. SINGLE ENTRY: no branch
+    // from outside lands past a head, so a region is still entered only at its
+    // head. EXECUTED AT MOST ONCE: every backward branch is a closer, so an
+    // instruction outside every `[head..=closer]` lies on no cycle. Which of
+    // the paths (c) creates is taken is not modelled: the cost sum prices
+    // every instruction, and the init walk joins the paths soundly
+    // (`WalkState::merge`).
     let innermost_of = |i: usize| -> Option<usize> {
         regions
             .iter()
@@ -506,12 +764,19 @@ pub(crate) fn analyze_loops(
         if tgt <= positions[i] {
             return unproven(hints, &head_offsets); // backward non-closer (unreachable)
         }
-        if !is_cond {
-            return unproven(hints, &head_offsets); // forward unconditional (if/else) — non-canonical
-        }
         let Some(rid) = innermost_of(i) else {
-            return unproven(hints, &head_offsets); // conditional CF outside any loop
+            // (c) forward control flow outside every loop region.
+            let Some(&t) = idx_at.get(&tgt) else {
+                return unproven(hints, &head_offsets); // not an instruction start
+            };
+            if regions.iter().any(|r| r.head < t && t <= r.closer) {
+                return unproven(hints, &head_offsets); // jumps INTO a region body
+            }
+            continue;
         };
+        if !is_cond {
+            return unproven(hints, &head_offsets); // forward unconditional inside a region — non-canonical
+        }
         let resume = positions[regions[rid].closer] + sizes[regions[rid].closer];
         if tgt != resume {
             return unproven(hints, &head_offsets); // mid-region or multi-level exit
@@ -549,18 +814,24 @@ pub(crate) fn analyze_loops(
     let mut order: Vec<usize> = (0..regions.len()).collect();
     order.sort_by_key(|&k| regions[k].closer - regions[k].head);
     for k in order {
-        if !prove_region_structure(&mut regions, k, instrs) {
+        if !prove_region_structure(&mut regions, k, instrs, &single) {
             return unproven(hints, &head_offsets);
         }
     }
 
     // ---- function-level walk: resolve top-level regions' inits ----
-    if !resolve_toplevel_inits(&mut regions, instrs) {
+    if !resolve_toplevel_inits(&mut regions, instrs, &positions, &idx_at, &single) {
         return unproven(hints, &head_offsets);
     }
 
     // ---- trip counts ----
     for r in &mut regions {
+        // (#1846) Register-counter region: the trip is the entry distance over
+        // the step, for ANY entry state — fully static, never hint-gated.
+        if let (Some(rp), Some(dist)) = (r.reg_proof, r.dist) {
+            r.trip = reg_trip(dist, rp.step).map(|k| (k, false));
+            continue;
+        }
         let (Some((_, step, shape)), Some(init)) = (r.proof, r.init) else {
             r.trip = None;
             continue;
@@ -754,33 +1025,37 @@ fn unproven(hints: Option<&WcetFunctionHints>, head_offsets: &[i64]) -> LoopAnal
 /// Prove region `k`'s induction structure: counter slot, const step, exit
 /// predicate. Children must already be proven (innermost-first order); their
 /// inits are resolved here (a child's init store lives in THIS region's body).
-fn prove_region_structure(regions: &mut [Region], k: usize, instrs: &[ArmInstruction]) -> bool {
+fn prove_region_structure(
+    regions: &mut [Region],
+    k: usize,
+    instrs: &[ArmInstruction],
+    single: &[bool],
+) -> bool {
     let (head, closer) = (regions[k].head, regions[k].closer);
     let mut st = WalkState::fresh();
     // (off, sym, order) of every word SP store on the region's own body.
     let mut store_events: Vec<(i64, Sym)> = Vec::new();
     // Exit predicates from forward conditional exits (branch TAKEN ⇒ leave).
     let mut exits: Vec<Option<Pred>> = Vec::new();
+    // (#1846) `(counter, end)` register indices of every forward exit of the
+    // exact form `cmp <reg entry value>, <other reg entry value>; bhs`.
+    let mut reg_exits: Vec<(usize, usize)> = Vec::new();
+    let mut next_atom = FIRST_FREE_ATOM;
 
     let mut i = head;
     while i <= closer {
         // Child region: resolve its init from the current state, then skip it.
         if let Some(&c) = regions[k].children.iter().find(|&&c| regions[c].head == i) {
-            let c_off = match regions[c].proof {
-                Some((off, _, _)) => off,
-                None => return false, // child unproven → parent unprovable
-            };
-            match st.read_slot(c_off) {
-                Sym::Const(init) => {
-                    // The same const init is stored on the straight-line path
-                    // before the child head on EVERY parent iteration.
-                    regions[c].init = Some(init);
-                }
-                _ => return false,
+            // The same const init (or register distance) holds on the
+            // straight-line path before the child head on EVERY parent
+            // iteration. An unproven child makes the parent unprovable.
+            if !resolve_region_entry(&st, &mut regions[c]) {
+                return false;
             }
             // Kill everything the child may change: registers (its body uses
             // scratch freely), flags, and every slot it stores to.
             st.kill_all_regs();
+            st.name_unknowns(&mut next_atom);
             st.flags = None;
             for instr in &instrs[regions[c].head..=regions[c].closer] {
                 match &instr.op {
@@ -822,19 +1097,95 @@ fn prove_region_structure(regions: &mut [Region], k: usize, instrs: &[ArmInstruc
                 // leave the region; fall through otherwise. Unknown predicates
                 // are early exits — sound to ignore.
                 exits.push(eval_pred(*cond, &st.flags));
+                if *cond == Condition::HS
+                    && let Some((a, b)) = st.flags
+                    && let (Some(rc), Some(re)) = (entry_reg(a), entry_reg(b))
+                    && rc != re
+                {
+                    reg_exits.push((rc, re));
+                }
             }
             ArmOp::BOffset { .. } => return false, // forward BOffset inside region
-            op => sym_step(op, &mut st, &mut store_events),
+            op => {
+                sym_step(op, &mut st, &mut store_events);
+                if !single[i] {
+                    st.forget_lin();
+                }
+                st.name_unknowns(&mut next_atom);
+            }
         }
         i += 1;
     }
 
     // Head-test: pick the counter/exit pair.
-    let Some((off, step, pred)) = counter_candidate(&st, &store_events, &exits) else {
-        return false;
-    };
-    regions[k].proof = Some((off, step, ExitShape::HeadTest(pred)));
-    true
+    if let Some((off, step, pred)) = counter_candidate(&st, &store_events, &exits) {
+        regions[k].proof = Some((off, step, ExitShape::HeadTest(pred)));
+        return true;
+    }
+    // (#1846) No slot counter — try the register-counter shape. The walk above
+    // covered ONE whole iteration on the only path that reaches the closer
+    // (every other branch in the region leaves it), so the end state is the
+    // state the next head evaluation sees: `counter` must be exactly its entry
+    // value plus a positive const step, and `end` exactly its entry value. A
+    // child region, a call or any unmodelled op re-names the registers it may
+    // touch, which breaks both equalities and declines.
+    for (rc, re) in reg_exits {
+        let step = match st.regs[rc] {
+            Sym::Lin { atoms, c } if atoms == [rc as u32 + 1, 0] && c > 0 => c as u32,
+            _ => continue,
+        };
+        if st.regs[re] != lin_atom(re as u32 + 1) {
+            continue;
+        }
+        regions[k].reg_proof = Some(RegProof {
+            counter: rc,
+            end: re,
+            step,
+        });
+        return true;
+    }
+    false
+}
+
+/// (#1846) The register index `r` when `v` is exactly register `r`'s
+/// WALK-ENTRY value (entry atom alone, no offset). SP and PC never qualify.
+fn entry_reg(v: Sym) -> Option<usize> {
+    match v {
+        Sym::Lin {
+            atoms: [id, 0],
+            c: 0,
+        } if (1..FIRST_FREE_ATOM).contains(&id) => {
+            let r = (id - 1) as usize;
+            (r != Reg::SP as usize && r != Reg::PC as usize).then_some(r)
+        }
+        _ => None,
+    }
+}
+
+/// Resolve what the ENCLOSING walk must supply for region `r`, from the state
+/// at its head: the const init of a slot counter, or (#1846) the const
+/// `end - counter` distance of a register counter. False when it is not a
+/// compile-time constant on this path, or `r` has no proof at all.
+fn resolve_region_entry(st: &WalkState, r: &mut Region) -> bool {
+    if let Some(rp) = r.reg_proof {
+        return match lin_diff(st.regs[rp.end], st.regs[rp.counter]) {
+            Some(d) => {
+                r.dist = Some(d);
+                true
+            }
+            None => false,
+        };
+    }
+    match r.proof {
+        Some((off, _, _)) => match st.read_slot(off) {
+            Sym::Const(init) => {
+                r.init = Some(init);
+                true
+            }
+            _ => false,
+        },
+        None => false,
+    }
 }
 
 /// Find the counter slot: a word slot written EXACTLY once on the body with
@@ -1043,6 +1394,30 @@ fn sym_add(a: Sym, b: Sym, sign: i64) -> Sym {
             Some(na) if na.abs() <= 1 << 33 => Sym::Slot { off, add: na },
             _ => Sym::Top,
         },
+        // (#1846) Linear forms, modulo 2^32 — exactly what a 32-bit ADD/SUB
+        // computes, so wrapping is the precise model here, not a hazard.
+        (Sym::Lin { atoms, c }, Sym::Const(y)) => Sym::Lin {
+            atoms,
+            c: if sign == 1 {
+                c.wrapping_add(y)
+            } else {
+                c.wrapping_sub(y)
+            },
+        },
+        (Sym::Const(x), Sym::Lin { atoms, c }) if sign == 1 => Sym::Lin {
+            atoms,
+            c: c.wrapping_add(x),
+        },
+        (Sym::Lin { atoms: x, c: cx }, Sym::Lin { atoms: y, c: cy })
+            if sign == 1 && x[1] == 0 && y[1] == 0 =>
+        {
+            // One atom each (an atom-less `Lin` is never built): the sum holds
+            // both, sorted descending so the multiset has one spelling.
+            Sym::Lin {
+                atoms: [x[0].max(y[0]), x[0].min(y[0])],
+                c: cx.wrapping_add(cy),
+            }
+        }
         _ => Sym::Top,
     }
 }
@@ -1407,30 +1782,73 @@ pub(crate) fn may_move_sp(op: &ArmOp) -> bool {
 // Function-level walk (init resolution for top-level regions)
 // ---------------------------------------------------------------------------
 
-/// Walk the function linearly from index 0, tracking const stores into the SP
-/// frame, to resolve each TOP-LEVEL region's counter init; regions are skipped
-/// opaquely (their effects killed). SP motion outside regions (prologue
-/// push/sub) re-bases the tracked offsets. Returns false when an init cannot
-/// be proven const.
-fn resolve_toplevel_inits(regions: &mut [Region], instrs: &[ArmInstruction]) -> bool {
-    let mut st = WalkState::fresh();
+/// Walk the function from index 0, tracking const stores into the SP frame and
+/// linear register values, to resolve what each TOP-LEVEL region needs from its
+/// entry state: a slot counter's const init, or (#1846) a register counter's
+/// const `end - counter` distance. Regions are skipped opaquely (their effects
+/// killed). SP motion outside regions (prologue push/sub) re-bases the tracked
+/// offsets. Returns false when an entry fact cannot be proven const.
+///
+/// (#1846) Code outside regions may now FORK: the branch discipline admits
+/// forward branches there. The walk is a forward dataflow over that acyclic
+/// control flow, in index order (every admitted branch goes forward, so each
+/// instruction is visited after all of its predecessors):
+///
+/// - a taken-branch state is parked at its target and JOINED there with the
+///   fall-through state by [`WalkState::merge`] — a fact survives only if every
+///   incoming path agrees on it;
+/// - an unconditional branch and a return (`pop {…, pc}` / `bx lr`) END the
+///   fall-through path: the instructions after them are reached only through a
+///   parked state, never with the pre-return state;
+/// - a region head that no path reaches cannot have its entry resolved →
+///   false.
+///
+/// One atom counter serves every path, so an unknown defined on one arm can
+/// never be mistaken for an unknown defined on another.
+fn resolve_toplevel_inits(
+    regions: &mut [Region],
+    instrs: &[ArmInstruction],
+    positions: &[i64],
+    idx_at: &BTreeMap<i64, usize>,
+    single: &[bool],
+) -> bool {
+    let mut next_atom = FIRST_FREE_ATOM;
+    // `None` = not reachable by fall-through from the previous instruction.
+    let mut cur: Option<WalkState> = Some(WalkState::fresh());
+    // States parked at forward-branch targets, by target instruction index.
+    let mut parked: BTreeMap<usize, Vec<WalkState>> = BTreeMap::new();
     let mut events: Vec<(i64, Sym)> = Vec::new();
     let mut i = 0usize;
     while i < instrs.len() {
+        // Join every path that arrives here by a forward branch.
+        if let Some(incoming) = parked.remove(&i) {
+            for inc in incoming {
+                cur = Some(match cur.take() {
+                    None => inc,
+                    Some(c) => match c.merge(&inc) {
+                        Some(m) => m,
+                        None => return false, // paths disagree on SP depth
+                    },
+                });
+            }
+            if let Some(st) = cur.as_mut() {
+                st.name_unknowns(&mut next_atom);
+            }
+        }
+
         // Top-level region head?
         if let Some(k) =
             (0..regions.len()).find(|&k| !regions[k].has_parent && regions[k].head == i)
         {
-            let off = match regions[k].proof {
-                Some((off, _, _)) => off,
-                None => return false,
+            let Some(st) = cur.as_mut() else {
+                return false; // no path reaches this loop — entry unresolvable
             };
-            match st.read_slot(off) {
-                Sym::Const(init) => regions[k].init = Some(init),
-                _ => return false,
+            if !resolve_region_entry(st, &mut regions[k]) {
+                return false;
             }
             // Skip the region opaquely.
             st.kill_all_regs();
+            st.name_unknowns(&mut next_atom);
             st.flags = None;
             for instr in &instrs[regions[k].head..=regions[k].closer] {
                 match &instr.op {
@@ -1450,17 +1868,36 @@ fn resolve_toplevel_inits(regions: &mut [Region], instrs: &[ArmInstruction]) -> 
             continue;
         }
 
+        // Not reachable on any path walked so far (code after a return or an
+        // unconditional branch, before the next branch target): nothing to do.
+        let Some(st) = cur.as_mut() else {
+            i += 1;
+            continue;
+        };
+
         let instr = &instrs[i];
         match &instr.op {
             // SP motion outside regions: re-base tracked slot offsets. After
             // `sub sp,#k` an address SP_old+off is SP_new+(off+k).
-            ArmOp::Push { regs } => shift_slots(&mut st, 4 * regs.len() as i64),
-            ArmOp::Pop { regs } => shift_slots(&mut st, -4 * (regs.len() as i64)),
+            ArmOp::Push { regs } => shift_slots(st, 4 * regs.len() as i64),
+            ArmOp::Pop { regs } => {
+                if regs.contains(&Reg::PC) {
+                    // (#1846) `pop {…, pc}` is a RETURN: the path ends here.
+                    cur = None;
+                    i += 1;
+                    continue;
+                }
+                shift_slots(st, -4 * (regs.len() as i64));
+                // The popped registers hold whatever the stack held.
+                for r in regs {
+                    st.set_reg(*r, Sym::Top);
+                }
+            }
             ArmOp::Sub { rd, rn, op2 } | ArmOp::Subs { rd, rn, op2 }
                 if *rd == Reg::SP && *rn == Reg::SP =>
             {
                 match op2 {
-                    Operand2::Imm(k) => shift_slots(&mut st, *k as i64),
+                    Operand2::Imm(k) => shift_slots(st, *k as i64),
                     _ => return false, // dynamic SP adjust — give up
                 }
             }
@@ -1468,7 +1905,7 @@ fn resolve_toplevel_inits(regions: &mut [Region], instrs: &[ArmInstruction]) -> 
                 if *rd == Reg::SP && *rn == Reg::SP =>
             {
                 match op2 {
-                    Operand2::Imm(k) => shift_slots(&mut st, -(*k as i64)),
+                    Operand2::Imm(k) => shift_slots(st, -(*k as i64)),
                     _ => return false,
                 }
             }
@@ -1476,18 +1913,47 @@ fn resolve_toplevel_inits(regions: &mut [Region], instrs: &[ArmInstruction]) -> 
             // so `may_move_sp(Bx) == false` is load-bearing — a `true` there
             // would shadow the return handling with no compiler warning (#946).
             op if may_move_sp(op) => return false, // any other SP motion — give up
-            ArmOp::Bx { .. } => {
-                // A return: nothing after it can be reached by fallthrough, and
-                // all remaining region heads (if any) would be unreachable —
-                // their init can't be resolved.
-                if (0..regions.len()).any(|k| !regions[k].has_parent && regions[k].head > i) {
+            ArmOp::Bx { rm } => {
+                // `bx lr` is a RETURN: the path ends here. Any other register
+                // is an indirect jump whose target this walk cannot follow.
+                if *rm != Reg::LR {
                     return false;
                 }
-                break;
+                cur = None;
+                i += 1;
+                continue;
             }
-            // Branches outside regions were rejected by the global discipline;
-            // region closers/exits are inside regions (skipped above).
-            op => sym_step(op, &mut st, &mut events),
+            // (#1846) Forward branches outside regions (admitted by the global
+            // discipline, which also proved the target is an instruction start
+            // outside every region body): park the taken-path state at the
+            // target. Region closers/exits are inside regions (skipped above).
+            ArmOp::BCondOffset { offset, .. } | ArmOp::BOffset { offset } => {
+                let tgt = positions[i] + 4 + (*offset as i64) * 2;
+                let Some(&t) = idx_at.get(&tgt) else {
+                    return false;
+                };
+                if t <= i {
+                    return false; // not forward — the discipline excludes this
+                }
+                if matches!(instr.op, ArmOp::BOffset { .. }) {
+                    // Unconditional: no fall-through.
+                    if let Some(taken) = cur.take() {
+                        parked.entry(t).or_default().push(taken);
+                    }
+                    i += 1;
+                    continue;
+                }
+                parked.entry(t).or_default().push(st.clone());
+            }
+            op => {
+                sym_step(op, st, &mut events);
+                if !single[i] {
+                    st.forget_lin();
+                }
+            }
+        }
+        if let Some(st) = cur.as_mut() {
+            st.name_unknowns(&mut next_atom);
         }
         i += 1;
     }
@@ -1499,6 +1965,7 @@ fn shift_slots(st: &mut WalkState, delta: i64) {
     if delta == 0 {
         return;
     }
+    st.sp_depth += delta;
     st.written = st
         .written
         .iter()
@@ -1688,6 +2155,773 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // -----------------------------------------------------------------------
+    // #1846 — forward control flow outside regions (the path merge) and the
+    // register-counter (`memory.fill`) proof, on synthetic streams.
+    // -----------------------------------------------------------------------
+
+    /// One line of a tiny test assembler: branch offsets are resolved against
+    /// the REAL encoder's sizes, the same way the shipped pipeline lays them out.
+    enum Asm {
+        Op(ArmOp),
+        Label(&'static str),
+        B(&'static str),
+        Bc(Condition, &'static str),
+    }
+
+    fn assemble(items: Vec<Asm>) -> Vec<ArmInstruction> {
+        let encoder = crate::arm_encoder::ArmEncoder::new_thumb2();
+        let build = |offsets: &[i32]| -> Vec<ArmOp> {
+            items
+                .iter()
+                .zip(offsets)
+                .map(|(it, &offset)| match it {
+                    Asm::Op(op) => op.clone(),
+                    Asm::Label(name) => ArmOp::Label {
+                        name: (*name).to_string(),
+                    },
+                    Asm::B(_) => ArmOp::BOffset { offset },
+                    Asm::Bc(cond, _) => ArmOp::BCondOffset {
+                        cond: *cond,
+                        offset,
+                    },
+                })
+                .collect()
+        };
+        let mut offsets = vec![0i32; items.len()];
+        // Sizes depend on offsets only through the branch width; iterate to a
+        // fixed point (every test here settles on the first pass).
+        for _ in 0..4 {
+            let ops = build(&offsets);
+            let mut pos = Vec::with_capacity(ops.len());
+            let mut at = 0i64;
+            for op in &ops {
+                pos.push(at);
+                at += encoder.encode(op).expect("test op must encode").len() as i64;
+            }
+            let label_pos = |name: &str| -> i64 {
+                items
+                    .iter()
+                    .zip(&pos)
+                    .find_map(|(it, &p)| match it {
+                        Asm::Label(n) if *n == name => Some(p),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("no label {name}"))
+            };
+            let next: Vec<i32> = items
+                .iter()
+                .zip(&pos)
+                .map(|(it, &p)| match it {
+                    Asm::B(l) | Asm::Bc(_, l) => ((label_pos(l) - p - 4) / 2) as i32,
+                    _ => 0,
+                })
+                .collect();
+            if next == offsets {
+                break;
+            }
+            offsets = next;
+        }
+        build(&offsets)
+            .into_iter()
+            .map(|op| ArmInstruction {
+                op,
+                source_line: None,
+            })
+            .collect()
+    }
+
+    fn mov(rd: Reg, rm: Reg) -> Asm {
+        Asm::Op(ArmOp::Mov {
+            rd,
+            op2: Operand2::Reg(rm),
+        })
+    }
+    fn movw(rd: Reg, imm16: u16) -> Asm {
+        Asm::Op(ArmOp::Movw { rd, imm16 })
+    }
+    fn add_rr(rd: Reg, rn: Reg, rm: Reg) -> Asm {
+        Asm::Op(ArmOp::Add {
+            rd,
+            rn,
+            op2: Operand2::Reg(rm),
+        })
+    }
+    fn add_ri(rd: Reg, rn: Reg, imm: i32) -> Asm {
+        Asm::Op(ArmOp::Add {
+            rd,
+            rn,
+            op2: Operand2::Imm(imm),
+        })
+    }
+    fn cmp_rr(rn: Reg, rm: Reg) -> Asm {
+        Asm::Op(ArmOp::Cmp {
+            rn,
+            op2: Operand2::Reg(rm),
+        })
+    }
+    fn cmp_ri(rn: Reg, imm: i32) -> Asm {
+        Asm::Op(ArmOp::Cmp {
+            rn,
+            op2: Operand2::Imm(imm),
+        })
+    }
+    fn strb(rd: Reg, base: Reg) -> Asm {
+        Asm::Op(ArmOp::Strb {
+            rd,
+            addr: synth_synthesis::MemAddr::imm(base, 0),
+        })
+    }
+    fn str_sp(rd: Reg, off: i32) -> Asm {
+        Asm::Op(ArmOp::Str {
+            rd,
+            addr: synth_synthesis::MemAddr::imm(Reg::SP, off),
+        })
+    }
+    fn ldr_sp(rd: Reg, off: i32) -> Asm {
+        Asm::Op(ArmOp::Ldr {
+            rd,
+            addr: synth_synthesis::MemAddr::imm(Reg::SP, off),
+        })
+    }
+    fn ret() -> Asm {
+        Asm::Op(ArmOp::Bx { rm: Reg::LR })
+    }
+
+    /// synth's own `memory.fill` lowering, `len` bytes from the unknown wasm
+    /// address in R2: `end = R11 + (R2 + len)`, `ptr = R11 + R2`, then the byte
+    /// loop stepping `ptr` by `step` until the unsigned `ptr >= end`.
+    fn fill_setup(len: u16) -> Vec<Asm> {
+        vec![
+            movw(Reg::R4, len),
+            mov(Reg::R5, Reg::R2),
+            mov(Reg::R7, Reg::R4),
+            add_rr(Reg::R12, Reg::R5, Reg::R7),
+            add_rr(Reg::R12, Reg::R11, Reg::R12),
+            add_rr(Reg::R5, Reg::R11, Reg::R5),
+        ]
+    }
+    fn fill_loop(step: i32, tag: (&'static str, &'static str)) -> Vec<Asm> {
+        vec![
+            Asm::Label(tag.0),
+            cmp_rr(Reg::R5, Reg::R12),
+            Asm::Bc(Condition::HS, tag.1),
+            strb(Reg::R6, Reg::R5),
+            add_ri(Reg::R5, Reg::R5, step),
+            Asm::B(tag.0),
+            Asm::Label(tag.1),
+        ]
+    }
+    fn fill(len: u16, step: i32) -> Vec<ArmInstruction> {
+        let mut v = fill_setup(len);
+        v.extend(fill_loop(step, ("loop", "done")));
+        v.push(ret());
+        assemble(v)
+    }
+
+    fn hints(bounds: &[u64]) -> WcetFunctionHints {
+        WcetFunctionHints {
+            loop_bounds: bounds.iter().map(|&b| Some(b)).collect(),
+            ..Default::default()
+        }
+    }
+
+    /// `(trip, source)` of every loop when the function is fully proven.
+    fn proven(a: &LoopAnalysis) -> Option<Vec<(u64, WcetLoopBoundSource)>> {
+        match a {
+            LoopAnalysis::Proven { loops, .. } => {
+                Some(loops.iter().map(|l| (l.trip_count, l.source)).collect())
+            }
+            _ => None,
+        }
+    }
+    fn rejections(a: &LoopAnalysis) -> Vec<(usize, u64, WcetHintReject)> {
+        let r = match a {
+            LoopAnalysis::NoLoops { hint_rejections }
+            | LoopAnalysis::Proven {
+                hint_rejections, ..
+            }
+            | LoopAnalysis::Unproven { hint_rejections } => hint_rejections,
+        };
+        r.iter()
+            .map(|x| (x.loop_index, x.hint, x.reason.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn fill_1846_byte_loop_is_bounded_by_its_const_length() {
+        for len in [40u16, 64, 1, 0] {
+            let a = analyze_loops(&fill(len, 1), None);
+            assert_eq!(
+                proven(&a),
+                Some(vec![(len as u64, WcetLoopBoundSource::Static)]),
+                "fill of {len} bytes must be statically bounded at {len} trips"
+            );
+        }
+    }
+
+    #[test]
+    fn fill_1846_multiplier_is_trip_plus_one_on_the_head_and_one_outside() {
+        let instrs = fill(40, 1);
+        let LoopAnalysis::Proven { multipliers, .. } = analyze_loops(&instrs, None) else {
+            panic!("fill must be proven");
+        };
+        for (i, instr) in instrs.iter().enumerate() {
+            // The head label shares the loop's first byte: region = 6..=11.
+            let in_region = (6..=11).contains(&i);
+            let want = if in_region { 41 } else { 1 };
+            assert_eq!(multipliers[i], want, "instr {i} {:?}", instr.op);
+        }
+    }
+
+    #[test]
+    fn fill_1846_step_must_divide_the_distance_exactly() {
+        // 40 / 2, 40 / 8, 40 / 40: exact — bounded at the quotient.
+        for (step, trip) in [(2, 20u64), (8, 5), (40, 1)] {
+            assert_eq!(
+                proven(&analyze_loops(&fill(40, step), None)),
+                Some(vec![(trip, WcetLoopBoundSource::Static)]),
+                "step {step}"
+            );
+        }
+        // A step with a remainder can jump OVER `end` and wrap: refused, and a
+        // hint for it is unverifiable — never rounded up into a bound.
+        for step in [3, 7, 16, 41, 64] {
+            let a = analyze_loops(&fill(40, step), Some(&hints(&[1 << 20])));
+            assert!(proven(&a).is_none(), "step {step} must NOT be bounded");
+            assert_eq!(
+                rejections(&a),
+                vec![(0, 1 << 20, WcetHintReject::HintUnverifiableInduction)],
+                "step {step}"
+            );
+        }
+        assert_eq!(reg_trip(40, 3), None);
+        assert_eq!(reg_trip(40, 0), None);
+        assert_eq!(reg_trip(0, 7), Some(0));
+        assert_eq!(reg_trip(u32::MAX, 1), Some(u32::MAX as u64));
+    }
+
+    #[test]
+    fn fill_1846_hint_is_cross_checked_against_the_derived_trip() {
+        for (len, ok, low) in [(40u16, 40u64, 39u64), (64, 64, 63)] {
+            let a = analyze_loops(&fill(len, 1), Some(&hints(&[ok])));
+            assert_eq!(
+                proven(&a),
+                Some(vec![(len as u64, WcetLoopBoundSource::Static)])
+            );
+            assert!(rejections(&a).is_empty(), "hint {ok} == derived: accepted");
+            let a = analyze_loops(&fill(len, 1), Some(&hints(&[1 << 20])));
+            assert!(rejections(&a).is_empty(), "a loose hint is accepted");
+            assert_eq!(
+                proven(&a),
+                Some(vec![(len as u64, WcetLoopBoundSource::Static)]),
+                "the emitted trip is the DERIVED one, never the hint"
+            );
+            let a = analyze_loops(&fill(len, 1), Some(&hints(&[low])));
+            assert_eq!(
+                rejections(&a),
+                vec![(0, low, WcetHintReject::HintBelowDerivedTrip)],
+                "hint {low} < derived {len}"
+            );
+        }
+    }
+
+    /// The fill proof must fail when anything it rests on is not there.
+    #[test]
+    fn fill_1846_negative_shapes_stay_declined() {
+        let declined = |name: &str, items: Vec<Asm>| {
+            let a = analyze_loops(&assemble(items), None);
+            assert!(proven(&a).is_none(), "{name}: must NOT be bounded");
+        };
+        let with_loop = |setup: Vec<Asm>, body: Vec<Asm>| {
+            let mut v = setup;
+            v.push(Asm::Label("loop"));
+            v.extend(body);
+            v.push(Asm::B("loop"));
+            v.push(Asm::Label("done"));
+            v.push(ret());
+            v
+        };
+        let head = || vec![cmp_rr(Reg::R5, Reg::R12), Asm::Bc(Condition::HS, "done")];
+
+        // `end` is not `ptr + const`: the length is an unknown register.
+        let mut setup = fill_setup(40);
+        setup[0] = mov(Reg::R4, Reg::R1);
+        let mut body = head();
+        body.extend([strb(Reg::R6, Reg::R5), add_ri(Reg::R5, Reg::R5, 1)]);
+        declined("unknown length", with_loop(setup, body));
+
+        // `end` moves inside the body.
+        let mut body = head();
+        body.extend([add_ri(Reg::R12, Reg::R12, 1), add_ri(Reg::R5, Reg::R5, 1)]);
+        declined("end written in the body", with_loop(fill_setup(40), body));
+
+        // The pointer is reloaded from memory inside the body.
+        let mut body = head();
+        body.extend([
+            Asm::Op(ArmOp::Ldr {
+                rd: Reg::R5,
+                addr: synth_synthesis::MemAddr::imm(Reg::R6, 0),
+            }),
+            add_ri(Reg::R5, Reg::R5, 1),
+        ]);
+        declined("pointer reloaded", with_loop(fill_setup(40), body));
+
+        // The pointer counts DOWN.
+        let mut body = head();
+        body.push(Asm::Op(ArmOp::Sub {
+            rd: Reg::R5,
+            rn: Reg::R5,
+            op2: Operand2::Imm(1),
+        }));
+        declined("negative step", with_loop(fill_setup(40), body));
+
+        // A call in the body may change every register.
+        let mut body = head();
+        body.extend([
+            add_ri(Reg::R5, Reg::R5, 1),
+            Asm::Op(ArmOp::Bl {
+                label: "func_9".to_string(),
+            }),
+        ]);
+        declined("call in the body", with_loop(fill_setup(40), body));
+
+        // Exit relations other than the unsigned `>=` are not this proof.
+        for cond in [Condition::HI, Condition::GE, Condition::EQ, Condition::LS] {
+            let body = vec![
+                cmp_rr(Reg::R5, Reg::R12),
+                Asm::Bc(cond, "done"),
+                add_ri(Reg::R5, Reg::R5, 1),
+            ];
+            declined("exit relation", with_loop(fill_setup(40), body));
+        }
+
+        // The compare is swapped: `end >= ptr` leaves at once or never.
+        let body = vec![
+            cmp_rr(Reg::R12, Reg::R5),
+            Asm::Bc(Condition::HS, "done"),
+            add_ri(Reg::R5, Reg::R5, 1),
+        ];
+        declined("swapped compare", with_loop(fill_setup(40), body));
+    }
+
+    /// An encoder EXPANSION in the body drops every register fact, because it
+    /// may write a scratch register it does not name.
+    #[test]
+    fn fill_1846_expansion_in_the_body_declines() {
+        let encoder = crate::arm_encoder::ArmEncoder::new_thumb2();
+        let expansion = ArmOp::SetCond {
+            rd: Reg::R1,
+            cond: Condition::NE,
+        };
+        assert!(
+            !is_single_machine_insn(&encoder.encode(&expansion).unwrap()),
+            "SetCond must be a multi-instruction expansion for this test to bite"
+        );
+        let mut v = fill_setup(40);
+        v.extend([
+            Asm::Label("loop"),
+            cmp_rr(Reg::R5, Reg::R12),
+            Asm::Bc(Condition::HS, "done"),
+            Asm::Op(expansion),
+            add_ri(Reg::R5, Reg::R5, 1),
+            Asm::B("loop"),
+            Asm::Label("done"),
+            ret(),
+        ]);
+        assert!(proven(&analyze_loops(&assemble(v), None)).is_none());
+        // Every op of the real fill body is one machine instruction.
+        for instr in fill(40, 1) {
+            if !matches!(instr.op, ArmOp::BCondOffset { .. }) {
+                assert!(
+                    is_single_machine_insn(&encoder.encode(&instr.op).unwrap()),
+                    "{:?}",
+                    instr.op
+                );
+            }
+        }
+        assert!(is_single_machine_insn(&[]));
+        assert!(is_single_machine_insn(&[0x00, 0xBF]));
+        assert!(is_single_machine_insn(&[0x00, 0xF0, 0x00, 0xF8]));
+        assert!(!is_single_machine_insn(&[0x00, 0xBF, 0x00, 0xBF]));
+        assert!(!is_single_machine_insn(&[0; 6]));
+    }
+
+    /// A constant held in R12 does not survive an encoder expansion: R12 is
+    /// the encoder's unnamed scratch. Here `ldrb r6, [r11, r0, #4]` expands to
+    /// `add r12, r0, #4; ldrb r6, [r11, r12]`, so the `len` that `movw r12, #40`
+    /// put there is gone before `end` is computed from it.
+    #[test]
+    fn fill_1846_r12_constant_does_not_survive_an_expansion() {
+        let build = |clobber: bool| {
+            let mut v = vec![movw(Reg::R12, 40)];
+            if clobber {
+                v.push(Asm::Op(ArmOp::Ldrb {
+                    rd: Reg::R6,
+                    addr: synth_synthesis::MemAddr::reg_imm(Reg::R11, Reg::R0, 4),
+                }));
+            }
+            v.extend([
+                mov(Reg::R5, Reg::R2),
+                add_rr(Reg::R12, Reg::R5, Reg::R12),
+                add_rr(Reg::R12, Reg::R11, Reg::R12),
+                add_rr(Reg::R5, Reg::R11, Reg::R5),
+            ]);
+            v.extend(fill_loop(1, ("loop", "done")));
+            v.push(ret());
+            assemble(v)
+        };
+        assert_eq!(
+            proven(&analyze_loops(&build(false), None)),
+            Some(vec![(40, WcetLoopBoundSource::Static)]),
+            "control: no expansion between `movw r12` and its use"
+        );
+        let clobbered = build(true);
+        let encoder = crate::arm_encoder::ArmEncoder::new_thumb2();
+        assert!(
+            !is_single_machine_insn(&encoder.encode(&clobbered[1].op).unwrap()),
+            "the ldrb must be an R12-writing expansion for this test to bite"
+        );
+        assert!(
+            proven(&analyze_loops(&clobbered, None)).is_none(),
+            "a len read from R12 after an expansion must not seed a fill"
+        );
+    }
+
+    /// SP never carries a linear form: the walk re-bases slots on SP motion but
+    /// does not update a value held for SP. `ptr = sp` is taken BEFORE a
+    /// `pop {r4, r6}` (SP rises by 8) and `end = sp + 40` AFTER it, so the real
+    /// distance is 48; a stale SP atom would claim 40.
+    #[test]
+    fn fill_1846_sp_derived_values_are_not_tracked() {
+        let v = vec![
+            Asm::Op(ArmOp::Push {
+                regs: vec![Reg::R4, Reg::R6],
+            }),
+            mov(Reg::R5, Reg::SP),
+            Asm::Op(ArmOp::Pop {
+                regs: vec![Reg::R4, Reg::R6],
+            }),
+            add_ri(Reg::R12, Reg::SP, 40),
+            Asm::Label("loop"),
+            cmp_rr(Reg::R5, Reg::R12),
+            Asm::Bc(Condition::HS, "done"),
+            add_ri(Reg::R5, Reg::R5, 1),
+            Asm::B("loop"),
+            Asm::Label("done"),
+            ret(),
+        ];
+        assert!(proven(&analyze_loops(&assemble(v), None)).is_none());
+        assert_eq!(WalkState::fresh().reg(Reg::SP), Sym::Top);
+        assert_eq!(WalkState::fresh().reg(Reg::PC), Sym::Top);
+    }
+
+    /// The fixture shape: a fill sits behind a forward `if` that skips it.
+    #[test]
+    fn fill_1846_behind_a_forward_branch_is_bounded() {
+        let mut v = vec![cmp_ri(Reg::R0, 0), Asm::Bc(Condition::NE, "skip")];
+        v.extend(fill_setup(40));
+        v.extend(fill_loop(1, ("loop", "done")));
+        v.extend(fill_setup(64));
+        v.extend(fill_loop(1, ("loop2", "done2")));
+        v.extend([Asm::Label("skip"), ret()]);
+        assert_eq!(
+            proven(&analyze_loops(&assemble(v), None)),
+            Some(vec![
+                (40, WcetLoopBoundSource::Static),
+                (64, WcetLoopBoundSource::Static)
+            ])
+        );
+    }
+
+    /// PATH MERGE, registers: `end` gets its `+ len` on ONE arm only, and the
+    /// two arms rejoin AT the loop head. Keeping either side's value would
+    /// claim a distance of 40 (or 0) for a loop that can run 2^32 − … times.
+    #[test]
+    fn merge_1846_one_armed_register_value_does_not_seed_a_fill() {
+        // `first` / `second`: the arm before / after the `b join`. The join
+        // meets the second arm by fall-through and the first by a branch, so
+        // both orders are needed: a merge that kept EITHER side's value is
+        // caught by one of them.
+        let build = |first: Asm, second: Asm| {
+            let mut v = vec![
+                mov(Reg::R5, Reg::R2),
+                add_rr(Reg::R12, Reg::R11, Reg::R5),
+                add_rr(Reg::R5, Reg::R11, Reg::R5),
+                cmp_ri(Reg::R0, 0),
+                Asm::Bc(Condition::NE, "other"),
+                first,
+                Asm::B("join"),
+                Asm::Label("other"),
+                second,
+                Asm::Label("join"),
+            ];
+            v.extend(fill_loop(1, ("loop", "done")));
+            v.push(ret());
+            assemble(v)
+        };
+        let plus40 = || add_ri(Reg::R12, Reg::R12, 40);
+        let other = || mov(Reg::R12, Reg::R3);
+        assert_eq!(
+            proven(&analyze_loops(&build(plus40(), plus40()), None)),
+            Some(vec![(40, WcetLoopBoundSource::Static)]),
+            "control: the same distance on BOTH arms is a fact after the join"
+        );
+        for (name, instrs) in [
+            ("+40 on the branched-to-join arm", build(plus40(), other())),
+            ("+40 on the fall-through arm", build(other(), plus40())),
+        ] {
+            assert!(
+                proven(&analyze_loops(&instrs, None)).is_none(),
+                "{name}: a distance established on one arm only must not survive the join"
+            );
+        }
+    }
+
+    /// The slot-counter loop `for (i = [sp]; i < 10; i++)`.
+    fn slot_loop() -> Vec<Asm> {
+        vec![
+            Asm::Label("loop"),
+            ldr_sp(Reg::R1, 0),
+            cmp_ri(Reg::R1, 10),
+            Asm::Bc(Condition::GE, "done"),
+            ldr_sp(Reg::R1, 0),
+            add_ri(Reg::R1, Reg::R1, 1),
+            str_sp(Reg::R1, 0),
+            Asm::B("loop"),
+            Asm::Label("done"),
+            ret(),
+        ]
+    }
+
+    /// PATH MERGE, frame slots — the planted case. The counter slot is
+    /// initialised to 0, then one arm overwrites it with 5. Fall-through value
+    /// 5 would give trip 5; the other path really runs 10.
+    #[test]
+    fn merge_1846_one_armed_slot_store_does_not_seed_a_counter() {
+        let build = |one_armed: bool| {
+            let mut v = vec![
+                movw(Reg::R1, 0),
+                str_sp(Reg::R1, 0),
+                cmp_ri(Reg::R0, 0),
+                Asm::Bc(Condition::EQ, "join"),
+            ];
+            if one_armed {
+                v.extend([movw(Reg::R1, 5), str_sp(Reg::R1, 0)]);
+            } else {
+                v.extend([movw(Reg::R2, 5), str_sp(Reg::R2, 4)]);
+            }
+            v.push(Asm::Label("join"));
+            v.extend(slot_loop());
+            assemble(v)
+        };
+        assert_eq!(
+            proven(&analyze_loops(&build(false), None)),
+            Some(vec![(10, WcetLoopBoundSource::Static)]),
+            "control: an arm that leaves the counter alone keeps the const init"
+        );
+        let a = analyze_loops(&build(true), Some(&hints(&[5])));
+        assert!(
+            proven(&a).is_none(),
+            "a counter init written on ONE arm must become unknown at the join"
+        );
+        assert_eq!(
+            rejections(&a),
+            vec![(0, 5, WcetHintReject::HintUnverifiableInduction)]
+        );
+    }
+
+    /// An if/else whose two arms store DIFFERENT inits: neither may be kept.
+    /// The same init on both arms is a fact.
+    #[test]
+    fn merge_1846_if_else_arms_must_agree() {
+        let build = |a: u16, b: u16| {
+            let mut v = vec![
+                cmp_ri(Reg::R0, 0),
+                Asm::Bc(Condition::EQ, "else"),
+                movw(Reg::R1, a),
+                str_sp(Reg::R1, 0),
+                Asm::B("join"),
+                Asm::Label("else"),
+                movw(Reg::R1, b),
+                str_sp(Reg::R1, 0),
+                Asm::Label("join"),
+            ];
+            v.extend(slot_loop());
+            assemble(v)
+        };
+        assert_eq!(
+            proven(&analyze_loops(&build(3, 3), None)),
+            Some(vec![(7, WcetLoopBoundSource::Static)])
+        );
+        assert!(proven(&analyze_loops(&build(3, 8), None)).is_none());
+        assert!(proven(&analyze_loops(&build(8, 3), None)).is_none());
+    }
+
+    /// A return ENDS its path: the state before it must not flow into the code
+    /// after it. Here the only way to the loop is the branch taken BEFORE the
+    /// counter is set to 5, so the init is the earlier 0 (trip 10) — a walk
+    /// that ran straight through the return would read 5 (trip 5).
+    #[test]
+    fn merge_1846_a_return_ends_the_path() {
+        for returning in [
+            ArmOp::Bx { rm: Reg::LR },
+            ArmOp::Pop {
+                regs: vec![Reg::PC],
+            },
+        ] {
+            let pops = matches!(returning, ArmOp::Pop { .. });
+            let mut v = vec![];
+            if pops {
+                v.push(Asm::Op(ArmOp::Push {
+                    regs: vec![Reg::LR],
+                }));
+            }
+            v.extend([
+                movw(Reg::R1, 0),
+                str_sp(Reg::R1, 0),
+                cmp_ri(Reg::R0, 0),
+                Asm::Bc(Condition::EQ, "tail"),
+                movw(Reg::R1, 5),
+                str_sp(Reg::R1, 0),
+                Asm::Op(returning),
+                Asm::Label("tail"),
+            ]);
+            let mut tail = slot_loop();
+            if pops {
+                // Keep SP balanced on the path that reaches the loop.
+                let ret_at = tail.len() - 1;
+                tail[ret_at] = Asm::Op(ArmOp::Pop {
+                    regs: vec![Reg::PC],
+                });
+            }
+            v.extend(tail);
+            assert_eq!(
+                proven(&analyze_loops(&assemble(v), None)),
+                Some(vec![(10, WcetLoopBoundSource::Static)])
+            );
+        }
+        // A loop NO path reaches cannot have its entry resolved.
+        let mut v = vec![movw(Reg::R1, 0), str_sp(Reg::R1, 0), ret()];
+        v.extend(slot_loop());
+        assert!(proven(&analyze_loops(&assemble(v), None)).is_none());
+    }
+
+    /// The discipline still refuses a branch INTO a region body, and paths that
+    /// meet at different SP depths.
+    #[test]
+    fn discipline_1846_still_refuses_entry_past_a_head_and_unbalanced_joins() {
+        let mut v = vec![
+            movw(Reg::R1, 0),
+            str_sp(Reg::R1, 0),
+            cmp_ri(Reg::R0, 0),
+            Asm::Bc(Condition::EQ, "inside"),
+            Asm::Label("loop"),
+            ldr_sp(Reg::R1, 0),
+            cmp_ri(Reg::R1, 10),
+            Asm::Bc(Condition::GE, "done"),
+            Asm::Label("pad"),
+            Asm::Op(ArmOp::Nop),
+            Asm::Label("inside"),
+            ldr_sp(Reg::R1, 0),
+            add_ri(Reg::R1, Reg::R1, 1),
+            str_sp(Reg::R1, 0),
+            Asm::B("loop"),
+            Asm::Label("done"),
+            ret(),
+        ];
+        assert!(proven(&analyze_loops(&assemble(v.split_off(0)), None)).is_none());
+
+        let mut v = vec![
+            movw(Reg::R1, 0),
+            str_sp(Reg::R1, 0),
+            cmp_ri(Reg::R0, 0),
+            Asm::Bc(Condition::EQ, "join"),
+            Asm::Op(ArmOp::Sub {
+                rd: Reg::SP,
+                rn: Reg::SP,
+                op2: Operand2::Imm(8),
+            }),
+            movw(Reg::R1, 0),
+            str_sp(Reg::R1, 0),
+            Asm::Label("join"),
+        ];
+        v.extend(slot_loop());
+        assert!(proven(&analyze_loops(&assemble(v), None)).is_none());
+    }
+
+    #[test]
+    fn merge_1846_join_keeps_only_what_both_paths_agree_on() {
+        let mut a = WalkState::fresh();
+        let mut b = WalkState::fresh();
+        a.set_reg(Reg::R0, Sym::Const(1));
+        b.set_reg(Reg::R0, Sym::Const(1));
+        a.set_reg(Reg::R1, Sym::Const(1));
+        b.set_reg(Reg::R1, Sym::Const(2));
+        a.write_slot_word(0, Sym::Const(7));
+        b.write_slot_word(0, Sym::Const(7));
+        a.write_slot_word(4, Sym::Const(7)); // one side only
+        a.write_slot_word(8, Sym::Const(1));
+        b.write_slot_word(8, Sym::Const(2));
+        b.taint_range(12, 4);
+        a.flags = Some((Sym::Const(1), Sym::Const(2)));
+        let m = a.merge(&b).unwrap();
+        assert_eq!(m.reg(Reg::R0), Sym::Const(1));
+        assert_eq!(m.reg(Reg::R1), Sym::Top);
+        assert_eq!(m.reg(Reg::R2), lin_atom(3), "untouched entry value");
+        assert_eq!(m.read_slot(0), Sym::Const(7));
+        assert_eq!(m.read_slot(4), Sym::Top, "written on one side only");
+        assert_eq!(m.read_slot(8), Sym::Top, "written differently");
+        assert_eq!(m.read_slot(12), Sym::Top, "tainted on one side");
+        assert_eq!(m.flags, None);
+        // Symmetric.
+        let n = b.merge(&a).unwrap();
+        assert_eq!(n.read_slot(4), Sym::Top);
+        assert_eq!(n.reg(Reg::R1), Sym::Top);
+        // Different SP depths cannot be joined at all.
+        shift_slots(&mut b, 8);
+        assert!(a.merge(&b).is_none());
+    }
+
+    #[test]
+    fn lin_1846_arithmetic_is_modular_and_atom_exact() {
+        let (x, y) = (lin_atom(20), lin_atom(21));
+        let sum = sym_add(x, y, 1);
+        assert_eq!(sum, sym_add(y, x, 1), "atom order has one spelling");
+        assert_eq!(lin_diff(sym_add(sum, Sym::Const(40), 1), sum), Some(40));
+        assert_eq!(
+            lin_diff(sum, sym_add(sum, Sym::Const(40), 1)),
+            Some(-40i32 as u32)
+        );
+        assert_eq!(
+            lin_diff(sym_add(x, Sym::Const(40), 1), y),
+            None,
+            "different atoms"
+        );
+        assert_eq!(lin_diff(x, Sym::Top), None);
+        // Wrapping is the model, not a failure.
+        let near = sym_add(x, Sym::Const(i32::MAX), 1);
+        assert_eq!(
+            lin_diff(sym_add(near, Sym::Const(i32::MAX), 1), x),
+            Some(0xFFFF_FFFE)
+        );
+        // Three atoms do not fit: unknown, never a wrong form.
+        assert_eq!(sym_add(sum, x, 1), Sym::Top);
+        assert_eq!(sym_add(x, y, -1), Sym::Top);
+        // Fresh names never collide with entry atoms or each other.
+        let mut st = WalkState::fresh();
+        let mut next = FIRST_FREE_ATOM;
+        st.set_reg(Reg::R0, Sym::Top);
+        st.set_reg(Reg::R1, Sym::Top);
+        st.name_unknowns(&mut next);
+        assert_eq!(st.reg(Reg::R0), lin_atom(17));
+        assert_eq!(st.reg(Reg::R1), lin_atom(18));
+        assert_eq!(next, 19);
+        assert_eq!(entry_reg(st.reg(Reg::R2)), Some(2));
+        assert_eq!(entry_reg(st.reg(Reg::R0)), None);
+        assert_eq!(entry_reg(lin_atom(Reg::SP as u32 + 1)), None);
+    }
 
     fn pred(rel: Rel, rhs: i32, add: i64) -> Pred {
         Pred {
