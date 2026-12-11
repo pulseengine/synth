@@ -1,0 +1,276 @@
+# Hosted-macOS execution oracles, moved out of ci.yml so that no merge waits
+# on the GitHub-hosted macOS pool (owner decision macos-off-gate, 2026-12-10).
+#
+# Hosted macOS is required NOWHERE: these jobs run on push to main, nightly
+# and by hand, never on pull_request or merge_group, and neither job name is a
+# required context (scripts/ci_pool_tripwire.py pins REQUIRED_CONTEXTS; both
+# names are absent from it and from PENDING_REQUIRED_CONTEXTS). Linux stays the
+# merge gate. A red job, or a runner that never showed up (a `cancelled`
+# result, usually with zero steps run), opens or updates ONE tracking issue
+# through the `report` job below, so a macOS-only regression is a visible
+# finding rather than a silently red scheduled run.
+#
+# The job `name:`s are unchanged from ci.yml on purpose: check-run history,
+# docs/ci/<job>.md and the evidence ledgers still line up by name.
+
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # 03:37 UTC: clear of nightly.yml (02:23) and fuzz-smoke.yml (02:41).
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Keyed by sha and never cancelled: a push and a scheduled run of the same
+# commit queue behind each other instead of replacing each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONUNBUFFERED: "1"
+  CARGO_TERM_PROGRESS_WHEN: never
+  # Rationale: docs/ci/_workflow.md#note-1
+  ORACLE_EVIDENCE_JSONL: oracle-evidence.jsonl
+
+jobs:
+  aarch64-native-matrix:
+    name: aarch64 native execution matrix (gale #851 acceptance gate)
+    # Rationale: docs/ci/aarch64-native-matrix.md#note-1
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Cache Cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - name: Build synth
+        run: cargo build -p synth-cli
+      - name: Install wasm-tools + wasmtime + llvm (objcopy)
+        run: brew install wasm-tools wasmtime llvm
+      - name: Run gale's aarch64 execution matrix (miscompile → non-zero)
+        # Rationale: docs/ci/aarch64-native-matrix.md#note-2
+        run: |
+          out=$(SYNTH=./target/debug/synth \
+            OBJCOPY="$(brew --prefix llvm)/bin/llvm-objcopy" \
+            ./scripts/repro/aarch64_matrix.sh); rc=$?
+          echo "$out"
+          # Primary purpose: a MISCOMPILE makes the matrix exit non-zero. Check
+          # that explicitly (don't lean on set -e propagating through $(...)).
+          if [ "$rc" -ne 0 ]; then
+            echo "aarch64 matrix reported a miscompile/error (rc=$rc)"; exit "$rc"
+          fi
+          # Non-vacuity: extraction failure counts every op as declined (=PASS),
+          # so a broken objcopy/objdump would green the gate having checked
+          # nothing. TIGHT floor — the MEASURED accepted-op count (61 as of
+          # RQ-57-A64PARAM, #851), not gale's stale 0.50.x baseline of 32. At 32
+          # the gate tolerated HALF the surface silently disappearing; the
+          # accepted count is deterministic (it is synth's own compile-accept
+          # decision, not a host property), so pinning it to the real figure is
+          # safe. A lowering that legitimately lands raises this number.
+          acc=$(echo "$out" | sed -n 's/aarch64: \([0-9]*\) ops accepted.*/\1/p')
+          if [ "${acc:-0}" -lt 61 ]; then
+            echo "VACUOUS GATE: only ${acc:-0} ops accepted (expected >= 61) — \
+          objcopy/objdump/synth extraction likely broke, or an op that used to \
+          compile now declines"; exit 1
+          fi
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.x"
+      - name: Install wasmtime python bindings
+        run: pip install wasmtime || pip install --break-system-packages wasmtime
+      - name: Run #851 direct-call execution differential
+        # Rationale: docs/ci/aarch64-native-matrix.md#note-3
+        run: |
+          SYNTH=./target/debug/synth \
+            WASMTOOLS=wasm-tools WASMTIME=wasmtime \
+            python scripts/oracle_run.py scripts/repro/aarch64_calls_851.py
+      # Rationale: docs/ci/aarch64-native-matrix.md#note-4
+      - name: Differential evidence ledger (#910)
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 scripts/oracle_evidence.py "$ORACLE_EVIDENCE_JSONL" --min-oracles 1
+
+  macho-host-link-native:
+    name: Mach-O host-link oracle, NATIVE arm64-macOS (RQ-64-MACHO)
+    # Rationale: docs/ci/macho-host-link-native.md#note-1
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: 1.100.0
+      - name: Cache Cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - name: Build synth
+        run: cargo build -p synth-cli
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.x"
+      - name: Install oracle deps
+        run: pip install wasmtime pyelftools || pip install --break-system-packages wasmtime pyelftools
+      - name: Install lld (ld.lld for the reverse-refusal control)
+        # Rationale: docs/ci/macho-host-link-native.md#note-2
+        run: brew install lld
+      - name: Assert this runner IS arm64 macOS with the host toolchain (the leg the claim is about)
+        # Rationale: docs/ci/macho-host-link-native.md#note-3
+        run: |
+          set -euo pipefail
+          uname -m | grep -qx arm64
+          uname -s | grep -qx Darwin
+          clang --version
+          ld -v 2>&1 | head -1
+          command -v ld.lld
+          ld.lld --version
+      - name: Run RQ-64-MACHO host-link oracle NATIVELY (Apple ld via clang; EXECUTED vs wasmtime)
+        run: |
+          set -euo pipefail
+          # No LLD= override: `brew --prefix llvm` names a path that does NOT exist,
+          # because the llvm formula ships llvm-objcopy and clang but NOT ld.lld
+          # (measured on an arm64 Darwin host with llvm 22.1.8 installed). The `lld`
+          # formula installed above puts `ld.lld` on PATH, which is where the oracle's
+          # find_tool looks by default. The OBJCOPY="$(brew --prefix llvm)/bin/
+          # llvm-objcopy" in aarch64-native-matrix is CORRECT and deliberately left
+          # alone: that binary IS in the llvm formula. Class swept, one instance bad.
+          SYNTH=./target/debug/synth REQUIRE_NATIVE=1 \
+            python scripts/oracle_run.py scripts/repro/macho_host_link_rq64_differential.py | tee "$RUNNER_TEMP/macho-native.txt"
+          grep -Eq '^byte-identical modules: [1-9][0-9]{2,}$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^acceptance disagreements: 0$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^identity mutation: detected$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^binding mutation: detected$' "$RUNNER_TEMP/macho-native.txt"
+          # The native leg ran, and it is the ONLY leg this job exists for.
+          grep -Eq '^executions: [1-9][0-9]*$' "$RUNNER_TEMP/macho-native.txt"
+          grep -Eq '^native-abi runs: 1$' "$RUNNER_TEMP/macho-native.txt"
+          # ELF twin refused by Apple ld + missing import + ld.lld refuses the Mach-O.
+          grep -q '^host-linker refusals: 3$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q 'ok   the ELF twin (same bytes, wrong container) into Apple ld: refused' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^mutation: detected$' "$RUNNER_TEMP/macho-native.txt"
+          # RQ-65-FUNCN: two Mach-O objects co-linked by Apple ld and EXECUTED,
+          # and the binding red-first (synth.o with itself) refused.
+          grep -q '^co-link runs: 1$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q 'ok   co-linked image executed natively:' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^binding red-first: refused$' "$RUNNER_TEMP/macho-native.txt"
+          grep -q '^RESULT: PASS' "$RUNNER_TEMP/macho-native.txt"
+      # #910: close the job with what it EXECUTED (one oracle, by design).
+      - name: Differential evidence ledger (#910)
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 scripts/oracle_evidence.py "$ORACLE_EVIDENCE_JSONL" --min-oracles 1
+
+  # Opens or updates the tracking issue when either macOS job is red or never
+  # ran. `always()` so it still runs when a needed job failed or was cancelled;
+  # a runner no-show reports as `cancelled`, so both results count. Every value
+  # reaches the script through `env:`, never as `${{ }}` inside `run:`.
+  report:
+    name: macOS red or no-show -> tracking issue
+    needs: [aarch64-native-matrix, macho-host-link-native]
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    # Hosted, not self-hosted: the self-hosted pool has no `gh`.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      RUN_ATTEMPT: ${{ github.run_attempt }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      EVENT: ${{ github.event_name }}
+      SHA: ${{ github.sha }}
+      RESULT_MATRIX: ${{ needs.aarch64-native-matrix.result }}
+      RESULT_MACHO: ${{ needs.macho-host-link-native.result }}
+      ISSUE_TITLE: "macOS CI: hosted macOS job red or no-show"
+      ISSUE_LABEL: ci-macos
+    steps:
+      - name: Open or update the tracking issue
+        run: |
+          set -euo pipefail
+          # Steps each job actually ran, to tell a runner no-show (cancelled,
+          # 0 steps) from a run cancelled part-way. The jobs API reports the
+          # check NAME, not the job id, so match the exact `name:` values.
+          # If the API call fails the step count reads "unknown" and the
+          # report still goes out.
+          jobs_json=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '[.jobs[] | {name, conclusion, steps: ((.steps // []) | length)}]' || echo '[]')
+          # The backticks in the printf formats are markdown, not expansions.
+          # shellcheck disable=SC2016
+          describe() {
+            # $1 = job id, $2 = check name, $3 = result
+            local steps verdict
+            steps=$(printf '%s' "$jobs_json" | jq -r --arg n "$2" \
+              '[.[] | select(.name == $n) | .steps] | first // "unknown"')
+            case "$3" in
+              failure) verdict="RED (failure)" ;;
+              cancelled)
+                if [ "$steps" = "0" ]; then
+                  verdict="NO-SHOW (cancelled, 0 steps: no runner picked it up)"
+                else
+                  verdict="CANCELLED part-way ($steps steps listed)"
+                fi ;;
+              *) verdict="$3" ;;
+            esac
+            printf -- '- `%s` (%s): **%s**, steps run: %s\n' "$1" "$2" "$verdict" "$steps"
+          }
+          body=$(mktemp)
+          # shellcheck disable=SC2016
+          {
+            printf 'A hosted macOS job in the `macOS` workflow did not pass.\n\n'
+            printf -- '- run: %s\n' "$RUN_URL"
+            printf -- '- event: `%s`\n' "$EVENT"
+            printf -- '- sha: `%s`\n\n' "$SHA"
+            describe aarch64-native-matrix "aarch64 native execution matrix (gale #851 acceptance gate)" "$RESULT_MATRIX"
+            describe macho-host-link-native "Mach-O host-link oracle, NATIVE arm64-macOS (RQ-64-MACHO)" "$RESULT_MACHO"
+            printf '\nHosted macOS is required nowhere (owner decision macos-off-gate, '
+            printf '2026-12-10); this issue is the only place the result surfaces. '
+            printf 'Triage: a RED is a finding about synth on arm64 macOS; a NO-SHOW '
+            printf 'is a hosted-pool capacity event and says nothing about the code.\n'
+          } > "$body"
+          cat "$body"
+
+          # Use the label only if the repository has it; never create it here.
+          # `awk 'NR == 1'` rather than `head -1`: it reads all input, so no
+          # SIGPIPE can fail the pipeline under pipefail.
+          label_args=()
+          if gh api "repos/$REPO/labels/$ISSUE_LABEL" --silent 2>/dev/null; then
+            label_args=(--label "$ISSUE_LABEL")
+            number=$(gh api --paginate "repos/$REPO/issues?state=open&labels=$ISSUE_LABEL&per_page=100" \
+              --jq ".[] | select(.pull_request == null and .title == env.ISSUE_TITLE) | .number" | awk 'NR == 1')
+          else
+            number=$(gh issue list --repo "$REPO" --state open --limit 50 \
+              --search "in:title \"$ISSUE_TITLE\"" --json number,title \
+              --jq ".[] | select(.title == env.ISSUE_TITLE) | .number" | awk 'NR == 1')
+          fi
+
+          if [ -n "${number:-}" ]; then
+            gh issue comment "$number" --repo "$REPO" --body-file "$body"
+            echo "commented on #$number"
+          else
+            gh issue create --repo "$REPO" --title "$ISSUE_TITLE" --body-file "$body" "${label_args[@]}"
+          fi

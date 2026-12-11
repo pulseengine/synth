@@ -1,4 +1,4 @@
-# Fuzz smoke — short cargo-fuzz run (~60s / target) on every PR + push to main.
+# Fuzz smoke — short cargo-fuzz run (~60s / target) nightly + on push to main.
 #
 # Catches new panics / unencodable instructions / silent op drops in the
 # WASM → IR → ARM lowering pipeline. Long-budget runs (1h / target with
@@ -21,14 +21,11 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/fuzz-smoke.yml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'crates/**'
-      - 'fuzz/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - '.github/workflows/fuzz-smoke.yml'
+  # Nightly instead of on every pull request: the smoke run is advisory and
+  # holds a rust-cpu runner (rust-cpu-capacity, owner decision 2026-12-10).
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read

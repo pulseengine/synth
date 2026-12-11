@@ -6198,7 +6198,7 @@ claims:
   # is worse than a red one.
   # ---------------------------------------------------------------------------
   - id: SYNTH-COVERAGE-SCOPE-910
-    doc: .github/workflows/ci.yml
+    doc: .github/workflows/nightly.yml  # moved from ci.yml with the job (rust-cpu-capacity, 2026-12-10)
     text: "name: Rust-test Line Coverage (unit + integration only)"
     evidence:
       - kind: verbatim                       # the caveat travels WITH the number
@@ -6450,9 +6450,11 @@ claims:
         path: scripts/repro/colink_second_rq65.wat
       - kind: count-eq                       # ...with the red-first control
         pattern: "grep -q '\\^binding red-first: refused\\$'"   # REQUIRED in
-        glob: ['.github/workflows/ci.yml']                        # all three
-        expect: 3                            # host-link jobs (Linux, arm64-Linux
-                                             # native, macOS native)
+        glob: ['.github/workflows/ci.yml', '.github/workflows/macos.yml']  # all
+        expect: 3                            # three host-link jobs (Linux and
+                                             # arm64-Linux native in ci.yml; macOS
+                                             # native in macos.yml since
+                                             # macos-off-gate, 2026-12-10)
       - kind: verbatim                       # the only accepted target
         text: "`--target cortex-a53` is the only `-b aarch64` target"
       - kind: count-eq                       # ...which the CLI enforces
