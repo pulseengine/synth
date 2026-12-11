@@ -101,20 +101,24 @@ note "wsc --version:"
 # ----------------------------------------------------------------------------
 # Case 1 — WASM keyless sign + verify round-trip
 # ----------------------------------------------------------------------------
-# We need a WASM module for this case. Build one from the WAT fixture via
-# `wat2wasm` if available, otherwise fall back to wat -> wasm via synth's own
-# WASM bytes (the wasmparser dep in workspace can do this, but for a shell
-# test wat2wasm is cleaner). If wat2wasm isn't installed, the GH workflow
-# `apt-get install wabt` step provides it; locally, users may need to install
-# it.
+# We need a WASM module for this case. In CI the signing-e2e workflow's
+# wasm-fixture job assembles the WAT fixture with the varve-pinned wasm-tools
+# (no id-token permission there) and passes it in as $WASM_IN. Locally, the
+# script assembles it with `wasm-tools parse` (`varve run -- wasm-tools` from
+# this repo resolves the pinned one). wasm-tools replaced apt's wabt: owner
+# decision wat2wasm-source, 2026-12-11.
 WASM="$WORKDIR/add.wasm"
-if command -v wat2wasm >/dev/null 2>&1; then
-  note "Compiling $WAT to WASM via wat2wasm"
-  wat2wasm "$WAT" -o "$WASM"
+if [[ -n "${WASM_IN:-}" ]]; then
+  [[ -s "$WASM_IN" ]] || fail "WASM_IN is set but $WASM_IN is missing or empty"
+  note "Using the pre-assembled module $WASM_IN"
+  cp "$WASM_IN" "$WASM"
+elif command -v wasm-tools >/dev/null 2>&1; then
+  note "Compiling $WAT to WASM via wasm-tools parse"
+  wasm-tools parse "$WAT" -o "$WASM"
 else
-  fail "wat2wasm not on PATH; install wabt (apt-get install wabt) or set WASM_BIN env to a prebuilt module"
+  fail "wasm-tools not on PATH and WASM_IN unset; use the varve-pinned wasm-tools (varve.toml)"
 fi
-[[ -s "$WASM" ]] || fail "wat2wasm produced empty WASM at $WASM"
+[[ -s "$WASM" ]] || fail "no WASM module at $WASM"
 
 # CASE1_SIGNED gates the case-1 verify and case-3 tamper checks, which both
 # need the signed artifact. It stays 0 if signing was blocked by an EXTERNAL

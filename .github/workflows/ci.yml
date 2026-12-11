@@ -876,16 +876,20 @@ jobs:
         run: |
           echo "VARVE_ROOT=$RUNNER_TEMP/varve" >> "$GITHUB_ENV"
           echo "VARVE_INSTALL_DIR=$RUNNER_TEMP/varve/bin" >> "$GITHUB_ENV"
-      - name: Install varve client v0.47.0 into the per-job root
+      - name: Install varve client v0.48.3 into the per-job root
         # Rationale: docs/ci/rivet-federated.md#note-3
         env:
-          VARVE_VERSION: v0.47.0
+          VARVE_VERSION: v0.48.3
         run: |
           set -euo pipefail
           case "$VARVE_ROOT" in "$RUNNER_TEMP"/*) ;; *) echo "::error::VARVE_ROOT is not per-job: $VARVE_ROOT"; exit 1 ;; esac
           case "$VARVE_INSTALL_DIR" in "$RUNNER_TEMP"/*) ;; *) echo "::error::VARVE_INSTALL_DIR is not per-job: $VARVE_INSTALL_DIR"; exit 1 ;; esac
-          curl -fsSL https://github.com/pulseengine/varve/releases/download/v0.47.0/install.sh | sh
-          "$VARVE_INSTALL_DIR/varve" --version | grep -q "0.47.0"
+          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/varve-install.sh" https://github.com/pulseengine/varve/releases/download/v0.48.3/install.sh
+          # install.sh verifies the archive against the SAME release's SHA256SUMS.txt,
+          # so the script itself is checked against a hash pinned here first.
+          echo "5c239251d149c802c37dcac5600e58245cfb030a0b1980e831ab7209f9d63187  $RUNNER_TEMP/varve-install.sh" | sha256sum --check --strict
+          sh "$RUNNER_TEMP/varve-install.sh"
+          "$VARVE_INSTALL_DIR/varve" --version | grep -q "0.48.3"
           "$VARVE_INSTALL_DIR/varve" --version
       - name: varve install — resolve + fetch + verify the pinned layer
         # Rationale: docs/ci/rivet-federated.md#note-4
@@ -3026,9 +3030,9 @@ jobs:
       - name: Install emulation deps (unicorn PINNED)
         # Rationale: docs/ci/repro-sweep-selector-oracle.md#note-2
         run: pip install wasmtime unicorn==2.1.4 pyelftools capstone || pip install --break-system-packages wasmtime unicorn==2.1.4 pyelftools capstone
-      - name: Install wabt (wat2wasm — required by the newly-wired oracles)
+      - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-selector-oracle.md#note-3
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends wabt
+        uses: ./.github/actions/wasm-tools
       - name: Install ARM binutils (verify-embedder gate #1132)
         # Rationale: docs/ci/repro-sweep-selector-oracle.md#note-4
         run: sudo apt-get install -y --no-install-recommends binutils-arm-none-eabi
@@ -3215,9 +3219,9 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps
         run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
-      - name: Install wabt (wat2wasm — required by the newly-wired oracles)
+      - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-memory-oracle.md#note-2
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends wabt
+        uses: ./.github/actions/wasm-tools
       - name: bulk-memory copy/fill numeric differential (#374)
         run: |
           ./target/debug/synth compile scripts/repro/bulk_memory_374_diff.wat -o /tmp/bmd.elf --target cortex-m7dp --all-exports --safety-bounds software
@@ -3299,9 +3303,9 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps
         run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
-      - name: Install wabt (wat2wasm — required by the newly-wired oracles)
+      - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-rv32-oracle.md#note-2
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends wabt
+        uses: ./.github/actions/wasm-tools
       - name: control_step RV32 correctness + ABI + shipped data (#223/#798)
         run: |
           ./target/debug/synth compile scripts/repro/control_step.wasm -b riscv -t rv32imac --all-exports --relocatable -o /tmp/cs_rv.o
@@ -3430,9 +3434,9 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps
         run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
-      - name: Install wabt (wat2wasm — required by the newly-wired oracles)
+      - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-wcet-oracle.md#note-2
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends wabt
+        uses: ./.github/actions/wasm-tools
       - name: WCET phase-2 const-loop bound soundness (#778)
         run: python scripts/oracle_run.py scripts/repro/wcet_phase2_778_unicorn_soundness.py
       - name: WCET phase-3 inter-procedural composition soundness (#778)

@@ -78,8 +78,38 @@ env:
   WSC_SHA256_LINUX_X86_64: "9054b4b066e2b0a954110851a43266ff0e9ef12b4e1ecc03c333943fd52cecb6"
 
 jobs:
+  # Assembles tests/integration/add.wat with the varve-pinned wasm-tools
+  # (`wasm-tools parse`, which replaced apt's wabt: owner decision
+  # wat2wasm-source, 2026-12-11) in a job with NO id-token permission, and
+  # hands the .wasm to signing-e2e as an artifact. The installer and the tool
+  # are downloaded here, never in the job that can mint an OIDC token.
+  wasm-fixture:
+    name: assemble the e2e fixture (wasm-tools, no id-token)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: wasm-tools from the varve layer
+        uses: ./.github/actions/wasm-tools
+      - name: Assemble and validate add.wat
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fixture"
+          wasm-tools parse tests/integration/add.wat -o "$RUNNER_TEMP/fixture/add.wasm"
+          wasm-tools validate "$RUNNER_TEMP/fixture/add.wasm"
+          test -s "$RUNNER_TEMP/fixture/add.wasm"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signing-e2e-fixture
+          path: ${{ runner.temp }}/fixture/add.wasm
+          if-no-files-found: error
+          retention-days: 1
+
   signing-e2e:
     name: synth compile --sign-output e2e
+    needs: wasm-fixture
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -110,11 +140,13 @@ jobs:
       - name: Build synth-cli (release)
         run: cargo build --release -p synth-cli
 
-      - name: Install wabt for wat2wasm
-        # wat2wasm is used by tests/wsc_sign_e2e.sh case 1 to turn the WAT
-        # fixture into a real WASM module for the keyless sign+verify
-        # round-trip. wabt is a small package in the standard Ubuntu repos.
-        run: sudo apt-get update && sudo apt-get install -y wabt
+      - name: Fetch the assembled fixture (built WITHOUT id-token by wasm-fixture)
+        # The .wasm is data this job signs, not code it runs. No downloaded
+        # tool runs in a job holding `id-token: write`.
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signing-e2e-fixture
+          path: ${{ runner.temp }}/fixture
 
       - name: Download pinned wsc binary
         env:
@@ -158,6 +190,9 @@ jobs:
           # the script also accepts $WSC as an env override; pass it for
           # belt-and-suspenders.
           WSC: ${{ runner.temp }}/wsc-bin/wsc
+          # Assembled by the wasm-fixture job; the script refuses a missing or
+          # empty file rather than falling back.
+          WASM_IN: ${{ runner.temp }}/fixture/add.wasm
         run: |
           set -euo pipefail
           chmod +x ./tests/wsc_sign_e2e.sh

@@ -144,7 +144,7 @@ def run_unicorn():
 
 
 def main():
-    subprocess.run(["wat2wasm", WAT, "-o", WASM], check=True)
+    subprocess.run(["wasm-tools", "parse", WAT, "-o", WASM], check=True)
     gt = run_wasmtime()
     got = run_unicorn()
     print(f"wasmtime (ground truth): {[hex(x) for x in gt]}")

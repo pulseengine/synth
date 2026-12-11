@@ -13,9 +13,19 @@
 manifest-version = 1
 
 [toolchain]
-realm   = "pulseengine"
+realm   = "covalent"
 channel = "rolling"
-layer   = "2026.11.50"
+layer   = "2026.12.3"
+#
+# v0.92: pulseengine 2026.11.50 -> covalent 2026.12.3 (owner decision
+# wat2wasm-source, 2026-12-11). Third-party wasm tools come through the
+# `covalent` realm. covalent 2026.12.3 COMPOSES pulseengine 2026.11.50
+# (sha256:f169488c..., the previous pin, so rivet, synth and every other tool
+# resolve to the same binaries) and pulseengine-wasm 2026.12.4, which carries
+# wasm-tools 1.264.0. `wasm-tools parse` replaces apt's wabt `wat2wasm`, so the
+# oracle jobs no longer run `apt-get update`. Needs varve >= 0.48.3 (its
+# varve-realms.toml names the covalent realm). The digest is what
+# `varve install` of this layer reported (varve 0.48.3, aarch64-apple-darwin).
 # Digest-pinned as `varve docs pins` recommends: byte-exact freezing, and
 # constant-time resolution. Re-derived (NEVER copied) from `varve install`'s own
 # output — see RQ-66-VARVE / #1236.
@@ -39,4 +49,4 @@ layer   = "2026.11.50"
 # and 2026.10.10 returns "source has no layer". A first probe that searched
 # DOWNWARD from a guessed ceiling of 2026.10.3 stopped at the first success and
 # would have pinned six layers short.
-digest  = "sha256:f169488ccfdea55d91d2fb674d56da03ffc05c5ddc52f7fbd66ff2aa357f8df6"
+digest  = "sha256:764f054a95b00444e1a76ecebad7da5bedd82da7a95b92248e2026ac91948fa8"
