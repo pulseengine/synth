@@ -3517,7 +3517,7 @@
           "@@//crates/synth-backend-wasker/Cargo.toml": "da7fb97ab2e26fe7ac180ac8735c809bef933ee699cf264c3229a31d273d06e4",
           "@@//crates/synth-core/Cargo.toml": "9f23f062025c63afab50cf07337dbe6acd5d0fa88e61ee154c373c95ba2fcdf9",
           "@@//crates/synth-verify/Cargo.toml": "4091779841932c93ac94393ad4b1a2f4c27328c79cbd830c9d31c8c2c218776a",
-          "@@//crates/synth-cli/Cargo.toml": "baa1be5cce6fb59d2c4a602557a43315fbd9994907586e671720949d88c02aa6",
+          "@@//crates/synth-cli/Cargo.toml": "58bc27923c1f7be804888e2db40f70d46a41a775bef76fb7aae57e51030e16a0",
           "@@//Cargo.toml": "0d911af1decfa0a1e049a65b6f6734a0caef8dc5b08c6a6578adaccda3ed6cbc",
           "@@//crates/synth-opt/Cargo.toml": "494269fd47c3214fbeb8fefb81879a5f3ee3d8f7815679f035441e1c95e7c1b8",
           "@@//crates/synth-mcdc-harness/Cargo.toml": "ccb7129a3957088899660b3b09122229f3f5d244598a3edf9cee4580e76aac3b",

@@ -91,6 +91,7 @@ struct SpecializedFn {
 fn maybe_fact_spec(
     func_name: &str,
     ops: &[WasmOp],
+    op_raw_index: &[u32],
     block_arity: &[(u8, u8)],
     facts: &[WscFact],
     params_i64: &[bool],
@@ -104,6 +105,7 @@ fn maybe_fact_spec(
         let r = synth_verify::fact_spec::specialize_function(
             func_name,
             ops,
+            op_raw_index,
             block_arity,
             facts,
             params_i64,
@@ -150,6 +152,7 @@ fn maybe_fact_spec(
         let _ = (
             func_name,
             ops,
+            op_raw_index,
             block_arity,
             facts,
             params_i64,
@@ -2780,6 +2783,10 @@ fn compile_command(
     // consumed by any codegen path (Phase 2 is the gated elision).
     let mut wsc_facts: Vec<WscFact> = Vec::new();
     let mut current_func_facts: Vec<WscFact> = Vec::new();
+    // The selected function's raw-operator-index table (`FunctionOps::
+    // op_raw_index`): `wsc.facts` `value_id`s are RAW indices, translated by
+    // fact-spec through this. Empty on the demo path (which carries no facts).
+    let mut current_func_op_raw_index: Vec<u32> = Vec::new();
     // #642: call_indirect guard inputs (compile-time table size + closed-world
     // type verdicts). Default = decline every call_indirect (demo path).
     let mut call_indirect_guards = synth_core::CallIndirectGuards::default();
@@ -3009,6 +3016,7 @@ fn compile_command(
                 .filter(|f| f.func_index == func.index)
                 .cloned()
                 .collect();
+            current_func_op_raw_index = func.op_raw_index.clone();
 
             // #554: an op the decoder DROPPED (`_ => None`, e.g. scalar `f32.*`)
             // is recorded in `func.unsupported` but is already gone from
@@ -3098,6 +3106,7 @@ fn compile_command(
     if let Some(spec) = maybe_fact_spec(
         &func_name,
         &wasm_ops,
+        &current_func_op_raw_index,
         &current_func_block_arity,
         &current_func_facts,
         &current_func_params_i64,
@@ -7209,6 +7218,7 @@ fn compile_all_exports(
         let spec = maybe_fact_spec(
             &name,
             &func.ops,
+            &func.op_raw_index,
             &func_config.current_func_block_arity,
             &func_config.current_func_facts,
             &func_config.current_func_params_i64,
@@ -7236,7 +7246,11 @@ fn compile_all_exports(
             && proven_safe_backend_supported
         {
             let mut notes = Vec::new();
-            let marks = ing.validate_function(func.index, &func.ops, &mut notes);
+            // `pc` is a RAW operator index (nop included); validate_function
+            // translates it through `op_raw_index` and returns DECODED indices
+            // into `func.ops` — the space `proven_safe_mem_elide` is read in.
+            let marks =
+                ing.validate_function(func.index, &func.ops, &func.op_raw_index, &mut notes);
             for n in &notes {
                 eprintln!("proven-safe: DROP {n}");
             }
@@ -7257,11 +7271,14 @@ fn compile_all_exports(
                     proven_safe_diagnostics.push(msg);
                 }
             } else if !marks.is_empty() {
-                for &pc in &marks {
+                // The attestation names each site by the RAW pc the producer
+                // wrote, recovered from the decoded mark.
+                let raw_pcs: Vec<u32> = marks.iter().map(|&m| func.op_raw_index[m]).collect();
+                for &raw_pc in &raw_pcs {
                     if let Some(site) = ing
                         .offered_for_func(func.index)
                         .into_iter()
-                        .find(|s| s.pc as usize == pc)
+                        .find(|s| s.pc == raw_pc)
                     {
                         proven_safe_elisions.push(synth_core::proven_safe::AttestedElision {
                             func: func.index,
@@ -7273,7 +7290,7 @@ fn compile_all_exports(
                     }
                 }
                 eprintln!(
-                    "proven-safe: ELIDE func {} ('{name}') — {} bounds guard(s) elided on scry's proof (op indices {marks:?})",
+                    "proven-safe: ELIDE func {} ('{name}') — {} bounds guard(s) elided on scry's proof (decoded op indices {marks:?}; raw pcs {raw_pcs:?})",
                     func.index,
                     marks.len()
                 );
@@ -13607,6 +13624,7 @@ mod tests {
             debug_name: None,
             ops,
             op_offsets: Vec::new(),
+            op_raw_index: Vec::new(),
             unsupported: None,
             block_arity: Vec::new(),
             declared_i64_locals: Vec::new(),
