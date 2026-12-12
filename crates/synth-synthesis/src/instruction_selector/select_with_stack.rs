@@ -6389,15 +6389,32 @@ impl InstructionSelector {
                     if !reg_moves.is_empty() {
                         let mut protect = stack_live_regs(&stack);
                         protect.extend(reg_moves.iter().map(|&(_, src)| src));
-                        let safe = self.free_callee_saved(&protect, &local_to_reg, &layout)?;
-                        instructions.push(ArmInstruction {
-                            op: ArmOp::Mov {
-                                rd: safe,
-                                op2: Operand2::Reg(table_idx_reg),
-                            },
-                            source_line: Some(idx),
-                        });
-                        cf.add_instruction();
+                        // #1798: `protect` is exact, but `free_callee_saved` reads each
+                        // entry as a possible i64 low half, so i32 sources in R4-R7 hid
+                        // a free R8 (the index itself). Only then pick exactly; an index
+                        // already in the picked register needs no MOV.
+                        let (safe, mov) =
+                            match self.free_callee_saved(&protect, &local_to_reg, &layout) {
+                                Ok(r) => (r, true),
+                                Err(e) => crate::reg_contract::CALLEE_SAVED_POOL
+                                    .into_iter()
+                                    .find(|r| {
+                                        !protect.contains(r)
+                                            && !local_to_reg.values().any(|h| h == r)
+                                    })
+                                    .map(|r| (r, r != table_idx_reg))
+                                    .ok_or(e)?,
+                            };
+                        if mov {
+                            instructions.push(ArmInstruction {
+                                op: ArmOp::Mov {
+                                    rd: safe,
+                                    op2: Operand2::Reg(table_idx_reg),
+                                },
+                                source_line: Some(idx),
+                            });
+                            cf.add_instruction();
+                        }
                         table_idx_reg = safe;
                         stack.push(StackVal::i32(safe));
                         table_pushed = true;
