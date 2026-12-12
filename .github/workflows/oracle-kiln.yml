@@ -391,6 +391,19 @@ jobs:
           grep -qx 'ORACLE i64-call-args-1785 live-across-call: 40 steps agree across 4 legs' "$oracle_lines"
           grep -qx 'ORACLE i64-call-args-1785 call_indirect hosted: 105 steps agree across 3 legs x 7 signatures' "$oracle_lines"
           grep -qx 'ORACLE i64-call-args-1785 call_indirect self-contained: 35 steps agree across 7 signatures' "$oracle_lines"
+          # v0.92, Refs #1798 (tests/call_indirect_forward4_1798.rs): a
+          # function forwarding its four i32 params to a 4-argument
+          # call_indirect compiles on Thumb-2 (it was refused with register
+          # exhaustion) and runs equal to kiln: constant index 0 (the issue's
+          # shape) and a run-time index `d & 3` (0, the decoy slot 1, and
+          # out-of-bounds 2 and 3, which trap on both sides), 6 vectors, on the three
+          # --relocatable legs with the harness writing the funcref table at
+          # R11, and as the self-contained --cortex-m image. Its result line
+          # is the FIFTH "2 passed" (pinned below with the rv32 note).
+          grep -qx 'ORACLE call-indirect-forward4-1798 hosted: 36 steps agree across 3 legs' "$oracle_lines"
+          grep -qx 'ORACLE call-indirect-forward4-1798 self-contained: 12 steps agree' "$oracle_lines"
+          awk '/Running.*tests\/call_indirect_forward4_1798\.rs/{f=1} f&&/^test result:/{print; exit}' "$log" \
+            | grep -qE '^test result: ok\. 2 passed; 0 failed'
           # P3-BUILTINS I0, Refs #1046 / #1786 (tests/embedder_runs_start_oracle.rs):
           # `--embedder-runs-start` defines the start function as
           # `__synth_start`; the hosted harness calls it once (the embedder's
@@ -448,10 +461,11 @@ jobs:
           # offsets 0/2047/2048/4096, the last in-bounds and (software) the
           # first out-of-bounds address, under none/software/mask. The FOURTH
           # binary that reports "2 passed" (2 loads+stores tests), so the count
-          # pin below moved 3 -> 4.
+          # pin below moved 3 -> 4. tests/call_indirect_forward4_1798.rs
+          # (Refs #1798) is the fifth: 4 -> 5.
           grep -qx 'ORACLE rv32-i64-load-narrow: 360 cases agree across 3 bounds modes' "$oracle_lines"
           grep -qx 'ORACLE rv32-i64-store-narrow: 180 cases agree across 3 bounds modes' "$oracle_lines"
-          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 4
+          test "$(grep -cE '^test result: ok\. 2 passed; 0 failed' "$itlog")" = 5
           # RQ-91-WRONGCODECENSUS (Refs #1741; tests/wrong_code_census.rs):
           # the wrong-code census measured every exec, arm64 and structural row
           # and each held its recorded status; the six cited rows are checked
