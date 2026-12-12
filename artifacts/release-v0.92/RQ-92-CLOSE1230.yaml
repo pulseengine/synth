@@ -1,0 +1,48 @@
+artifacts:
+  - id: RQ-92-CLOSE1230
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "VCR-RA-003 no longer refuses the br-family spec joins, and the joins execute correctly"
+    description: >
+      synth compile shall emit the five br/br_if/br_table/labels spec
+      functions VCR-RA-003 used to refuse, with 0 JoinValueNotAvailable
+      declines, as checked by `scripts/repro/ra003_join_1230_differential.py`
+      and executed against wasmtime by
+      `scripts/repro/brvalue_operand_1215_differential.py`.
+    tags:
+      - line-closeset
+      - closeset
+      - allocator
+      - vcr-ra-003
+      - reach
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1230"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:scripts/repro/ra003_join_1230_differential.py:br_if.wast/R5 (2 -> 0) and labels.wast/R4 (1 -> 0)"
+      landed: "PR #1249 (4a3f6080) - #1230 - shipped in v0.66.0 for the 2 call-containing instances; PR #1583 (bbda3f9e) shipped in v0.89.0 as RQ-89-BRVALUE (`issue: #1215`) for the 3 call-free ones (the direct selector resets its stack model at an unreachable block join). This record only closes the bookkeeping."
+      # The fix is an ancestor of the v0.91.0 tag: it shipped in v0.89.0. This record
+      # carries traceability closure only (the issue was never closed because the
+      # earlier record's single `issue:` named another number, or none). The v0.92
+      # release notes must not claim the fix as v0.92 work.
+      shipped-in: "v0.89.0"
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `python3.14 scripts/oracle_run.py
+        scripts/repro/ra003_join_1230_differential.py --synth <tree binary>
+        --suite <spec-testsuite @3453673>` exit 0: `#1230 decline TOTAL=0 (pin
+        0)`, `#1230 CHECKS: 0 declines + 6 spec confirmations + 8 poisoned
+        emulations`. The formerly refused functions EXECUTE correct:
+        `python3.14 scripts/oracle_run.py
+        scripts/repro/brvalue_operand_1215_differential.py` exit 0, `#1215
+        CHECKS=144/144`, `RESULT: PASS`, 30 `[ok ]` lines for labels.switch
+        and br_if.nested-br-value / nested-br_table-value across default,
+        no-optimize and relocatable legs.

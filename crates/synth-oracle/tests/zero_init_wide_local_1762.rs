@@ -275,6 +275,7 @@ fn show(v: &[WasmValue]) -> String {
         .join(",")
 }
 
+// rivet: verifies RQ-92-CLOSE1762
 #[test]
 fn a_never_written_local_reads_zero_at_its_declared_width() {
     let wasm = module();

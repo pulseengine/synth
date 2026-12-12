@@ -1,0 +1,39 @@
+artifacts:
+  - id: RQ-92-CLOSE1819
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "The lower-cortex-m-relocatable snippets are tested in CI and listed in the docs inventory"
+    description: >
+      `scripts/docs_snippets.sh` shall run the `lower-cortex-m-relocatable`
+      and `lower-cortex-m-relocatable-refused` snippets against this tree's
+      synth with 0 failures, and the release workflow shall publish
+      `docs-inventory.json` as a release asset.
+    tags:
+      - line-closeset
+      - closeset
+      - docs
+      - jess
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1819"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:.github/workflows/release.yml:release-assets/docs-inventory.json"
+      landed: "PR #1820 (ee1e2023) and PR #1821 (c0bd12a3) - #1819 - both merged after v0.91.0. The snippets and their CI job are on main; `docs-inventory.json`, the part the issue's last comment held it open for, is first published as a signed asset by the v0.92.0 release run, so this record authorises closing at that tag."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `PATH=<tree binary dir>:$PATH bash scripts/docs_snippets.sh` exit
+        0: `docs-snippets: 2 snippet(s), 0 failure(s)` (both snippets `tested
+        OK`); the planted control `bash scripts/docs_snippets.sh
+        scripts/fixtures/docs-snippets-planted` exit 1, `2 snippet(s), 2
+        failure(s)`. `grep -n docs-inventory .github/workflows/release.yml`
+        shows the asset step writing `release-assets/docs-inventory.json`
+        (line 335); that asset is first published by the v0.92.0 release run,
+        not re-verified here.

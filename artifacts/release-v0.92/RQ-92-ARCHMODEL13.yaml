@@ -1,0 +1,31 @@
+artifacts:
+  - id: RQ-92-ARCHMODEL13
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "The architecture model step of the feature loop is filed for v0.92, not inherited"
+    description: >
+      `scripts/recurring_na_filing_check.py` shall report a visible filing scoped to v0.92 for the feature loop's architecture model step (spar AADL model and derived WIT).
+    tags:
+      - feature-loop
+      - process
+      - aadl
+      - spar
+      - line-process
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#1136"
+      verification-track: manual
+      issue-scope: closes
+      effect: confidence
+      disposition: deferred
+      done-when: >
+        manual:2027-03-31 the architecture model step is filed or performed
+        for v0.92, not waived again; the filing names what v0.92 changed at an
+        architecture boundary (the --embedder-protects AArch64 bounds contract
+        and meld's async-edge section on the ARM object) and whether an AADL
+        model of it exists.

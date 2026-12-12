@@ -844,9 +844,9 @@ def authorised_close_set(artifacts, only_version: tuple | None = None):
 # a wrong hand-copy fails A1/A2 in the same PR. claims.yaml pins the three
 # lines verbatim (SYNTH-STATUS-EVIDENCE-ANCHOR-1183) so every move is a
 # visible ledger diff, and pins that the `!=` checks stay wired.
-ANCHOR_TAG = "v0.90.0"
+ANCHOR_TAG = "v0.91.0"
 ANCHOR_DELIVERY = 134
-ANCHOR_PROGRAMME = 715
+ANCHOR_PROGRAMME = 765
 # A3-programme waiver channel, empty by construction: the programme count has
 # never decreased at any of the 129 first-parent commits touching artifacts/
 # since v0.56.0 (measured). A deliberate net deletion declares its size here
@@ -1075,6 +1075,55 @@ ID_ANYWHERE = re.compile(r"\bRQ-\d+-[A-Z0-9]+\b")
 # file defines.
 LANE_SUBJECT = re.compile(
     r"^v\d+\.(\d+)(?:\.\d+)? ([A-Z][A-Z0-9]*)(?: lane)?(?: \(#\d+\))?:")
+
+
+# R10-area (v0.92, #1119 / #1334): the AREA subject convention, taught because the
+# window guard asked for it by name. From v0.92 a delivery lands as
+# `ARM: ...`, `aarch64: ...`, `RV32: ...`, `x86-64: ...`, `relocatable: ...`,
+# `P3-BUILTINS I4: ...` — an area, optionally one qualifier, then a colon — and
+# carries no artifact id. MEASURED on the v0.92 window: 41 first-parent commits
+# since v0.91.0 and ZERO recognized, so R10 saw none of them.
+#
+# THE PREFIX ALONE IS NOT A DELIVERY. `docs: ...`, `ci: ...` and `rivet: ...`
+# have the same shape and deliver no compiler code. So the shape counts only
+# when the COMMIT TOUCHES `crates/`, read from the commit's own diff
+# (`WindowSubject.touches_crates`), never from the wording. A subjects-file
+# replay has no diff behind it, so it never counts this shape.
+#
+# One or two tokens before the colon, deliberately: a sentence that happens to
+# contain a colon (`Wrong-code census, re-measured on main: ...`) is not an
+# area. Conventional `type(scope): ` subjects are tried first and never reach
+# this pattern (their `(` is outside the first token's class).
+#
+# REGIME BOUNDARY: the shape is read from the v0.92 window on. MEASURED on main
+# c840aef4, whose window is still v0.91's (v0.90.0..HEAD): without the boundary
+# the rule finds 26 area-prefixed commits there and reds every one, because
+# v0.91's records were written before any rule asked them to name a PR. A rule
+# that reds a shipped release's window on the day it lands is the false-red
+# shape RQ-62-ROADMAPGATE refused. A replayed window has no version and is
+# always judged.
+AREA_SUBJECT_SINCE = (0, 92)
+AREA_SUBJECT = re.compile(
+    r"^[A-Za-z][A-Za-z0-9_.+-]*(?: [A-Za-z0-9(][A-Za-z0-9()/_.+-]*)?: ")
+
+
+class WindowSubject(str):
+    """A release-window commit subject that also knows whether its commit
+    touches `crates/`. A plain `str` (a fixture, a subjects file) reads as
+    False, so the area shape is never counted without a diff behind it."""
+
+    touches_crates = False
+
+    def __new__(cls, subject: str, touches_crates: bool = False):
+        self = super().__new__(cls, subject)
+        self.touches_crates = bool(touches_crates)
+        return self
+
+
+def is_area_delivery(subject: str) -> bool:
+    """An area-prefixed subject whose commit touches `crates/`."""
+    return bool(getattr(subject, "touches_crates", False)
+                and AREA_SUBJECT.match(subject))
 
 
 def lane_artifact_id(subject: str) -> str | None:
@@ -1418,11 +1467,19 @@ def release_window_subjects(root: Path, version: tuple):
     tag = previous_release_tag(root, version)
     if tag is None:
         return None, None
-    rc, out = _git(root, "log", "--first-parent", "--format=%s",
-                   f"{tag}..HEAD")
+    # One NUL-led record per commit: the subject, then the paths it changed
+    # against its first parent. The paths are what R10-area reads.
+    rc, out = _git(root, "log", "--first-parent", "--diff-merges=first-parent",
+                   "--format=%x00%s", "--name-only", f"{tag}..HEAD")
     if rc != 0:
         return None, None
-    return tag, out.splitlines()
+    subjects = []
+    for record in out.split("\x00")[1:]:
+        lines = record.splitlines()
+        subject = lines[0] if lines else ""
+        touches = any(p.startswith("crates/") for p in lines[1:])
+        subjects.append(WindowSubject(subject, touches))
+    return tag, subjects
 
 
 def check_programme(root: Path, programme_glob: str = PROGRAMME_GLOB,
@@ -2350,16 +2407,20 @@ def check(root: Path, release_glob: str, subjects: list[str],
         # candidates will derive either.
         candidates = sorted({a[1] for a in artifacts}, reverse=True)
         window_label, window_subjects = None, None
+        window_version = None
         for cand in candidates:
             if cand <= (0, 0):
                 continue
             lbl, subj = release_window_subjects(root, cand)
             if lbl is not None:
                 window_label, window_subjects = lbl, subj
+                window_version = cand
                 break
     else:
         window_label = "(replayed window)" if window_subjects is not None \
             else None
+        window_version = None
+    area_regime = window_version is None or window_version >= AREA_SUBJECT_SINCE
 
     # fields.issue -> holder artifacts (several releases may hold one issue).
     issue_holders: dict[str, list] = {}
@@ -2423,6 +2484,29 @@ def check(root: Path, release_glob: str, subjects: list[str],
                 continue
             m = CONVENTIONAL.match(subject)
             if not m:
+                # -- R10-area: an area-prefixed commit that touches crates/.
+                # Same NON-SILENCE demand as R10: a known id or issue in the
+                # subject, or the commit's PR named in an artifact's
+                # `landed:`/`verified-by:`.
+                if not (area_regime and is_area_delivery(subject)):
+                    continue
+                window_delivery += 1
+                prs = PR_NUMBER.findall(subject)
+                if (set(ID_ANYWHERE.findall(subject)) & set(by_id)
+                        or set(ISSUE_ANYWHERE.findall(subject))
+                        & set(issue_holders)
+                        or (prs and prs[-1] in acknowledged_prs)):
+                    window_attributed += 1
+                    continue
+                failures.append(
+                    f"R10-area: area-prefixed commit in the release window "
+                    f"touches crates/ and is attributable to NO release "
+                    f"artifact: {subject!r} — no known artifact id or issue "
+                    f"number in the subject, and no artifact's "
+                    f"`landed:`/`verified-by:` names its PR. Name the PR in "
+                    f"the `landed:` of the artifact this work belongs to, or "
+                    f"create that artifact"
+                )
                 continue
             # -- R4-issue: the SCOPE names an issue -> a delivery claim.
             sm = SCOPE_ISSUE.match(m.group(2))

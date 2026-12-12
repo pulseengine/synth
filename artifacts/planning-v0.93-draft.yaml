@@ -1,0 +1,355 @@
+# v0.93 DRAFT scope — recorded in the v0.92 planning PR, before v0.92 is cut.
+#
+# WHY A TOPIC FILE AND NOT artifacts/release-v0.93/. While ANCHOR_TAG is v0.91.0 the
+# release being cut is v0.92. status_evidence_check's CENSUS reads the version from
+# the PATH of every artifacts/release-v*/ file, and recurring_na_filing_check reads
+# the `release:` FIELD of every artifact under artifacts/; either one would read a
+# v0.93 record as the cut. So these records carry NO `release:` field and live
+# outside release-v*/. The file NAME dates them. None is in any close set.
+#
+# WHEN v0.92 SHIPS, the v0.93 planning PR moves each surviving record into
+# artifacts/release-v0.93/<ID>.yaml, adds `release: v0.93`, `issue-scope`,
+# `done-when` and `effect`, runs each refuting command and records its output,
+# moves the anchor to v0.92.0, and deletes this file.
+#
+# THEME (owner, 2026-12-11): broaden. Real hardware runs and real verification on
+# every architecture synth ships, and performance that is pinned so it cannot
+# silently regress. Measured starting point, origin/main 801e947f: no target has a
+# repeatable automated run on silicon; the only REQUIRED execution check is the
+# Cortex-M spec leg, and it runs on the emulator's permissive "max" core; the Renode
+# tests are selected by a tag filter that matches none of them; RV32, AArch64,
+# x86-64 and A32 have no spec-suite execution leg; no Rocq or SMT validation covers
+# RV32, AArch64, x86-64 or ARMv6-M. The per-target evidence is in the v0.92
+# planning PR body. Re-derive it; do not read a figure here.
+#
+# Records carried from the v0.92 draft keep their RQ-92 ids so their history and
+# references stay linked; the owner moved them to v0.93 on 2026-12-11.
+#
+# LINES (tag `line-*`): line-hardware, line-verify, line-perf, line-cpetig,
+# line-closeset, line-process.
+#
+# Format: rivet generic-yaml
+
+artifacts:
+  # ---------------------------------------------------------------- line-hardware
+  - id: RQ-92-M4EXEC
+    type: system-req
+    status: draft
+    title: "The Cortex-M spec-execution legs run on real Cortex-M4 and Cortex-M7 CPU models"
+    description: >
+      The required spec-execution oracle `scripts/repro/spec_exec_1636_differential.py` shall run its cortex-m4 leg on the emulator's Cortex-M4 model and its cortex-m7dp leg on the Cortex-M7 model, read each model back, and fail on a planted instruction the modelled core cannot execute.
+    tags: [north-star-o1, spec-exec, hardware-fidelity, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1636"
+      verification-track: execution
+      moved-from: "v0.92 draft (owner, 2026-12-11)"
+
+  - id: RQ-93-RENODE
+    type: system-req
+    status: draft
+    title: "The Renode board tests run in CI and an empty selection fails"
+    description: >
+      `bazel test //tests/renode/...` in CI shall select every renode_test target (at least the four in tests/renode/BUILD.bazel), pass, and fail when the selection is empty or a planted wrong value is introduced.
+    tags: [north-star-o1, renode, hardware-fidelity, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: must
+      issue: "#945"
+      verification-track: execution
+
+  - id: RQ-93-RV32SPECEXEC
+    type: system-req
+    status: draft
+    title: "An RV32 spec-execution leg runs self-contained images on an RV32IMAC CPU model"
+    description: >
+      The spec-execution oracle shall add an rv32imac leg that boots synth's self-contained RV32 image on the emulator's SIFIVE_E31 model, executes each spec directive against wasmtime, and pins an executed floor with zero unpinned mismatches.
+    tags: [north-star-o1, spec-exec, riscv, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1636"
+      verification-track: execution
+
+  - id: RQ-93-A64SPECEXEC
+    type: system-req
+    status: draft
+    title: "An AArch64 spec-execution leg runs natively on arm64 and becomes a required check"
+    description: >
+      An AArch64 spec-execution leg shall execute synth's AArch64 objects natively on the ubuntu-24.04-arm runner against wasmtime, pin an executed floor, and be proposed as a required context after one release advisory.
+    tags: [north-star-o1, spec-exec, aarch64, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1636"
+      verification-track: execution
+
+  - id: RQ-93-R5MODEL
+    type: system-req
+    status: draft
+    title: "Cortex-R5 code executes on a Cortex-R5 model, and the self-contained R5 image keeps its data"
+    description: >
+      synth-oracle shall execute A32 output on the emulator's Cortex-R5 model, and a self-contained cortex-r5 image shall place every active data segment and global initialiser or refuse to build (RQ-91-R5DATAINIT).
+    tags: [north-star-o1, a32, cortex-r5, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      verification-track: execution
+
+  - id: RQ-93-HWRECORD
+    type: system-req
+    status: draft
+    title: "The target record accepts a partner's silicon run only when it is bound to the image digest"
+    description: >
+      `target-record` shall set a row's hardware_run from a partner record only when that record names the sha256 of the image synth built, and shall refuse a record whose digest does not match.
+    tags: [north-star-o1, hardware, target-record, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+
+  - id: RQ-92-RT1176DIGEST
+    type: system-req
+    status: draft
+    title: "A silicon run on the RT1176 is bound to the tagged compiler by image digest"
+    description: >
+      A CI job shall build the RT1176 estimator image from pinned inputs with the same sha256 on two hosts of different operating system and architecture, and the image built by the tagged compiler shall have the sha256 of the image jess ran on silicon.
+    tags: [north-star-o1, hardware, cortex-m7dp, jess, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      verification-track: manual
+      partner: "jess runs the tagged digest on the RT1176, 5 consecutive loads, judge passes"
+      moved-from: "v0.92 draft (owner, 2026-12-11)"
+
+  - id: RQ-93-WDGWHOLE
+    type: system-req
+    status: draft
+    title: "gale's wdg-thin compiles whole for cortex-m0plus and runs on the NUCLEO-G031K8"
+    description: >
+      `synth compile gust_wdg_thin.loom.wasm --target cortex-m0plus --relocatable --all-exports` shall exit 0 with no export skipped and every byte of .text decoding as ARMv6-M, and gale's two-boot watchdog run on the NUCLEO-G031K8 shall be recorded against that image's sha256.
+    tags: [north-star-o1, armv6m, gale, hardware, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1301"
+      verification-track: execution
+      partner: "gale: RCC_CSR.IWDGRSTF=1 after two boots on the current synth version"
+      moved-from: "v0.92 draft, whole-module half (owner, 2026-12-11)"
+
+  - id: RQ-93-ESP32C3
+    type: system-req
+    status: draft
+    title: "gale's RV32 drivers execute equal to the reference, in emulation and on an ESP32-C3"
+    description: >
+      Every export of gale's RV32 driver set, compiled with `-b riscv --target esp32c3`, shall execute equal to the reference on the RV32IMAC model, and gale's ESP32-C3 record shall report zero mismatches for the current synth version.
+    tags: [north-star-o1, riscv, esp32c3, gale, hardware, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      verification-track: execution
+      partner: "gale: reconcile the two cited driver sets (15 thin, 11 cross-compiled) first"
+
+  # ------------------------------------------------------------------ line-verify
+  - id: RQ-92-AXIOMAUDIT
+    type: system-req
+    status: draft
+    title: "CONDITIONAL: a kernel axiom audit in the required proof check, decided by a one-day probe"
+    description: >
+      The required proof check shall run `Print Assumptions` over every theorem in the Rocq proof suite and fail when the set of reached axioms differs from a committed list.
+    tags: [north-star-o3, proofs, conditional, line-verify, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: could
+      verification-track: manual
+      moved-from: "v0.92 draft (owner, 2026-12-11)"
+
+  - id: RQ-93-RV32TV
+    type: system-req
+    status: draft
+    title: "SMT translation validation covers the RV32 integer lowering"
+    description: >
+      synth-verify shall validate the RV32 lowering of every i32 arithmetic, logic, shift and compare op against its wasm semantics with ordeal, and a planted wrong lowering shall fail validation.
+    tags: [north-star-o3, smt, riscv, line-verify, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      verification-track: formal
+
+  - id: RQ-93-MUTANTSWIDE
+    type: system-req
+    status: draft
+    title: "The mutation survey samples the RV32 and AArch64 backends"
+    description: >
+      docs/status/mutation_survey.json shall hold at least 10 sampled records each for synth-backend-riscv and synth-backend-aarch64, with the untested count pinned in claims.yaml.
+    tags: [mutation, riscv, aarch64, line-verify, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      verification-track: execution
+
+  - id: RQ-93-MARKERGATE
+    type: system-req
+    status: draft
+    title: "A record that closes an issue names a test that carries its rivet marker"
+    description: >
+      CI shall fail when a release record with a claiming status and `issue-scope: closes` has no `rivet: verifies <ID>` marker in any test or oracle, after one release of running advisory beside the closure gate.
+    tags: [closure, rivet, line-process, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: must
+      issue: "#1250"
+      verification-track: execution
+
+  # -------------------------------------------------------------------- line-perf
+  - id: RQ-93-PERFRATCHET
+    type: system-req
+    status: draft
+    title: "Christof's Cortex-M4F benchmark cycle count is a ceiling in claims.yaml"
+    description: >
+      A CI job shall run cpetig's wasm-embedded monitors benchmark on the Cortex-M4 cycle model and fail when its cycle count rises above the value pinned in claims.yaml with `direction: down`.
+    tags: [perf, cpetig, ratchet, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: must
+      issue: "#1828"
+      verification-track: execution
+
+  - id: RQ-93-TRAPFATAL
+    type: system-req
+    status: draft
+    title: "An opt-in --assume-trap-fatal lets loom's facts remove guards whose trap ends the program"
+    description: >
+      `synth compile --assume-trap-fatal` shall be accepted only when explicitly given, shall be recorded in the safety manifest, and shall emit byte-identical code to today when absent.
+    tags: [perf, loom, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: should
+      verification-track: execution
+      partner: "loom: the fact format, per the owner decision of 2026-12-09"
+
+  - id: RQ-93-CMPBRFUSE
+    type: system-req
+    status: draft
+    title: "A compare feeding only a branch is lowered as one compare-and-branch on Thumb-2"
+    description: >
+      On Thumb-2 a wasm compare whose only use is br_if or if shall lower to CMP plus a conditional branch without materialising the boolean, verified by the existing execution differentials and a cycle count on the benchmark.
+    tags: [perf, thumb2, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: should
+      verification-track: execution
+
+  - id: RQ-93-LOOPPROMO
+    type: system-req
+    status: draft
+    title: "Loop-local i32 values stay in registers across the loop on Thumb-2"
+    description: >
+      A wasm local read and written only inside a loop shall be held in a register for the loop's extent on Thumb-2, verified by the execution differentials and a cycle count on the benchmark.
+    tags: [perf, regalloc, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: could
+      verification-track: execution
+
+  - id: RQ-93-GUARDBULKPORT
+    type: system-req
+    status: draft
+    title: "The v0.92 bounds-guard and word-wise bulk-memory shapes reach RV32 and AArch64"
+    description: >
+      The RV32 and AArch64 backends shall use one out-of-line trap per function for software bounds guards and word-wise memory.copy/memory.fill loops, each verified by its kiln execution oracle.
+    tags: [perf, riscv, aarch64, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: could
+      verification-track: execution
+
+  # ------------------------------------------------------------------ line-cpetig
+  - id: RQ-93-P3ADR10
+    type: system-req
+    status: draft
+    title: "A fused P3 module's streams and futures compile in meld's ADR-10 shape"
+    description: >
+      synth shall compile a fused P3 module whose streams and futures arrive as the producer's own `[stream-*]` / `[future-*]` imports plus meld's async-edge table, with each built-in lowered to a relocated call the embedder resolves, once meld ships that shape.
+    tags: [p3, meld, cpetig, line-cpetig, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1786"
+      verification-track: execution
+      decision: "owner, #1786 comment 7154698889 (2026-11-25): no passthrough flag for meld 0.67's pulseengine:async imports; compile against ADR-10 once meld ships it"
+      partner: "meld: ADR-10 implementation and notice when it ships"
+
+  # ---------------------------------------------------------------- line-closeset
+  - id: RQ-93-CLOSESET2
+    type: system-req
+    status: draft
+    title: "The open issues judged probably fixed are re-verified and closed or kept with a reason"
+    description: >
+      Each open issue the 2026-12-11 census judged probably addressed but did not re-verify in v0.92 shall get one record that either closes it with a marked test or keeps it open with the residual named.
+    tags: [closure, line-closeset, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: must
+      verification-track: execution

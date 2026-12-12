@@ -1,0 +1,35 @@
+artifacts:
+  - id: RQ-92-A64BULKMEM
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "AArch64 lowers memory.copy and memory.fill on memory 0"
+    description: >
+      The AArch64 backend shall lower `memory.copy` and `memory.fill` on memory 0, checking the whole range before the first byte is written, as executed against kiln by `cargo test -p synth-oracle --features exec --test aarch64_bulk_memory_kiln_oracle`.
+    tags:
+      - line-reach
+      - reach
+      - aarch64
+      - bulk-memory
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1741"
+      verification-track: execution
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE aarch64-kiln bulk-memory:"
+      landed: >
+        PR #1805 (64e38943) - #1741 - DELIVERED: `memory.copy` and
+        `memory.fill` on memory 0 lower on `-b aarch64`; an out-of-bounds range
+        traps before any byte is written. spec_compile_census.py moved aarch64
+        ok 24 -> 25 in the same PR. #1741 stays open.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1805's green CI, not re-run for this
+        record. Workflow oracle-kiln.yml, job oracle-kiln, pins
+        `ORACLE aarch64-kiln bulk-memory: 124 steps agree across 35 probes, 15
+        traps`; crates/synth-backend-aarch64/tests/cross_backend_op_parity.rs
+        moved with it.

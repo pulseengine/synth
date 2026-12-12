@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-WRONGCODE
 //! RQ-91-WRONGCODECENSUS (Refs #1741): the wrong-code census, as a test.
 //!
 //! One row per OPEN issue that reports wrong code (a wrong value, a wrong
@@ -2095,6 +2096,10 @@ mod measured {
         assert_eq!(exec_status(1754, opt), Status::Fixed, "#1754 control");
     }
 
+    // rivet: verifies RQ-92-CLOSE1205
+    // rivet: verifies RQ-92-CLOSE1210
+    // rivet: verifies RQ-92-CLOSE1214
+    // rivet: verifies RQ-92-CLOSE1752
     #[test]
     fn measured_rows_hold_their_status() {
         let mut moved = Vec::new();

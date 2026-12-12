@@ -1,0 +1,44 @@
+artifacts:
+  - id: RQ-92-CLOSE1752
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "An export spelled like an in-object call label is refused"
+    description: >
+      synth compile --relocatable shall refuse an export named `func_K` that
+      is not function K, naming #1752, on ARM Thumb-2, A32, AArch64 and RV32,
+      as checked by the #1752 structural row of
+      `crates/synth-oracle/tests/wrong_code_census.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - relocatable
+      - symbols
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1752"
+      verification-track: structural
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/wrong_code_census.rs:rivet: verifies RQ-92-CLOSE1752"
+      landed: "PR #1767 (0213a5a0) - #1752 - shipped in v0.91.0: an export spelled like the in-object label `func_N` of another function is refused, naming #1752. This record only closes the bookkeeping."
+      # The fix is an ancestor of the v0.91.0 tag: it shipped in v0.91.0. This record
+      # carries traceability closure only (the issue was never closed because the
+      # earlier record's single `issue:` named another number, or none). The v0.92
+      # release notes must not claim the fix as v0.92 work.
+      shipped-in: "v0.91.0"
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok. Census row
+        `measured::measured_rows_hold_their_status` printed `#1752:
+        NOW-DECLINES`; summary `WRONG-CODE CENSUS: 34 rows measured: 0
+        LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES; 6 rows cited`.

@@ -1,0 +1,47 @@
+artifacts:
+  - id: RQ-92-CLOSE1699
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "Imported functions receive their wasm arguments; the meld dispatch fallback is gone"
+    description: >
+      The ARM default-flags object shall call an import by its field name with
+      its arguments in R0-R3, never through `__meld_dispatch_import`, as
+      executed against kiln by `no_dispatch_fallback_1699` in
+      `crates/synth-oracle/tests/import_boundary_oracle.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - imports
+      - abi
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1699"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/import_boundary_oracle.rs:fn no_dispatch_fallback_1699"
+      landed: "PR #1767 (0213a5a0) - #1699 - shipped in v0.91.0: `__meld_dispatch_import` is no longer emitted; an import is called by its field name with AAPCS arguments, which settles the issue's contract question by removing the dispatcher. This record only closes the bookkeeping."
+      # The fix is an ancestor of the v0.91.0 tag: it shipped in v0.91.0. This record
+      # carries traceability closure only (the issue was never closed because the
+      # earlier record's single `issue:` named another number, or none). The v0.92
+      # release notes must not claim the fix as v0.92 work.
+      shipped-in: "v0.91.0"
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `no_dispatch_fallback_1699` ... ok. Census row
+        `measured::measured_rows_hold_their_status` printed `#1699: FIXED`
+        (118 calls, 118 agree, 0 wrong, 0 declined); summary `WRONG-CODE
+        CENSUS: 34 rows measured: 0 LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES; 6
+        rows cited`. `ORACLE import-boundary #1699: 33 steps agree across 3
+        legs, 33 host calls matched`

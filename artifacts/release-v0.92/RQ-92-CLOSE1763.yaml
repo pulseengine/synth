@@ -1,0 +1,42 @@
+artifacts:
+  - id: RQ-92-CLOSE1763
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "AArch64 returns a never-written float local in the FP result register"
+    description: >
+      The AArch64 backend shall read and write a float local in the FP
+      register file, so a never-written f32/f64 local returns 0 in s0/d0, as
+      executed against kiln by
+      `a_float_local_is_read_and_written_in_the_fp_file` in
+      `crates/synth-oracle/tests/float_local_file_1763.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - aarch64
+      - float
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1763"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/float_local_file_1763.rs:fn a_float_local_is_read_and_written_in_the_fp_file"
+      landed: "PR #1780 (c2544ec9) - #1763 - merged after v0.91.0, ships in v0.92.0: the selector takes the decoder's declared float locals."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `a_float_local_is_read_and_written_in_the_fp_file` ... ok. Census row
+        `measured::measured_rows_hold_their_status` printed `#1763: FIXED`;
+        summary `WRONG-CODE CENSUS: 34 rows measured: 0 LIVE-WRONG, 30 FIXED,
+        4 NOW-DECLINES; 6 rows cited`. `ORACLE float-local-1763: 202 cases
+        agree across 3 legs`

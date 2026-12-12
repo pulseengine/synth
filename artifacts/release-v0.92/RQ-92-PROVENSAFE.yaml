@@ -1,0 +1,48 @@
+artifacts:
+  - id: RQ-92-PROVENSAFE
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "--proven-safe removes the software bounds guard on RV32 and AArch64, keyed on the raw operator index"
+    description: >
+      `synth compile --proven-safe <file>` shall remove the `--safety-bounds software` guard of exactly the listed in-scope i32 memory-0 accesses on RV32 and AArch64, translating scry's raw operator index through the decoder, while every unlisted access still traps where kiln traps, as checked by `cargo test -p synth-oracle --features exec --test proven_safe_guard_elision_kiln_oracle`.
+    tags:
+      - line-perf
+      - perf
+      - safety-bounds
+      - proven-safe
+    links:
+      - type: derives-from
+        target: BR-001
+      - type: refines
+        target: VCR-MEM-004
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#901"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE proven-safe aarch64: probe carries 8 guard traps in 316 B"
+      landed: >
+        PR #1850 (a6ac1d3f) and PR #1851 (39049c6a) - #901 - DELIVERED.
+        #1850: proven-safe pc and fact-spec `value_id` are raw wasmparser
+        operator indices that count `nop`; `FunctionOps::op_raw_index` and
+        `decoded_index_of_raw` translate them, and a key naming a `nop` or past
+        the body is dropped loudly. Before it, a key after a `nop` named the
+        next decoded operator and could strip an unproven guard. #1851
+        (VCR-MEM-004): `--proven-safe` elides on RV32 and AArch64 as on ARM,
+        through shared `strippable_marks` / `marks_for_selection`. #901 is
+        CLOSED (2026-08-05, the ARM delivery); `closes` here authorises no new
+        closure.
+      verified-by: >
+        DELIVERED, execution-verified by merged PRs #1850 and #1851's green CI,
+        not re-run for this record. oracle-kiln.yml pins, per target (rv32,
+        aarch64): 242 in-bounds steps agree with kiln on the 5-site and on the
+        guarded object, 33 out-of-bounds accesses at unlisted sites trap where
+        kiln traps, a stale module_sha256 elides nothing, and the probe sizes
+        (RV32 352 -> 252 B with 5 sites, 192 B with all 8 = `--safety-bounds
+        none`; AArch64 316 -> 236 B, 188 B). Red first per the PR bodies:
+        crates/synth-cli/tests/proven_safe_raw_pc_nop.rs and
+        fact_spec_raw_value_id_nop.rs fail on the unfixed tree, and four
+        env-gated mutants of #1851 each turn one oracle leg red.

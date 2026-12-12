@@ -1,0 +1,57 @@
+artifacts:
+  - id: RQ-92-PERFBENCH
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "cpetig's Cortex-M4F benchmark is measured at the release candidate with every merged perf lane, beside a compliance column"
+    description: >
+      At the v0.92 release candidate, the cpetig/wasm-embedded wohl monitors benchmark shall be compiled with the candidate's `synth compile --target cortex-m4f --relocatable --all-exports --embedder-data-init --embedder-global-init --safety-bounds software` and measured per reading in Cortex-M4 model cycles, with results equal to native Rust, and published in a table that gives each engine's bounds mode and trap-preservation status.
+    tags:
+      - line-perf
+      - perf
+      - benchmark
+      - cpetig
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: should
+      issue: "#242"
+      verification-track: manual
+      effect: confidence
+      done-when: >
+        manual:2027-01-31 a table measured on the v0.92 release candidate
+        binary with every merged perf lane stacked gives, per reading of the
+        monitors benchmark: executed instructions, Cortex-M4 model cycles
+        (zero wait states, P = 2), `.text` bytes and whether results equal
+        native Rust, for synth `--safety-bounds software`, synth
+        `--safety-bounds none`, wasm2c 1.0.36 + clang 22 `-Os` with
+        `WASM_RT_MEMCHECK_BOUNDS_CHECK=1`, and native Rust, with a column
+        naming each configuration's bounds mode and trap-preservation status
+        ("unverified" where it was not checked). It states the module sha256,
+        the input commits, the instrument and that the instrument does not
+        model flash wait states or code placement. STRETCH, not blocking:
+        synth with `--safety-bounds software` below wasm2c's 18,513 model
+        cycles; the number reached is reported either way.
+      verified-by: >
+        PENDING. Starting point, measured at planning on e9b4b726 (0.91.0 debug build,
+        so #1836 included, no other perf lane): the same module, flags and
+        instrument give 15,930.1 instructions and 25,756.3 model cycles per
+        reading, results equal to native. The stretch target (below 18,513
+        under `software`) is not met on this tree.
+
+        PLAN, not landed. Inputs, from PR #1836's body and the measurement log:
+        cpetig/wasm-embedded 81704be, wohl 03770de4, relay 42942f61, rustc
+        nightly-2026-11-25, meld 0.76.0, wac 0.12.0; MVP module sha256
+        d673be3b8a876761ec5b1d65bec80dc53276e6cd12c8fba27f47c1192975c9dc;
+        1000-reading boot benchmark, `base_cc` 3000. Instrument: a unicorn
+        2.1.4 + capstone 5 runner priced with a Cortex-M4 TRM cycle model
+        (`harness/run.py`, `mk.sh`, `glue.S`, `link.ld`). RISK: that
+        instrument and the module live only in a session scratch directory,
+        not in this repository; the measurement is reproducible at the
+        candidate only if they are committed or otherwise preserved first.
+        References from that log at c840aef4: native 8,103 model cycles,
+        wasm2c 18,513, synth `software` 28,563, synth `none` 18,056. `issue:`
+        names the codegen epic #242; no `issue-scope` is declared (R12), and
+        a claiming flip must add `issue-scope: outlives`.

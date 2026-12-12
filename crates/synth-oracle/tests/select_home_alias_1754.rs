@@ -367,6 +367,7 @@ fn show(v: &[WasmValue]) -> String {
         .join(",")
 }
 
+// rivet: verifies RQ-92-CLOSE1754
 #[test]
 fn select_never_overwrites_a_stacked_alias() {
     let mut total = 0;

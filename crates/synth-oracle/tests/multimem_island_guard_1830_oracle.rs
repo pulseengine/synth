@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-ISLANDGUARD
 //! A literal-pool island next to a memory-k bounds guard, executed (Refs #1830).
 //!
 //! Under `--safety-bounds software` every linear-memory access is guarded by

@@ -1,0 +1,39 @@
+artifacts:
+  - id: RQ-92-CISHAPE
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "ci.yml is below half the workflow-file limit and its uniform oracle jobs run from one data file"
+    description: >
+      The 17 template execution-oracle jobs shall run from `.github/oracle-matrix.yaml` through one matrix job whose plan is validated by the `oracle-matrix` binary, as checked by ci.yml jobs `oracle-matrix-plan` (including its planted-fixture refusal) and `oracle-matrix`.
+    tags:
+      - line-process
+      - ci
+      - oracle
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#890"
+      verification-track: automated
+      issue-scope: closes
+      effect: confidence
+      done-when: "contains:.github/workflows/ci.yml:oracle-matrix-plan:"
+      landed: >
+        PR #1816 (82d94507): 326 multi-line comment blocks moved verbatim to
+        docs/ci/<job>.md, ci.yml 495,626 -> 248,567 B. PR #1817 (faf675c9):
+        Rust port `oracle-wiring-check`, equivalent to the Python reference
+        (owc-equivalence harness in CI). PR #1818 (b50d51ea): 17 template
+        oracle jobs from .github/oracle-matrix.yaml, ci.yml 250,040 ->
+        234,882 B. PR #1839 (b0a901b8): committed scratch files deleted, 13 CI
+        steps write under $RUNNER_TEMP, new `ci-line-citations` gate. #890
+        (shelfware oracles) is CLOSED; it is cited because PRs #1817 and #1818
+        name it, not as a closure.
+      verified-by: >
+        DELIVERED, evidence is the four merged PRs' green CI, not re-run for
+        this record. ci.yml jobs `oracle-matrix-plan` (refuses
+        crates/synth-oracle/tests/fixtures/oracle-matrix/shell-command.yaml),
+        `oracle-matrix`, `ci-line-citations` (refuses the planted citation
+        fixture) and the oracle-wiring-check equivalence job at ci.yml line 593.

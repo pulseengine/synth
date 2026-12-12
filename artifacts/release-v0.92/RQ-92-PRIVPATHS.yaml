@@ -1,0 +1,36 @@
+artifacts:
+  - id: RQ-92-PRIVPATHS
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "No private host names, volume paths or LAN addresses in tracked files"
+    description: >
+      Tracked files shall carry no self-hosted runner host name, private volume path or LAN address, as checked by `git grep -iE 'pulseengine-c[i]-'` returning no match (the bracket keeps the pattern from matching its own text).
+    tags:
+      - line-process
+      - hygiene
+      - privacy
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#1782"
+      verification-track: manual
+      issue-scope: closes
+      effect: confidence
+      done-when: >
+        manual:2026-12-11 `git grep -iE 'pulseengine-c[i]-'` returns no match on
+        main. No CI gate enforces it; the check is the command, run by hand.
+      landed: >
+        Two merged PRs, no tracking issue filed (the `issue:` field names the
+        first PR for that reason). PR #1782 (d6fff037): 36 matches of
+        the runner host-name prefix in 21 files renamed to the neutral
+        `rust-cpu-runner-N`. PR #1810 (32a1f43f): volume paths, the home
+        directory, two host names and one LAN address replaced by generic
+        forms, and 22 tracked Coq build products untracked.
+      verified-by: >
+        DELIVERED. Command run on this tree (e9b4b726, 2026-12-11): `git grep -iE
+        'pulseengine-c[i]-'` prints nothing. Not a
+        CI gate, so a regression is not caught mechanically.

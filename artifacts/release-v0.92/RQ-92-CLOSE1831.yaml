@@ -1,0 +1,40 @@
+artifacts:
+  - id: RQ-92-CLOSE1831
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "ARM ELF output carries AAELF mapping symbols"
+    description: >
+      Every ARM ELF synth writes shall carry `$t`/`$a` at code and `$d` at
+      literal pools and data, so a linked image decodes as instructions, as
+      checked by `crates/synth-cli/tests/mapping_symbols_1831.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - elf
+      - symbols
+      - jess
+      - gale
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1831"
+      verification-track: structural
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-cli/tests/mapping_symbols_1831.rs:fn thumb_relocatable_literal_island_resumes_code_1831"
+      landed: "PR #1835 (8e9e200d) - #1831 - merged after v0.91.0, ships in v0.92.0."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `cargo test -p synth-cli --test mapping_symbols_1831` (batched
+        with the other synth-cli proving tests) exit 0:
+        `thumb_relocatable_pools_and_br_table_decode_as_code_1831` ... ok.
+        `thumb_relocatable_literal_island_resumes_code_1831` ... ok.
+        `a32_relocatable_carries_dollar_a_1831` ... ok.
+        `cortex_m_self_contained_image_marks_every_region_1831` ... ok.
+        `a32_self_contained_image_carries_dollar_a_1831` ... ok.
+        `mapping_symbols_are_local_notype_and_precede_globals_1831` ... ok.

@@ -1,0 +1,51 @@
+artifacts:
+  - id: RQ-92-CLOSE1747
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "An AArch64 float block returns through v0 when a dead inner frame falls into its join"
+    description: >
+      The AArch64 backend shall return a float block's value in s0/d0 when an
+      inner frame no edge enters falls into the join, as executed against
+      wasmtime by the `w_*` exports of
+      `scripts/repro/aarch64_dead_below_1740_differential.py`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - aarch64
+      - float
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1747"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:scripts/repro/aarch64_dead_below_1740.wat:w_f32_conv"
+      landed: "PR #1749 (6641efec) - #1747 - shipped in v0.91.0 as RQ-91-A64BELOW (`issue: #1740`): a frame's `end` is reachable only through a live edge. The issue's note that the shape was unpinned is out of date: `w_f32_conv`, `w_f64_if` and `w_f32_ret_tail` are in the fixture. This record only closes the bookkeeping."
+      # The fix is an ancestor of the v0.91.0 tag: it shipped in v0.91.0. This record
+      # carries traceability closure only (the issue was never closed because the
+      # earlier record's single `issue:` named another number, or none). The v0.92
+      # release notes must not claim the fix as v0.92 work.
+      shipped-in: "v0.91.0"
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok. Re-run
+        2026-12-12 on this tree (e9b4b726, binary
+        /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from it):
+        `python3.14 scripts/oracle_run.py
+        scripts/repro/aarch64_dead_below_1740_differential.py` exit 0:
+        `ORACLE-EVIDENCE emulations=456 expected=456 failures=0`, `RESULT:
+        PASS`; the fixture executes `w_f32_conv`, `w_f64_if` and
+        `w_f32_ret_tail` against wasmtime. Census row
+        `measured::measured_rows_hold_their_status` printed `#1747: FIXED`;
+        summary `WRONG-CODE CENSUS: 34 rows measured: 0 LIVE-WRONG, 30 FIXED,
+        4 NOW-DECLINES; 6 rows cited`.

@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-P3ASYNC
 //! `--embedder-runs-start`, executed (P3-BUILTINS I0; Refs #1046, #1786).
 //!
 //! The flag defines a module's start function as the GLOBAL symbol

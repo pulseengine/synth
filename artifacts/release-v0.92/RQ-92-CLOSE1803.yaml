@@ -1,0 +1,38 @@
+artifacts:
+  - id: RQ-92-CLOSE1803
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "RV32 VCR-RA-003 accepts a local home written twice before it is read"
+    description: >
+      The RV32 backend shall emit a function that writes a frame-resident
+      local twice before reading it, and the code shall agree with kiln, as
+      executed by `rv32_local_home_redefinition_matches_kiln_ra003` in
+      `crates/synth-oracle/tests/rv32_local_home_redef_ra003.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - riscv
+      - vcr-ra-003
+      - reach
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1803"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/rv32_local_home_redef_ra003.rs:fn rv32_local_home_redefinition_matches_kiln_ra003"
+      landed: "PR #1806 (0b28863a) - #1803 - merged after v0.91.0, ships in v0.92.0: local frame homes are exempt from the spill-slot rule and checked for overlap instead."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `rv32_local_home_redefinition_matches_kiln_ra003` ... ok. `ORACLE
+        rv32-local-home-ra003: 97 cases agree over 7 functions, 42 host calls
+        matched`

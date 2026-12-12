@@ -1,0 +1,51 @@
+artifacts:
+  - id: RQ-92-UDIVFAST
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "Thumb-2 i64.div_u and i64.rem_u take one UDIV when both high words are zero"
+    description: >
+      The Thumb-2 expansions of `i64.div_u` and `i64.rem_u` shall return within 200 executed instructions for every operand pair whose high words are both zero and agree with kiln on every operand pair, as checked by `cargo test -p synth-oracle --features exec --test i64_udiv_fastpath_oracle`.
+    tags:
+      - line-perf
+      - perf
+      - selector
+      - cpetig
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: should
+      issue: "#242"
+      verification-track: execution
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE i64-udiv-fastpath budget: 10 of 10 32-bit pairs return within 200 instructions"
+      landed: >
+        PR #1836 (6d8fc576) - no issue filed (the PR body says so); `issue:`
+        names the codegen epic #242, which this record does not close. After
+        the zero-divisor trap, `ORRS.W R12, R1, R3` tests both high words and,
+        when both are zero, runs `UDIV` (plus `MLS` for the remainder) instead
+        of the 64-iteration shift-subtract loop. Signed div/rem, the A32 arms
+        and the `--emit-wcet` treatment (`LoopedExpansion` decline) are
+        unchanged. Benchmark (cpetig/wasm-embedded wohl monitors at 81704be,
+        module sha256 d673be3b..., `--target cortex-m4f --relocatable
+        --all-exports --embedder-data-init --embedder-global-init
+        --safety-bounds software`, unicorn priced with a Cortex-M4 TRM cycle
+        model, zero wait states, P = 2): 28,563 -> 25,756 model cycles per
+        reading, 18,241 -> 15,930 executed instructions, results equal to
+        native Rust on 2,021 calls.
+      verified-by: >
+        DELIVERED, execution-verified by merged PR #1836's green CI, not
+        re-run for this record. oracle-kiln.yml pins `ORACLE
+        i64-udiv-fastpath: 6875 cases agree across 5 legs, 250 divide-by-zero
+        traps, 1820 with both high words zero` and the budget line. Red first
+        per the PR body: the c840aef4 binary exhausts the 200-instruction
+        budget at `divu(0x13524, 0x3c)`; a planted wrong-MLS mutant returns
+        0xffffffff for `remu(1, 1)`. Benchmark RE-MEASURED at planning: this
+        tree's debug build (e9b4b726) on the same module, flags and instrument
+        gives 15,930.1 instructions and 25,756.3 model cycles per reading,
+        results equal to `res-native.json`; equal to the PR body's figure.
+        The instrument (harness/run.py) is a scratch script outside the
+        repository (see RQ-92-PERFBENCH).

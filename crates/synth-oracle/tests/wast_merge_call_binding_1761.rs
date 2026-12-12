@@ -446,6 +446,7 @@ fn merged_modules_execute_like_their_own_module() {
     ));
 }
 
+// rivet: verifies RQ-92-CLOSE1761
 #[test]
 fn every_call_site_is_bound_within_its_own_module() {
     let (mut sites, mut objects) = (0, 0);

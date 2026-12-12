@@ -451,6 +451,7 @@ fn wasm(pages: u32) -> Vec<u8> {
     wat::parse_str(wat(pages)).expect("probe WAT parses")
 }
 
+// rivet: verifies RQ-92-CLOSE1826
 #[test]
 fn the_cli_object_is_sized_to_the_whole_4_gib_1826() {
     let w = wasm(65536);

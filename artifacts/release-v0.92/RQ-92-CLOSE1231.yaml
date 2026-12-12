@@ -1,0 +1,43 @@
+artifacts:
+  - id: RQ-92-CLOSE1231
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "The AArch64 selector homes float locals in the FP file"
+    description: >
+      synth compile -b aarch64 shall compile the 4 exports that carried the
+      GP/FP operand-class refusal, with 0 such refusals over 3 sources, as
+      checked by `scripts/repro/aarch64_operand_class_1231_differential.py`.
+    tags:
+      - line-closeset
+      - closeset
+      - aarch64
+      - float
+      - reach
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1231"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:scripts/repro/aarch64_operand_class_1231_differential.py:KNOWN: dict[str, int] = {}"
+      landed: "PR #1780 (c2544ec9) - #1231 - merged after v0.91.0, ships in v0.92.0 with #1763: a float local is read into and written from an FP temp."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok. Re-run
+        2026-12-12 on this tree (e9b4b726, binary
+        /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from it):
+        `python3.14 scripts/oracle_run.py
+        scripts/repro/aarch64_operand_class_1231_differential.py --synth <tree
+        binary> --suite <spec-testsuite @3453673>` exit 0: `#1231 CHECKS=3/3
+        sources; TOTAL=0`, `#1231 PINS=0`, `#1231 CLOSED: 4 of 4 formerly
+        refused exports compile`. Execution of the newly compiled float-local
+        code: `a_float_local_is_read_and_written_in_the_fp_file` ... ok.
+        `ORACLE float-local-1763: 202 cases agree across 3 legs`

@@ -1,0 +1,61 @@
+artifacts:
+  - id: RQ-92-P3ASYNC
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "A meld-fused P3 module gets a defined start symbol, dead legacy async imports are accepted, and meld's async-edges table is carried on the ARM object"
+    description: >
+      `synth compile --relocatable` on ARM shall accept a meld-fused module whose legacy `pulseengine:async` imports are unreferenced, define its start function as `__synth_start` under `--embedder-runs-start`, and carry meld's `pulseengine:async-edges` payload byte for byte with link-time edge pointers, as checked by `cargo test -p synth-cli --test async_intrinsics_gate --test async_edges_1786` and `cargo test -p synth-oracle --features exec --test embedder_runs_start_oracle`.
+    tags:
+      - line-cpetig
+      - reach
+      - p3-async
+      - meld
+      - cpetig
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1786"
+      verification-track: execution
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:crates/synth-cli/tests/async_edges_1786.rs:fn meld_edge_fixtures_v1_v2_v3_are_carried_byte_for_byte"
+      landed: >
+        PR #1802 (ef45f961, I0: `--embedder-runs-start` defines the start
+        function as `__synth_start`), PR #1799 (cc36ff38, I1: a legacy
+        `pulseengine:async` import that nothing references is accepted with
+        one WARN line and no symbol; a referenced one keeps the #80
+        decline), PR #1825 (b7a8dbc4, I4: `.rodata.pulseengine.async_edges`
+        and `.rodata.pulseengine.async_edge_fns` on the ARM relocatable
+        object) - #1786 - DELIVERED AS INCREMENTS. #1786 stays open
+        (outlives). WHAT CHANGED FOR THE REPORTER, stated: the issue's own
+        minimal reproducer (a CALLED `pulseengine:async::stream_new`) is
+        still refused on this tree with the same `#80 async-intrinsic
+        decline` (rc 1), so the reported behaviour did not change for a
+        module that calls the legacy imports. A module whose legacy imports
+        are dead now compiles (the same import with no reference: rc 0, one
+        WARN citing meld#693), and that is the shape of meld's current fused
+        output, which still declares the legacy imports with no reference
+        (meld#693 tracks removing them). No passthrough flag for meld 0.67's legacy names:
+        the issue thread records the decision against one on 2026-11-25.
+        NOT DELIVERED: the built-in descriptor section and table-reached
+        built-in symbols (the next increments named in the 2026-12-04
+        comment), and stream/future values across components (meld#666,
+        meld#692).
+      verified-by: >
+        DELIVERED AS INCREMENTS, evidence is merged PRs #1802, #1799 and
+        #1825's green CI, not re-run for this record.
+        crates/synth-cli/tests/async_intrinsics_gate.rs
+        (`dead_legacy_async_imports_are_accepted_and_emit_no_symbol`, and the
+        called / table-placed / ref.func / re-exported cases that keep the
+        #80 decline) and crates/synth-cli/tests/async_edges_1786.rs (meld's
+        v1/v2/v3 edge fixtures carried byte for byte) run in the required
+        Test job; oracle-kiln.yml pins `ORACLE embedder-runs-start: 21 steps
+        agree with kiln across 3 targets`. Re-run at planning on e9b4b726
+        (0.91.0 debug build), `--all-exports --cortex-m -b arm`: the issue's
+        reproducer rc 1 with the #80 decline; the same module with the import
+        unreferenced rc 0 with `WARN accepted unreferenced import
+        'pulseengine:async::stream_new'`.

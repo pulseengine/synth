@@ -1,0 +1,37 @@
+artifacts:
+  - id: RQ-92-CALL10
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "A ten-argument call with a spilled argument compiles on ARM"
+    description: >
+      The ARM direct selector shall store stack-passed call arguments to their outgoing slots before reloading a spilled argument, so a ten-i32-argument call with one spilled argument compiles, as checked by `cargo test -p synth-cli --test call10_stack_args_1791` and executed against wasmtime by `scripts/repro/stack_args_503_differential.py`.
+    tags:
+      - line-wrongcode
+      - selector
+      - regression
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1785"
+      verification-track: execution
+      issue-scope: outlives
+      effect: confidence
+      done-when: "contains:crates/synth-cli/tests/call10_stack_args_1791.rs:fn ten_arg_call_with_a_spilled_argument_compiles_1791"
+      landed: >
+        PR #1793 (000067f9) - #1785 - DELIVERED: repairs the CALL10 refusal
+        ("register exhaustion") that the i64 call-argument change introduced
+        on main after v0.91.0, and repins the home-alias audit it moved. The
+        CALL10 shape compiled at v0.91.0, so the release-to-release effect is
+        confidence, not new behaviour. #1785 is held by the line-cpetig record
+        for i64 call arguments; this record does not decide its closure.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1793's green CI, not re-run for this
+        record. crates/synth-cli/tests/call10_stack_args_1791.rs runs in the
+        required Test job; scripts/repro/stack_args_503_differential.py (CALL10
+        case, against wasmtime) runs from .github/oracle-matrix.yaml through
+        ci.yml job oracle-matrix. PR #1793 reports byte identity 2080 of 2080
+        outputs against ba110c10 over 520 modules x 4 legs.

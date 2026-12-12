@@ -1,0 +1,43 @@
+artifacts:
+  - id: RQ-92-A64REGLOCAL
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "AArch64 integer locals live in registers, not frame slots"
+    description: >
+      The AArch64 selector shall keep a loop's integer locals in registers, so the loop body executes no frame-slot load or store, and agree with kiln with x19..x29 and d8..d15 preserved, as checked by `cargo test -p synth-oracle --features exec --test aarch64_reg_locals_kiln_oracle`.
+    tags:
+      - line-perf
+      - perf
+      - aarch64
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: could
+      issue: "#242"
+      verification-track: execution
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/aarch64_reg_locals_kiln_oracle.rs:fn register_homes_carry_the_loop_locals"
+      verified-by: >
+        PENDING. Refuting command, run at planning on e9b4b726 with its 0.91.0 debug
+        build: a count-up loop `sum(n)` with two i32 locals compiled with `-b
+        aarch64 --relocatable --all-exports`, rc 0. `objdump -d` shows 9
+        frame-slot accesses on `[sp]` / `[sp, #0x8]`: 2 zero-initialising
+        stores, 1 load after the loop, and 6 inside the loop body at
+        0xc..0x3c (`ldr x9, [sp]`, `ldr x9, [sp, #0x8]`, `ldr
+        x10, [sp]`, `str x9, [sp, #0x8]`, `ldr x9, [sp]`, `str x9, [sp]`).
+        LIVE.
+
+        Not landed, and not yet in scope: the owner has not decided whether
+        this is in v0.92. Branch perf-aarch64 (5cbc212a, 1 commit ahead of and
+        20 behind origin/main at planning). The lane's draft body reports
+        native Apple M1 Max PMU counts for the monitors benchmark: 4,453 ->
+        2,229 cycles per round at default bounds (min of 300), with an opt-out
+        lever `SYNTH_A64_FRAME_LOCALS` and a changed embedder contract (x19..x27
+        saved and restored by a function that uses one; a trapping exit
+        restores nothing). `issue:` names the codegen epic #242; no
+        `issue-scope` is declared because R12 forbids `outlives` beside a
+        proposed status, and `closes` would authorise closing the epic. The
+        delivering PR must add `issue-scope: outlives`.

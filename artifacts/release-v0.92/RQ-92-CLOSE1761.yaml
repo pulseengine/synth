@@ -1,0 +1,44 @@
+artifacts:
+  - id: RQ-92-CLOSE1761
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "A multi-module .wast merge binds each call within its own module"
+    description: >
+      synth compile on a multi-module `.wast` shall bind a call to function N
+      within the calling module, never to another module's import N, as
+      executed against kiln by
+      `every_call_site_is_bound_within_its_own_module` in
+      `crates/synth-oracle/tests/wast_merge_call_binding_1761.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - wast
+      - relocatable
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1761"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/wast_merge_call_binding_1761.rs:fn every_call_site_is_bound_within_its_own_module"
+      landed: "PR #1780 (c2544ec9) - #1761 - merged after v0.91.0, ships in v0.92.0: the import rewrite is per call site."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `every_call_site_is_bound_within_its_own_module` ... ok. Census row
+        `measured::measured_rows_hold_their_status` printed `#1761: FIXED` (10
+        calls, 10 agree, 0 wrong, 0 declined); summary `WRONG-CODE CENSUS: 34
+        rows measured: 0 LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES; 6 rows cited`.
+        `ORACLE wast-merge-1761 execution: 98 steps agree across 14 objects,
+        48 host calls matched`; `ORACLE wast-merge-1761 structure: 47 call
+        sites bound to their own module across 20 objects`

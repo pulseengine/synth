@@ -1,0 +1,48 @@
+artifacts:
+  - id: RQ-92-BULKWORD
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "ARM memory.copy and memory.fill move four bytes per iteration"
+    description: >
+      The ARM direct selector (Thumb-2 and A32) shall lower `memory.copy` and `memory.fill` to a word loop with a byte tail that executes at most 1.3 instructions per byte for the issue's 768-byte copy768 and fill768 and agrees with a memmove/memset model, as checked by `cargo test -p synth-oracle --features exec --test arm_bulk_memory_word_1828`.
+    tags:
+      - line-cpetig
+      - perf
+      - selector
+      - cpetig
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: must
+      issue: "#1828"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/arm_bulk_memory_word_1828.rs:fn bulk_per_byte_cost_1828"
+      verified-by: >
+        PENDING. Refuting command, run at planning on e9b4b726 with its 0.91.0 debug
+        build: the issue's copy.wat compiled with `synth compile copy.wasm
+        --target cortex-m4f --relocatable --all-exports --safety-bounds none`,
+        rc 0, 102 bytes of code. `arm-none-eabi-objdump -d` shows the forward
+        copy loop at 0x16..0x22 as `cmp r0, ip; bcs; ldrb r2,[r1]; strb
+        r2,[r0]; adds r1,#1; adds r0,#1; b 0x16` (7 instructions per byte, one
+        byte per iteration), the backward loop at 0x34..0x40 of the same
+        shape, and the fill loop at 0x5a..0x62 as `cmp; bcs; strb; adds; b`
+        (5 per byte). LIVE: the byte loop is still what this tree emits.
+        NOTE for the delivering PR: RQ-92-ADDSIMM declares `issue-scope:
+        outlives` on #1828; when this record claims, that record's scope must
+        change, or the closure gate reds on #1828 as held open and closed.
+
+        PLAN, not landed. Built on local branch perf-bulk-word-1828 (dd398db0, 3
+        commits ahead of and 20 behind origin/main at planning), stacked on
+        the Thumb-2 ADDS/SUBS immediate fix that merged as PR #1841
+        (RQ-92-ADDSIMM). The lane's draft body reports, for the issue's
+        768-byte repro on a self-contained cortex-m4 image under unicorn:
+        copy768 forward 5386 -> 973 instructions (7.01 -> 1.27 per byte),
+        fill768 3849 -> 784 (5.01 -> 1.02 per byte), and on the bulk-memory
+        build of the cpetig/wasm-embedded benchmark 29,438 -> 15,152 Cortex-M4
+        model cycles per reading. Those figures are the lane's, not
+        re-measured for this record.

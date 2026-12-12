@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-P3ASYNC
 //! P3-BUILTINS I4 (Refs #1786): meld's `pulseengine:async-edges` section on
 //! the ARM relocatable object.
 //!

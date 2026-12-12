@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # ci-status: wired
 # ci-checks: emulations >= 6000
+# rivet: verifies RQ-92-WCETFILL
 """#1846 fill-loop bound soundness cross-check: execute the functions of gale's
 WCET fixture that the register-counter (`memory.fill`) proof and the relaxed
 branch discipline newly BOUND, under unicorn (Thumb-2), over many entry states,

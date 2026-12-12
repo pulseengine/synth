@@ -938,6 +938,7 @@ fn bare_eabihf_triple_declines_unsupported_core_1829() {
 /// cross-checks (`scripts/repro/wcet_phase*_soundness.py`) were run with
 /// `-t cortex-m4f` for this change and print the same executed-instruction
 /// counts and bounds as on `cortex-m4`.
+// rivet: verifies RQ-92-WCETM4F
 #[test]
 fn m4f_sidecar_equals_m4_sidecar_for_integer_code_1829() {
     let fixtures = [
@@ -994,6 +995,7 @@ fn m4f_sidecar_equals_m4_sidecar_for_integer_code_1829() {
 /// no FP instruction (the hard-float ABI passes `s0` through) and integer
 /// functions in the same module still bound. Scalar f64 is refused by the
 /// selector on a single-precision FPU (GI-FPU-002) before WCET runs.
+// rivet: verifies RQ-92-WCETM4F
 #[test]
 fn m4f_float_ops_decline_by_name_1829() {
     let wat = r#"
@@ -2318,6 +2320,7 @@ fn bounded_names(report: &Value) -> Vec<String> {
 /// (a) The 12 fill loops are proven, and the functions that hold nothing else
 /// become bounded. Exact literals: the fixture's lowering is frozen, so a moved
 /// number is a conscious re-derivation (same discipline as the loop-free pins).
+// rivet: verifies RQ-92-WCETFILL
 #[test]
 fn fill_1846_gale_fixture_fill_loops_are_bounded() {
     let (report, _) = compile_gustos(None);

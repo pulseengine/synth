@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # ci-status: wired
 # ci-checks: emulations >= 9000
+# rivet: verifies RQ-92-CLOSE1715
+# rivet: verifies RQ-92-CLOSE1716
 """#1712 — ARM direct selector: a div/rem/rotl SCRATCH register lands on one
 of the op's own already-POPPED operands.
 

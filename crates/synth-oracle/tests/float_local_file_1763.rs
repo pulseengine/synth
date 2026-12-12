@@ -433,6 +433,7 @@ fn show(v: &[WasmValue]) -> String {
         .join(",")
 }
 
+// rivet: verifies RQ-92-CLOSE1763
 #[test]
 fn a_float_local_is_read_and_written_in_the_fp_file() {
     let imports = Imports::new();

@@ -1,0 +1,38 @@
+artifacts:
+  - id: RQ-92-DOCRULES
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "Binding rules, levers and requirements are each stated once and gated"
+    description: >
+      Every `SYNTH_*` variable the compiler reads in non-test code shall have an entry in docs/levers.md and no entry shall name an unread lever, as checked by ci.yml job `lever-docs` (`cargo build -p synth-oracle --bin lever-docs`, with its planted fixture refused).
+    tags:
+      - line-process
+      - docs
+      - requirements
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#242"
+      verification-track: automated
+      issue-scope: outlives
+      effect: confidence
+      done-when: "contains:.github/workflows/ci.yml:lever-docs: every SYNTH_* lever is documented in docs/levers.md"
+      landed: >
+        PR #1822 (4824bc61): all 517 VCR-*, RQ-* and XC-002 requirements state
+        one need in one sentence with one deciding test, gate, proof or
+        measurement; the narrative moved verbatim into linked requirement
+        records (ci.yml ARTIFACT_FLOOR 791 -> 1433). PR #1837 (735676fc):
+        owner decision D7, CLAUDE.md holds the binding rules, the narrative
+        moved to docs/north-star/, size capped by claims.yaml
+        SYNTH-CLAUDE-MD-SIZE-CEILING. PR #1840 (029ed37c): docs/levers.md and
+        the `lever-docs` gate. All three cite #242 (the North Star epic), which
+        stays open.
+      verified-by: >
+        DELIVERED, evidence is the three merged PRs' green CI, not re-run for
+        this record. ci.yml job `lever-docs`; claims.yaml pin
+        SYNTH-CLAUDE-MD-SIZE-CEILING checked by the required Claim
+        verification job; the rivet job's ARTIFACT_FLOOR for #1822.

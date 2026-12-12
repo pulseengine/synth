@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# rivet: verifies RQ-92-CIPINS
 """Lockfile gates: every committed Cargo.lock is current and audited, and MODULE.bazel.lock is current.
 
 WHY IT EXISTS. `fuzz/` is its own cargo workspace, and until this change its

@@ -1,0 +1,44 @@
+artifacts:
+  - id: RQ-92-CLOSE1205
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "A computed condition feeding a constant-armed value-if returns the right arm on ARM"
+    description: >
+      synth compile shall return wasm's value for a value-producing `if` with
+      constant arms and a computed condition on cortex-m4 default flags, as
+      executed against kiln by the #1205 row of
+      `crates/synth-oracle/tests/wrong_code_census.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - selector
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1205"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/wrong_code_census.rs:rivet: verifies RQ-92-CLOSE1205"
+      landed: "PR #1228 (761c6922) - #1205 - shipped in v0.65.0: the select rewrite declines a computed condition and the direct selector lowers the shape. The fix is four releases old; this record only closes the bookkeeping the single-valued `issue:` field of RQ-65-DECLINE (#1208) left open."
+      # The fix is an ancestor of the v0.91.0 tag: it shipped in v0.65.0. This record
+      # carries traceability closure only (the issue was never closed because the
+      # earlier record's single `issue:` named another number, or none). The v0.92
+      # release notes must not claim the fix as v0.92 work.
+      shipped-in: "v0.65.0"
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok. Census row
+        `measured::measured_rows_hold_their_status` printed `#1205: FIXED`
+        (351 calls, 351 agree, 0 wrong, 0 declined); summary `WRONG-CODE
+        CENSUS: 34 rows measured: 0 LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES; 6
+        rows cited`.

@@ -1,0 +1,30 @@
+artifacts:
+  - id: RQ-92-RV32I64NARROW
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "RV32 lowers the narrow i64 loads and stores"
+    description: >
+      The RV32 backend shall lower `i64.load{8,16,32}_{s,u}` and `i64.store{8,16,32}` and execute them equal to the reference, as checked by `cargo test -p synth-oracle --features exec --test rv32_i64_load_narrow_oracle`.
+    tags:
+      - riscv
+      - reach
+      - selector
+      - line-reach
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1254"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "file:crates/synth-oracle/tests/rv32_i64_load_narrow_oracle.rs"
+      landed: "v0.92 RV32I64NARROW - #1254 - DELIVERED: PR #1842 (7944d9cc) lowers the narrow i64 loads and stores on RV32, one more op family gale's RV32 drivers reach (PR #1842 says Refs #1254)."
+      verified-by: >
+        DELIVERED, execution-verified. Evidence is merged PR #1842's green CI,
+        not re-run for this record: the kiln oracle
+        `rv32_i64_load_narrow_oracle.rs` (oracle-kiln workflow) and
+        `cross_backend_op_parity.rs` (required Test job).

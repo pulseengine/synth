@@ -1,0 +1,44 @@
+artifacts:
+  - id: RQ-92-CLOSE1726
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "--local-export keeps a wasm export out of cross-object resolution"
+    description: >
+      synth compile --relocatable --local-export NAME shall bind that export
+      STB_LOCAL on ARM Thumb-2, A32 and AArch64, so two objects exporting the
+      same name co-link, as checked by `colink_thumb2_cortex_m3_1726` and its
+      A32 and AArch64 twins in `crates/synth-cli/tests/local_export_1726.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - relocatable
+      - symbols
+      - gale
+      - feature
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1726"
+      verification-track: execution
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:crates/synth-cli/tests/local_export_1726.rs:fn colink_thumb2_cortex_m3_1726"
+      landed: "PR #1823 (ab9e0221) - #1726 - merged after v0.91.0, ships in v0.92.0. The ask (choose which exports become global) is delivered for ARM Thumb-2, A32 and AArch64, which covers gale's cortex-m3 report. NOT delivered, and why the issue outlives this record: `-b riscv` refuses `--local-export` by name, because the RV32 writer binds every function symbol GLOBAL (internal `func_N` included), so localising an export there would not make two RV32 objects co-link. Closing needs either RV32 local symbols or a maintainer decision that the RV32 leg is out of scope."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok. Re-run
+        2026-12-12 on this tree (e9b4b726, binary
+        /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from it):
+        `cargo test -p synth-cli --test local_export_1726` (batched with the
+        other synth-cli proving tests) exit 0: `colink_thumb2_cortex_m3_1726`
+        ... ok. `colink_a32_cortex_r5_1726` ... ok. `colink_aarch64_1726` ...
+        ok. `local_export_refusals_1726` ... ok.
+        `global_export_calling_local_export_agrees_with_kiln` ... ok. `ORACLE
+        local-export: 10 steps agree with kiln across 2 targets`

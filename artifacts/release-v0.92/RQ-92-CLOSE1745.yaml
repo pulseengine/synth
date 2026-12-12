@@ -1,0 +1,47 @@
+artifacts:
+  - id: RQ-92-CLOSE1745
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "AArch64 compile_module carries per-function facts"
+    description: >
+      `AArch64Backend::compile_module` shall emit code that agrees with kiln
+      for value-carrying blocks and zero-initialised locals, as executed by
+      `a64_compile_module_agrees_with_kiln_1745` in
+      `crates/synth-oracle/tests/compile_module_1745.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - aarch64
+      - library
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1745"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/compile_module_1745.rs:fn a64_compile_module_agrees_with_kiln_1745"
+      landed: "PR #1767 (0213a5a0) - #1745 - shipped in v0.91.0: compile_module carries block arity, declared params and float-param tables per function; PR #1780 (c2544ec9, after v0.91.0) added the float-local rows. This record only closes the bookkeeping."
+      # The fix is an ancestor of the v0.91.0 tag: it shipped in v0.91.0. This record
+      # carries traceability closure only (the issue was never closed because the
+      # earlier record's single `issue:` named another number, or none). The v0.92
+      # release notes must not claim the fix as v0.92 work.
+      shipped-in: "v0.91.0"
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `a64_compile_module_agrees_with_kiln_1745` ... ok. Census row
+        `measured::measured_rows_hold_their_status` printed `#1745: FIXED`;
+        summary `WRONG-CODE CENSUS: 34 rows measured: 0 LIVE-WRONG, 30 FIXED,
+        4 NOW-DECLINES; 6 rows cited`. `ORACLE 1745 rv32 compile_module: 39 of
+        39 cases agree, 2 refused`; `ORACLE 1745 a64 compile_module: 54 of 54
+        cases agree`; `ORACLE 1745 arm compile_module: 135 of 135 cases agree`

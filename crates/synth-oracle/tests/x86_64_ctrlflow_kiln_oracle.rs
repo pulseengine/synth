@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-X86INT
 //! RQ-91-X86CTRL (Refs #1741): x86-64 structured control flow against kiln —
 //! lane X5.
 //!

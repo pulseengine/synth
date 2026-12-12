@@ -267,6 +267,7 @@ const ENTRY_PATHS: &[EntryPath] = &[
     },
 ];
 
+// rivet: verifies RQ-92-CLOSE1207
 #[test]
 fn curated_invalid_modules_are_refused_on_every_entry_path() {
     let dir = scratch("curated");

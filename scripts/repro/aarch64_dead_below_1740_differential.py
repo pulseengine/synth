@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # ci-status: wired
 # ci-checks: emulations >= 456
+# rivet: verifies RQ-92-CLOSE1747
 """RQ-91-A64BELOW (#1740) — AArch64 dead code below a frame's entry height,
 EXECUTED against wasmtime.
 

@@ -1,0 +1,45 @@
+artifacts:
+  - id: RQ-92-GUARDSHAPE
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "The ARM software bounds guard takes no branch in bounds and shares one trap per function"
+    description: >
+      Under `--safety-bounds software` on an ARM `--relocatable` object, each linear-memory guard shall take no branch for an in-bounds access, branch to one shared `UDF` per function, and trap exactly when `addr + offset + width > R10`, as checked by `cargo test -p synth-oracle --features exec --test arm_bounds_guard_oracle`.
+    tags:
+      - line-perf
+      - perf
+      - safety-bounds
+      - cpetig
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: should
+      issue: "#242"
+      verification-track: execution
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/arm_bounds_guard_oracle.rs:fn one_shared_trap_per_function_reached_across_a_long_function"
+      verified-by: >
+        PENDING. Refuting command, run at planning on e9b4b726 with its 0.91.0 debug
+        build: `(func (export "ld") (param i32) (result i32) local.get 0
+        i32.load offset=4)` compiled with `--target cortex-m4f --relocatable
+        --all-exports --safety-bounds software`, rc 0. `arm-none-eabi-objdump
+        -d` shows the old guard: `sub.w ip, sl, #8; cmp sl, ip; bcs.n; udf
+        #0; cmp r0, ip; bls.n; udf #0` before `ldr.w r0, [fp, ip]` (two
+        inline UDF, two taken branches in bounds). LIVE.
+
+        PLAN, not landed. Branch perf-guard-reshape (6efc658b on origin and local, 3
+        commits ahead of and 20 behind origin/main at planning). The lane's
+        draft body reports, on the same benchmark and instrument as
+        RQ-92-UDIVFAST and measured alone against c840aef4: 28,563 -> 21,415
+        Cortex-M4 model cycles per reading, 3,006 -> 779 taken conditional
+        branches, `.text` 19,454 -> 17,314 B. The three-instruction floor form
+        adds a written embedder obligation (R10 at least memory 0's declared
+        initial size, `embedder_r10_min_bytes` in the safety manifest, checked
+        by `synth verify-embedder --safety-manifest`), which the compliance
+        envelope must state when this lands. `issue:` names the codegen epic
+        #242; no `issue-scope` is declared because R12 forbids `outlives`
+        beside a proposed status, and `closes` would authorise closing the
+        epic. The delivering PR must add `issue-scope: outlives`.

@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-RV32I64NARROW
 //! RV32 narrow i64 loads (`i64.load8/16/32_{s,u}`) and stores
 //! (`i64.store8/16/32`): kiln against unicorn RV32. Loads compare the whole
 //! i64 result (both words, so the derived high word is compared); stores
