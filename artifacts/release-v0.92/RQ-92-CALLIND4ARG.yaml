@@ -24,12 +24,12 @@ artifacts:
       issue-scope: closes
       effect: behaviour
       done-when: >
-        manual:2027-01-31 Christof's fused module (his #1785 attachment,
-        com3.wasm + position-server3.wasm fused by meld 0.76.0 with
-        `--memory multi --handle-table single`) compiles with
-        `--relocatable -t cortex-m7 --all-exports` at exit 0 with no
-        function skipped, and the #1798 repro executes equal to wasmtime,
-        red before and green after.
+        manual:2027-01-31 the #1798 shape (a call_indirect forwarding four of
+        its own parameters) compiles on ARM Thumb-2 and executes equal to the
+        reference, red before and green after; and in Christof's fused module
+        (his #1785 attachment, meld 0.76.0) no function is skipped on
+        `--relocatable -t cortex-m7 --all-exports`. Whether that module then
+        links is RQ-92-I64ARGS's acceptance (#1785), not this record's.
       landed: >
         v0.92 CALLIND4ARG - #1798 - DELIVERED: the call_indirect arm relocates
         the table index out of the R0-R3 argument moves into a free
