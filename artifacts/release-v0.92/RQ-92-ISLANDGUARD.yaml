@@ -1,0 +1,45 @@
+artifacts:
+  - id: RQ-92-ISLANDGUARD
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "A literal-pool island is never placed inside a positional branch's span on Thumb-2"
+    description: >
+      The Thumb-2 island walk shall place no literal-pool island inside the span of a positional branch, so a multi-memory function longer than 4 KB compiles under `--safety-bounds software` and agrees with kiln, as checked by `cargo test -p synth-oracle --features exec --test multimem_island_guard_1830_oracle`.
+    tags:
+      - line-cpetig
+      - reach
+      - backend
+      - cpetig
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1830"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE island-1830: 2085 calls agree across 3 legs"
+      landed: >
+        PR #1834 (04825738) - #1830 - DELIVERED: the issue's suggested fix
+        (a), generalised. `island_walk` takes a mask of the producer's
+        positional branches and forbids an island at every element inside a
+        branch's span; if the literal window closes inside a span with no
+        earlier site, the compile refuses with a `#345/#1830` diagnostic.
+        `validate_branch_targets` is unchanged. The issue's module
+        (two memories, 22 popcnt fillers, `i32.load 1`) compiles on
+        cortex-m4, cortex-m4f, cortex-m3 and cortex-m7dp.
+      verified-by: >
+        DELIVERED, execution-verified by merged PR #1834's green CI, not re-run
+        for this record. Workflow oracle-kiln.yml pins `ORACLE island-1830:
+        2085 calls agree across 3 legs, 297 UDF traps, 33 islands right
+        before a guard skip` (the issue's function plus 24 walk variants,
+        memory 0 and memory 1 compared after every call). Red first per the
+        PR body: the oracle refuses the issue's function under the c840aef4
+        binary with the branch-target gate's message. Potency per the PR body: with the mask
+        disabled and the branch-target gate bypassed, `m=58` traps on an in-bounds memory-1
+        load. Unit test `test_island_never_inside_positional_guard_span_1830`
+        (synth-backend) runs in the required Test job. Byte identity over 278
+        corpus files x 10 configurations: 0 differing objects.

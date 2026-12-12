@@ -1,0 +1,42 @@
+artifacts:
+  - id: RQ-92-CALLIND4ARG
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "A call_indirect that forwards four parameters compiles on ARM instead of exhausting callee-saved registers"
+    description: >
+      The ARM Thumb-2 backend shall compile a function whose call_indirect forwards four of its own parameters without the `register exhaustion: no free callee-saved register to hold a call result while reloading a preserved param` refusal, and the compiled function shall execute equal to wasmtime under the selector execution differentials.
+    tags:
+      - feature-loop
+      - bug
+      - selector
+      - regalloc
+      - cpetig
+      - line-cpetig
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1798"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: >
+        manual:2027-01-31 Christof's fused module (his #1785 attachment,
+        com3.wasm + position-server3.wasm fused by meld 0.76.0 with
+        `--memory multi --handle-table single`) compiles with
+        `--relocatable -t cortex-m7 --all-exports` at exit 0 with no
+        function skipped, and the #1798 repro executes equal to wasmtime,
+        red before and green after.
+      verified-by: >
+        PENDING. Why it is in v0.92: after RQ-92-I64ARGS, this is the only
+        refusal left between Christof's own module and a linkable object.
+        Refuting command, run at planning on e9b4b726 with that tree's debug
+        build: `synth compile f.wasm --relocatable -t cortex-m7
+        --all-exports` on the fused module (sha256 prefix f34ff9719e78cb73)
+        exits 1: `1 of 69 functions were skipped (not in output): 4`, reason
+        `register exhaustion: no free callee-saved register to hold a call
+        result while reloading a preserved param`, then the #952 refusal
+        `1 of 31 requested export(s) were skipped`. LIVE.

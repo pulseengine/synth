@@ -1,0 +1,49 @@
+artifacts:
+  - id: RQ-92-WRONGCODE
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "Open wrong-code reports are measured live or not, and the live count falls"
+    description: >
+      The wrong-code census `cargo test -p synth-oracle --features exec --test wrong_code_census`, with its population refreshed to the open issues at the v0.92 tag, shall report a live count of at most half the census-start count, and zero for Thumb-2 cortex-m4 with default flags.
+    tags:
+      - line-wrongcode
+      - wrong-code
+      - north-star-o1
+      - oracle
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1741"
+      verification-track: execution
+      effect: confidence
+      disposition: partial
+      done-when: >
+        manual:2027-01-31 the census population is refreshed to the issues
+        open at the v0.92 tag (wrong-output issues filed since the
+        2026-11-20 snapshot included), the census is re-run on the tag commit,
+        and its summary line shows LIVE-WRONG at most half the census-start
+        count and zero on cortex-m4 default flags.
+      landed: >
+        PR #1801 (56ccaa34) - #1741 - PARTIAL: the executable census
+        (crates/synth-oracle/tests/wrong_code_census.rs, generated
+        docs/status/WRONG_CODE_CENSUS.md) merged on main, re-measured on
+        cc36ff38: 40 wrong-code rows, LIVE-WRONG 8 at the census start
+        (16700da6) and 0 at cc36ff38, 0 on cortex-m4 default flags. The
+        v0.91 record RQ-91-WRONGCODECENSUS describes this file as delivered,
+        but the v0.91.0 tag tree has no wrong_code_census.rs; #1801 is where it
+        reached main. The tag-time re-run with a refreshed population has not
+        happened.
+      verified-by: >
+        PARTIAL. Refuting commands run on this tree (e9b4b726, 2026-12-11):
+        (1) `grep -n "WRONG-CODE CENSUS:" .github/workflows/oracle-kiln.yml`
+        exit 0, line 461 pins `34 rows measured: 0 LIVE-WRONG, 30 FIXED, 4
+        NOW-DECLINES; 6 rows cited`, so main is at 0 live over its snapshot.
+        (2) `grep -cE "#1826|#1830" docs/status/WRONG_CODE_CENSUS.md
+        crates/synth-oracle/tests/wrong_code_census.rs` exit 1, 0 and 0: two
+        wrong-output issues filed after the snapshot (#1826 opened 2026-12-05,
+        #1830 opened 2026-12-08) are not rows, so the count does not yet
+        describe the release. The census binary was not re-run for this record.

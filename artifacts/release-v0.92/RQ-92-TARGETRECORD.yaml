@@ -1,0 +1,37 @@
+artifacts:
+  - id: RQ-92-TARGETRECORD
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "The per-target record ships as a signed release asset"
+    description: >
+      The release workflow shall run `cargo run -p synth-oracle --bin target-record` on the tag and list its `north-star-input.O1.json` for cortex-m4 and cortex-m7dp in the signed checksum manifest, as checked by `grep -n target-record .github/workflows/release.yml` returning the step.
+    tags:
+      - line-process
+      - evidence
+      - north-star-o1
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: must
+      issue: "#1741"
+      verification-track: manual
+      effect: confidence
+      disposition: partial
+      done-when: "contains:.github/workflows/release.yml:target-record"
+      landed: >
+        PR #1814 (126c9711) - #1741 - PARTIAL: target-record.yml's self-hosted
+        job carries the fail-closed fork guard the other self-hosted jobs use.
+        The assembler itself (`target-record`, reach / execution_match / wcet /
+        hardware_run for cortex-m4 and cortex-m7dp) is RQ-91-TARGETRECORD's;
+        that record says release.yml was NOT edited (owner-gated), which is the
+        part of the plan's item B still open.
+      verified-by: >
+        PARTIAL. Refuting command run on this tree (e9b4b726, 2026-12-11):
+        `grep -n target-record .github/workflows/release.yml` exit 1, no
+        output: the release workflow neither produces nor signs the record.
+        `grep -n runs-on .github/workflows/target-record.yml` shows line 67
+        carrying the fork-guard expression from PR #1814. The monthly scheduled
+        regeneration and the cortex-m0plus code-level row are not built either.

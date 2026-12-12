@@ -1,0 +1,51 @@
+artifacts:
+  - id: RQ-92-CLOSE1716
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "An ARM i32.div_s after an earlier return or br_if returns wasm's value"
+    description: >
+      The ARM backend shall compute `i32.div_s` reached after an earlier
+      `return` or `br_if` as wasm does, as executed against wasmtime by the
+      `issue1716_b4a` and `issue1716_b4b` modules of
+      `scripts/repro/div_scratch_alias_1712_differential.py`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - selector
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1716"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:scripts/repro/div_scratch_alias_1712_differential.py:issue1716_b4a"
+      landed: "PR #1722 (a2649209) - #1716 - shipped in v0.91.0 as RQ-91-BRDIV (`issue: #1712`). This record only closes the bookkeeping."
+      # The fix is an ancestor of the v0.91.0 tag: it shipped in v0.91.0. This record
+      # carries traceability closure only (the issue was never closed because the
+      # earlier record's single `issue:` named another number, or none). The v0.92
+      # release notes must not claim the fix as v0.92 work.
+      shipped-in: "v0.91.0"
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok. Re-run
+        2026-12-12 on this tree (e9b4b726, binary
+        /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from it):
+        `python3.14 scripts/oracle_run.py
+        scripts/repro/div_scratch_alias_1712_differential.py` exit 0: `#1712
+        CHECKS=23232/23232 (emulations=23232, exports=528)`, `#1712
+        div/rem/rotl scratch-alias ORACLE: PASS`; the run includes the
+        `issue1715_b3`, `issue1716_b4a` and `issue1716_b4b` modules. Census
+        row `measured::measured_rows_hold_their_status` printed `#1716: FIXED`
+        (234 calls, 234 agree, 0 wrong, 0 declined); summary `WRONG-CODE
+        CENSUS: 34 rows measured: 0 LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES; 6
+        rows cited`.

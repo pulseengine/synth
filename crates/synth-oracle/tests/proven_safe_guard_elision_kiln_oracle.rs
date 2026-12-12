@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-PROVENSAFE
 //! VCR-MEM-004 (Refs #901): `--proven-safe` guard elision on the RV32 and
 //! AArch64 backends, executed against kiln on unicorn (RV32IMAC, cortex-a53).
 //!

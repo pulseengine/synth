@@ -1,0 +1,37 @@
+artifacts:
+  - id: RQ-92-RIVETYAML
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "The gates read YAML through rivet, and the Federated Graph job parses every release file"
+    description: >
+      Every Python gate shall read YAML through `scripts/rivet_yaml.py` (`rivet yaml to-json`) with no workflow installing PyYAML, as checked by `grep -rn "pip install" .github/workflows | grep -ic yaml` printing 0.
+    tags:
+      - line-process
+      - ci
+      - rivet
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#1738"
+      verification-track: automated
+      issue-scope: closes
+      effect: confidence
+      done-when: "contains:scripts/rivet_yaml.py:rivet yaml to-json"
+      landed: >
+        PR #1781 (634fc669) - #1738 - DELIVERED: the four release-v0.64 files
+        the layer's rivet refused (RQ-64-ARCHMODEL, -CFOBLIG, -MACHO, -MVLOWER)
+        re-encoded text-only, clearing the 29 Federated Graph errors #1738
+        reports; status_evidence_check's REENCODED_1781 map reads the frozen
+        tag blobs through the re-encodings. PR #1813 (82d11b9e): every gate
+        reads YAML through scripts/rivet_yaml.py and
+        `.github/actions/rivet-yaml`; PyYAML is no longer installed (claims.yaml
+        comment block moved for pulseengine/rivet#1372).
+      verified-by: >
+        DELIVERED, evidence is the two merged PRs' green CI (Rivet Federated
+        Graph job green after #1781), not re-run for this record. Command run
+        on this tree (e9b4b726, 2026-12-11): `grep -rn "pip install"
+        .github/workflows/*.yml | grep -ic yaml` prints 0.

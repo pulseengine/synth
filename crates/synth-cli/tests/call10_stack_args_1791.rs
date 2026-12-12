@@ -25,6 +25,7 @@ const CALL10: &str = r#"(module
     i32.const 50 i32.const 60 i32.const 70 i32.const 80 i32.const 90
     call $callee))"#;
 
+// rivet: verifies RQ-92-CALL10
 #[test]
 fn ten_arg_call_with_a_spilled_argument_compiles_1791() {
     let synth = std::env::var_os("SYNTH")

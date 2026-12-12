@@ -1,0 +1,39 @@
+artifacts:
+  - id: RQ-92-X86INT
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "x86-64 integer leaf functions and structured control flow reach main"
+    description: >
+      `synth compile -b x86_64` shall compile i32/i64 integer leaf functions with locals, guarded division, bit counts and structured control flow into a SysV ELF64 ET_REL whose results agree with kiln, as checked by `cargo test -p synth-oracle --features exec --test x86_64_ctrlflow_kiln_oracle` and its three sibling x86_64 kiln oracles.
+    tags:
+      - line-reach
+      - reach
+      - x86-64
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1741"
+      verification-track: execution
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE x86_64-ctrl loops:"
+      landed: >
+        PR #1800 (e2414687) - #1741 - DELIVERED: the x86-64 lane (X86SKEL,
+        X86ALU, X86FRAME, LOWERCORE, X86CTRL) merged on main. The v0.91
+        records RQ-91-X86SKEL, -X86ALU, -X86FRAME, -X86CTRL and -LOWERCORE say
+        DELIVERED, but the v0.91.0 tag tree has no crates/synth-backend-x86_64
+        and its synth-cli main.rs has no x86_64 string; this PR is where the
+        work reached main. Block params, multi-value, calls, globals, memory and
+        floats are refused by name. #1741 stays open.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1800's green CI, not re-run for this
+        record. Workflow oracle-kiln.yml, job oracle-kiln, pins exact lines from
+        x86_64_kiln_oracle.rs (`ORACLE x86_64-kiln: 877 cases agree`),
+        x86_64_alu_kiln_oracle.rs, x86_64_frame_div_kiln_oracle.rs and
+        x86_64_ctrlflow_kiln_oracle.rs; workflow x86_64-oracle.yml runs the
+        llvm-mc and iced-x86 encoding checks; crates/synth-cli/tests/x86_64_skeleton_1741.rs
+        runs in the required Test job.

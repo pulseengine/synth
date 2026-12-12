@@ -353,6 +353,7 @@ fn colink_leg(tag: &str, flags: &[&str], extra_linkers: &[&'static str]) {
     }
 }
 
+// rivet: verifies RQ-92-CLOSE1726
 #[test]
 fn colink_thumb2_cortex_m3_1726() {
     colink_leg(

@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-WDGTHIN
 //! RQ-92-WDGTHIN (Refs #1741, #1301): direct calls on ARMv6-M (Cortex-M0/M0+) —
 //! calls to functions of the module and to function imports — executed on
 //! unicorn's Cortex-M0 model against kiln.

@@ -1,0 +1,38 @@
+artifacts:
+  - id: RQ-92-CLOSE1724
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "RV32 lowers a call inside a block with operands beneath its arguments"
+    description: >
+      The RV32 backend shall lower a call inside a block/if/loop while
+      caller-saved values sit beneath its arguments, as executed against kiln
+      by `rv32_call_in_frame_with_survivors_1724` in
+      `crates/synth-oracle/tests/rv32_reach_oracle.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - riscv
+      - reach
+      - gale
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1724"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/rv32_reach_oracle.rs:fn rv32_call_in_frame_with_survivors_1724"
+      landed: "PR #1796 (d8fc1b3f) - #1724 - merged after v0.91.0, ships in v0.92.0: survivors are stored to frame slots around the marshalling."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `rv32_call_in_frame_with_survivors_1724` ... ok. `ORACLE
+        rv32-reach-1724: 200 cases agree over 25 functions, 158 host calls
+        matched`

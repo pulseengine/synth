@@ -1,0 +1,47 @@
+artifacts:
+  - id: RQ-92-CLOSE1755
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "ARM optimized-path import calls marshal their arguments into R0-R3"
+    description: >
+      The ARM default-flags object shall pass an import call's arguments in
+      R0-R3, as executed against kiln on the hosted emulator by
+      `import_arguments_reach_r0_r3_1755` in
+      `crates/synth-oracle/tests/import_boundary_oracle.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - imports
+      - abi
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1755"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/import_boundary_oracle.rs:fn import_arguments_reach_r0_r3_1755"
+      landed: "PR #1767 (0213a5a0) - #1755 - shipped in v0.91.0: import arguments are marshalled into R0-R3 (same root as #1696). This record only closes the bookkeeping."
+      # The fix is an ancestor of the v0.91.0 tag: it shipped in v0.91.0. This record
+      # carries traceability closure only (the issue was never closed because the
+      # earlier record's single `issue:` named another number, or none). The v0.92
+      # release notes must not claim the fix as v0.92 work.
+      shipped-in: "v0.91.0"
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `import_arguments_reach_r0_r3_1755` ... ok. Census row
+        `measured::measured_rows_hold_their_status` printed `#1755: FIXED`
+        (118 calls, 118 agree, 0 wrong, 0 declined); summary `WRONG-CODE
+        CENSUS: 34 rows measured: 0 LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES; 6
+        rows cited`. `ORACLE import-boundary #1755: 63 steps agree across 3
+        legs, 78 host calls matched`

@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-A64DATASEG
 //! v0.92 plan B step 2: memory 0's active data segments on AArch64, against
 //! kiln, with the whole linear memory compared after EVERY step.
 //!

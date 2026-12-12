@@ -1,4 +1,7 @@
-# Narrative records split from the requirements in artifacts/planning-v0.92-draft.
+# Narrative records split from the requirements first drafted in
+# artifacts/planning-v0.92-draft.yaml (deleted by the v0.92 planning PR). Their
+# requirements now live in artifacts/release-v0.92/ or, for the four the owner
+# moved on 2026-12-11, in artifacts/planning-v0.93-draft.yaml.
 # Each record keeps the original description verbatim; the requirement it is
 # allocated from now states one testable "shall". See docs/requirement-records.md.
 artifacts:

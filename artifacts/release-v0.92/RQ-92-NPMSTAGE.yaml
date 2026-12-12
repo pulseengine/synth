@@ -1,0 +1,35 @@
+artifacts:
+  - id: RQ-92-NPMSTAGE
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "The npm release stages the package for a maintainer's 2FA approval"
+    description: >
+      release-npm.yml shall publish with `npm stage publish --access public` on Node 24 and fail its preflight when npm is older than 11.15.0, as checked by `grep -n "npm stage publish" .github/workflows/release-npm.yml`.
+    tags:
+      - line-process
+      - release
+      - npm
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#1460"
+      verification-track: manual
+      issue-scope: outlives
+      effect: confidence
+      done-when: "contains:.github/workflows/release-npm.yml:npm stage publish"
+      landed: >
+        PR #1843 (43ebfdfa) - #1460 - DELIVERED: release-npm.yml stops calling
+        `npm publish`, which npm rejects for the repository's token, and
+        stages the version; docs/release-process.md requires the approval and
+        a registry read. #1460 (the npm package is behind) stays open until a
+        staged version is approved and the registry serves it; v0.91's
+        RQ-91-NPM10 is still `proposed`.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1843's diff and CI, not re-run for
+        this record. Not demonstrated: a staged publish on a tag, or the
+        registry serving 0.92.0. The release ritual's `npm live` slot in
+        loop_conformance_check.py step 8 is where that is checked.

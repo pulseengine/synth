@@ -1,0 +1,47 @@
+artifacts:
+  - id: RQ-92-CLOSE1207
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "An invalid module is refused before decode on every backend"
+    description: >
+      synth compile shall refuse a module that fails WebAssembly validation,
+      on ARM, RV32 and AArch64 and every entry path, as checked by
+      `curated_invalid_modules_are_refused_on_every_entry_path` in
+      `crates/synth-cli/tests/invalid_module_refused_1207.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - validation
+      - soundness
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1207"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-cli/tests/invalid_module_refused_1207.rs:fn curated_invalid_modules_are_refused_on_every_entry_path"
+      landed: "PR #1787 (54ffdb09) - #1207 - merged after v0.91.0, ships in v0.92.0: `validate_core_module` runs wasmparser's validator inside both decode entry points. The issue's suggested gate (every spec `assert_invalid` module refused) is the `#[ignore]`d leg wired in spec-suite.yml with exact counts."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `cargo test -p synth-cli --no-fail-fast --test
+        invalid_module_refused_1207` printed `ORACLE invalid-1207 curated: 273
+        refusals of 273 (13 fixtures x (3 backends x 6 entry paths + 3 library
+        entry points)); valid twins: 176 compile, 57 declined for a stated
+        non-validation reason, 0 refused as invalid`. The test itself exited
+        FAILED (rc 101) on ONE cell, `cu_add_tee / arm / multi-module .wast
+        (--all-exports) VALID TWIN: TimedOut`: the harness kills a compile
+        after 10 s, and the host was under load from parallel lanes (an
+        earlier run the same night timed out on 6 other cells and refused 270
+        of 273, the 3 misses also TimedOut, none accepted). Run by hand, that
+        twin (`synth compile twin.wast --target cortex-m7dp --all-exports`)
+        exits 0 in under 0.01 s, three times. No invalid module was accepted
+        in either run; the failing verdict is the load-sensitive 10 s timeout,
+        not the validator. The spec-suite legs (`#[ignore]`d, spec-suite.yml)
+        were not re-run.

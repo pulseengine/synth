@@ -1,0 +1,36 @@
+# v0.92 release scope — COMMENTS ONLY.
+#
+# This file carries NO STATISTICS, in either spelling. The release's numbers live in
+# the artifact records that measured them and in the CHANGELOG section that cites
+# those records. Re-derive; do not read a count here.
+#
+# THEME (owner, 2026-12-11): CHRISTOF'S FIXES FIRST, AND THE FIRST MEASURED
+# PERFORMANCE STEPS ON HIS CORTEX-M4F BENCHMARK. The release is tracked in rivet as
+# parallel lines; every record carries exactly one `line-*` tag:
+#
+#   * line-cpetig     the external reporter's issues. A record says `effect:
+#                     behaviour` only when what the reporter reported changed; his
+#                     own module is the acceptance input, not only our repro.
+#   * line-perf       each optimisation is a measured before/after on the same
+#                     instrument, with the correctness oracles green. The stacked
+#                     figure is measured once, at the release candidate, with a
+#                     compliance column; the stretch target is in its record.
+#   * line-reach      new accepted input and new targets.
+#   * line-wrongcode  silent wrong answers, measured live or not.
+#   * line-closeset   open issues fixed earlier and never closed. One record per
+#                     issue, re-verified on this release's tree, its test marked
+#                     `rivet: verifies <ID>`. A fix that shipped in an earlier tag is
+#                     bookkeeping here, and the release notes must not claim it.
+#   * line-process    CI, gates and release machinery.
+#
+# HOW AN ISSUE CLOSES. Only an implemented record with `issue-scope: closes`
+# authorises it, and only at the tag, through issue_closure_check. Nothing closes an
+# issue from a commit or PR text; synth PRs say `Refs #N`.
+#
+# WHAT MOVED OUT, by the owner on 2026-12-11: the Cortex-M4 CPU-model spec leg, the
+# RT1176 digest binding, the kernel axiom audit and gale's whole-module wdg-thin go
+# to v0.93, whose draft (artifacts/planning-v0.93-draft.yaml) widens hardware and
+# verification across every architecture synth ships.
+#
+# REPORTER CORRESPONDENCE is the maintainer's to send. Nothing is posted in a
+# reporter's thread without the maintainer's word.

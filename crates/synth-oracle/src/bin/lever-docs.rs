@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-DOCRULES
 //! `lever-docs`: checks that every `SYNTH_*` environment variable ("lever")
 //! the compiler's non-test code mentions is documented in `docs/levers.md`,
 //! and that every documented lever still exists in the source.

@@ -1,0 +1,34 @@
+artifacts:
+  - id: RQ-92-ORACLELINES
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "Each ORACLE summary line is written whole and pinned from its own file"
+    description: >
+      `synth_oracle::oracle_line` shall write each ORACLE line with one `write_all` and append it to `ORACLE_LINES_FILE`, so a concurrent stdout writer cannot split it, as checked by `cargo test -p synth-oracle --lib concurrent_lines_land_whole`.
+    tags:
+      - line-process
+      - oracle
+      - ci
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#1848"
+      verification-track: automated
+      issue-scope: closes
+      effect: confidence
+      done-when: "contains:crates/synth-oracle/src/oracle_line.rs:fn concurrent_lines_land_whole"
+      landed: >
+        PR #1849 (ba5f2a6b) - #1848 - DELIVERED: the helper #1848 proposes, in
+        crates/synth-oracle/src/oracle_line.rs; the oracle tests print through
+        it; oracle-kiln.yml's ORACLE pins read `$RUNNER_TEMP/oracle-lines.txt`
+        with a fail-closed floor (`wc -l >= 50`), and the `test result:` pins
+        still read the log. That is the whole of #1848's ask (one helper, the
+        job green, a concurrent-writer test).
+      verified-by: >
+        DELIVERED, evidence is merged PR #1849's green CI, not re-run for this
+        record. Unit test `concurrent_lines_land_whole` (required Test job);
+        workflow oracle-kiln.yml, job oracle-kiln, step "kiln oracles".

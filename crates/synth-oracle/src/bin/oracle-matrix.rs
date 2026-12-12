@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-CISHAPE
 //! `oracle-matrix`: validates `.github/oracle-matrix.yaml` and emits the
 //! GitHub Actions matrix for the fixed `oracle-matrix` job in ci.yml.
 //!

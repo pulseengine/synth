@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-UDIVFAST
 //! The 32-bit fast path of the Thumb-2 `i64.div_u` / `i64.rem_u` expansions.
 //!
 //! The expansion is a 64-iteration shift-subtract loop (about 1,100 executed

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # ci-status: wired
 # ci-checks: emulations >= 8
+# rivet: verifies RQ-92-CLOSE1230
 """RQ-66-UNWATCHED (#1230): VCR-RA-003 refuses synth's OWN emitted ARM
 stream on spec modules — `JoinValueNotAvailable { reg: R4/R5, ... }` — on
 `br`/`br_if`/`br_table`/`labels` value-carrying joins. THE VERDICT, with

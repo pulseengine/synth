@@ -13886,6 +13886,7 @@ mod tests {
     /// immediate. Both arms passed a literal 0 to the encoding helper, so
     /// every immediate came out as `#0`. Expected bytes are GNU as's
     /// (`adds.w`/`subs.w`, arm-none-eabi-as 2.x, `.cpu cortex-m4`).
+    // rivet: verifies RQ-92-ADDSIMM
     #[test]
     fn thumb2_adds_subs_encode_their_immediate_1828() {
         let enc = ArmEncoder::new_thumb2();

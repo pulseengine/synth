@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-EMBEDPROT
 //! RQ-92-EMBEDPROT (#1811): `-b aarch64 --embedder-protects` — no per-access
 //! bounds check, the embedder's page protection is the enforcement — executed
 //! against kiln on unicorn AArch64 (cortex-a53).

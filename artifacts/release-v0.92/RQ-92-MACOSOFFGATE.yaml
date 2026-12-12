@@ -1,0 +1,35 @@
+artifacts:
+  - id: RQ-92-MACOSOFFGATE
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "Hosted macOS no longer gates merges, and a red or no-show files a tracking issue"
+    description: >
+      The two hosted macOS jobs shall run only from .github/workflows/macos.yml on push to main, nightly and dispatch, and a `report` job shall open or comment on the `macOS CI: hosted macOS job red or no-show` issue when either is red or cancelled, as checked by the `on:` block of .github/workflows/macos.yml listing only `push`, `schedule` and `workflow_dispatch`.
+    tags:
+      - line-process
+      - ci
+      - macos
+      - capacity
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#1062"
+      verification-track: manual
+      issue-scope: outlives
+      effect: confidence
+      done-when: "contains:.github/workflows/macos.yml:name: macOS red or no-show -> tracking issue"
+      landed: >
+        PR #1847 (3420f7ce) - #1062 - DELIVERED: owner decisions of 2026-12-10.
+        `aarch64-native-matrix` and `macho-host-link-native` moved from ci.yml
+        into macos.yml with byte-identical job bodies; the heaviest advisory
+        rust-cpu jobs moved off pull_request to nightly.yml. #1062 (CI
+        capacity) asks a wider question and stays open.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1847's green CI and
+        scripts/test_ci_pool_tripwire.py, not re-run for this record. Not
+        demonstrated: a report job run that opened or commented on the
+        tracking issue. RQ-92-MACOSCONC records the concurrent-report gap.

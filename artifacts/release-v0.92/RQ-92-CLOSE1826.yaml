@@ -1,0 +1,43 @@
+artifacts:
+  - id: RQ-92-CLOSE1826
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "AArch64 carries a 65536-page memory's size exactly"
+    description: >
+      The AArch64 backend shall report memory.size 65536 for a 65536-page
+      memory and admit an access at byte 0xFFFFFFFF, on the CLI path,
+      compile_module and --embedder-protects, as executed by
+      `crates/synth-oracle/tests/aarch64_memory_4gib_1826_oracle.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - aarch64
+      - memory
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1826"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/aarch64_memory_4gib_1826_oracle.rs:fn the_cli_object_is_sized_to_the_whole_4_gib_1826"
+      landed: "PR #1838 (7de0993c) - #1826 - merged after v0.91.0, ships in v0.92.0: memory 0's size is carried as u64 to the AArch64 backend."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `the_cli_object_is_sized_to_the_whole_4_gib_1826` ... ok. `ORACLE
+        aarch64 4gib-1826 compile_module: 27 cases match the spec on a
+        65536-page memory`; `ORACLE aarch64 4gib-1826 potency: a
+        one-byte-short limit fails 14 of 27 cases`; `ORACLE aarch64 4gib-1826
+        cli default: 27 cases match the spec on a 65536-page memory`; `ORACLE
+        aarch64 4gib-1826 embedder-protects: 27 cases match the spec on a
+        65536-page memory`

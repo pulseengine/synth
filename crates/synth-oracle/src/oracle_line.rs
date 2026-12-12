@@ -73,6 +73,7 @@ mod tests {
     /// Writers through the helper race threads printing to stdout; every line
     /// in the file must be whole, and there must be exactly as many as were
     /// written.
+    // rivet: verifies RQ-92-ORACLELINES
     #[test]
     fn concurrent_lines_land_whole() {
         const WRITERS: usize = 8;

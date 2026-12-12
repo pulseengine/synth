@@ -1,0 +1,33 @@
+artifacts:
+  - id: RQ-92-WASIP2
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "synth runs as a wasip2 component, byte-identical to native"
+    description: >
+      synth built for wasm32-wasip2 and run under wasmtime shall produce outputs and exit codes byte-identical to native synth over the repository corpus, as checked by workflow wasip2-self-host.yml step "Corpus differential, native vs wasmtime".
+    tags:
+      - line-process
+      - wasip2
+      - self-host
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: could
+      issue: "#1786"
+      verification-track: differential
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:.github/workflows/wasip2-self-host.yml:Corpus differential, native vs wasmtime"
+      landed: >
+        PR #1804 (5c92f5ea) - #1786 - DELIVERED: workflow wasip2-self-host.yml
+        builds synth natively and for wasm32-wasip2 with the same features and
+        compares every corpus output (279 inputs, 1395 runs at merge). #1786
+        asks for the path to run fused P3 stream modules; that is line-cpetig's
+        and stays open.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1804's green CI, not re-run for this
+        record. wasip2-self-host.yml runs on push and pull_request to main,
+        with a pinned, sha256-checked wasmtime install.

@@ -1,0 +1,40 @@
+artifacts:
+  - id: RQ-92-EMBEDPROT
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "AArch64 objects can hand the bounds obligation to an embedder's page protection, on record"
+    description: >
+      `synth compile -b aarch64 --embedder-protects` shall emit every linear-memory load and store as an unguarded access to exactly x28 + zext(address) + offset, as checked by `cargo test -p synth-oracle --features exec --test aarch64_embedder_protects_kiln_oracle`.
+    tags:
+      - line-reach
+      - reach
+      - aarch64
+      - gale
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1811"
+      verification-track: execution
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE aarch64-kiln embedder-protects:"
+      landed: >
+        PR #1827 (c840aef4) - #1811 - DELIVERED: `--embedder-protects` on
+        `-b aarch64` drops the per-access guard, the embedder's protection of
+        the 8 GiB + 6 B window above x28 is the trap, and the safety manifest
+        records `embedder-protects`, never `none`
+        (docs/embedder-abi-relocatable-aarch64.md). #1811 also asks for two
+        memories on AArch64 and x86-64 plans; those are not delivered and the
+        issue stays open.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1827's green CI, not re-run for this
+        record. Workflow oracle-kiln.yml, job oracle-kiln, pins
+        `ORACLE aarch64 embedder-protects: 10 OOB accesses fault at x28 +
+        zext(addr) + offset with nothing written; the default object traps on
+        all 10 (kiln agrees)` and the 22-step in-bounds agreement lines;
+        crates/synth-cli/tests/embedder_protects_1811.rs runs in the required
+        Test job.

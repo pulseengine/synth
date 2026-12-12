@@ -1,0 +1,61 @@
+artifacts:
+  - id: RQ-92-I64ARGS
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "An i64 call argument on ARM Thumb-2 is passed where base AAPCS puts it"
+    description: >
+      The ARM Thumb-2 backend shall pass each 64-bit argument of a direct call or a `call_indirect` where base AAPCS places it, as checked by `cargo test -p synth-oracle --features exec --test i64_call_args_1785`.
+    tags:
+      - line-cpetig
+      - reach
+      - selector
+      - cpetig
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1785"
+      verification-track: execution
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE i64-call-args-1785 call_indirect hosted:"
+      landed: >
+        PR #1791 (7aea43d1) and PR #1824 (2ff9639a) - #1785 - DELIVERED for
+        Thumb-2 direct calls and `call_indirect`: `call_arg_marshal` lays the
+        arguments out with `aapcs_param_layout` (even register pair, then an
+        8-aligned stack slot), and #1824 plumbs the per-type width table so
+        `call_indirect` uses the same plan. The issue's repro.wat compiles on
+        this tree (rc 0, `--cortex-m -b arm`, and `--relocatable -t
+        cortex-m7` / `-t cortex-r5`). #1785 stays open (outlives), residual
+        named: (1) the issue asks for rv32 too "where affected", and RV32
+        refuses the issue's repro (`unsupported wasm op for RV32 skeleton:
+        LocalGet(0)`, rc 1); (2) a `call_indirect` whose type has an f32/f64
+        param still declines #929; (3) a callee with an i64 register param
+        and i64 arithmetic can still be refused by its own prologue
+        (#518/#837); (4) the reporter's fused module still fails on #1798, so
+        it is not linkable from this record alone. A follow-up repair, PR #1793 (CALL10), is recorded
+        by RQ-92-CALL10.
+      verified-by: >
+        DELIVERED, evidence is merged PRs #1791 and #1824's green CI, not
+        re-run for this record. Workflow oracle-kiln.yml pins the five
+        `ORACLE i64-call-args-1785` lines: hosted 400 steps across 4 legs x 10
+        signatures with 200 host calls matched, self-contained 50 steps,
+        live-across-call 40 steps, call_indirect hosted 105 steps across 3
+        legs x 7 signatures, call_indirect self-contained 35 steps. Red first
+        per the PR bodies: every oracle module refused with #929 on main
+        d6fff037 and c0bd12a3. Potency per the PR bodies: swapping an i64's
+        register halves or stack words turns 160 + 20 / 272 + 34 (direct) and
+        72 + 24 / 21 + 7 (indirect) steps red. Re-run at planning on e9b4b726
+        (debug build 0.91.0): the issue's repro.wat compiles, rc 0. The
+        reporter's attached reproducer (com3.wasm + position-server3.wasm,
+        fused with meld 0.76.0 `--memory multi --handle-table single`,
+        validates, 69 functions) compiled with `--cortex-m` and with
+        `--relocatable -t cortex-m7`: 1 of 69 functions skipped, function `4`,
+        `register exhaustion: no free callee-saved register to hold a call
+        result while reloading a preserved param` (#1798), then #952, rc 1.
+        No #929 decline remains; on 0.91.0 the reporter saw 4 (`2`, `2$0`,
+        `func_68`, `func_99`). So the Thumb-2 half of the ask holds on the
+        reporter's own module, and that module stays unlinkable on #1798.

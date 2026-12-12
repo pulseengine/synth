@@ -1,0 +1,45 @@
+artifacts:
+  - id: RQ-92-WCETM4F
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "--emit-wcet on cortex-m4f bounds integer code as the Cortex-M4 class"
+    description: >
+      `synth compile --target cortex-m4f --emit-wcet` shall emit a sidecar equal to the `--target cortex-m4` sidecar for integer-only code and decline every FP instruction by name, as checked by `cargo test -p synth-cli --test wcet_bound_gate m4f_`.
+    tags:
+      - line-cpetig
+      - wcet
+      - cpetig
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1829"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-cli/tests/wcet_bound_gate.rs:fn m4f_sidecar_equals_m4_sidecar_for_integer_code_1829"
+      landed: >
+        PR #1833 (96298de1) - #1829 - DELIVERED: the issue's "real fix" (1).
+        `TargetSpec` carries `cortex_m: Option<CortexMVariant>`,
+        `wcet::wcet_core_key` maps the CPU to a name, and `sound_core_class`
+        prices `cortex-m4f` as the `cortex-m4` class. The bare
+        `thumbv7em-none-eabihf` triple, cortex-m7 and cortex-m7dp still
+        decline `unsupported-core`. Every FP instruction (and VPUSH/VPOP)
+        declines `unmodeled-op` with the op named. Pricing VFP instructions on
+        the M4F is the issue's optional "later step" and is not delivered.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1833's green CI, not re-run for this
+        record. crates/synth-cli/tests/wcet_bound_gate.rs runs in the required
+        Test job: `m4f_sidecar_equals_m4_sidecar_for_integer_code_1829`
+        (whole-sidecar equality with cortex-m4 on 4 fixtures x image and
+        relocatable), `m4f_float_ops_decline_by_name_1829`,
+        `m7dp_declines_unsupported_core_1829`,
+        `bare_eabihf_triple_declines_unsupported_core_1829`. Red first per the
+        PR body: the issue's `add` declined `unsupported-core` on main
+        c840aef4 and is bounded 14 on the branch. The six
+        wcet_phase{2..7} unicorn soundness scripts were run with
+        `-t cortex-m4f` and printed logs byte-identical to cortex-m4. claims.yaml
+        SYNTH-WCET-CYCLE-MODEL pins the three new sound-critical lines.

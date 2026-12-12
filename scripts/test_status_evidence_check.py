@@ -2759,5 +2759,140 @@ class EveryCountedFailureIsNamed(unittest.TestCase):
         )
 
 
+class R10AreaPrefix(unittest.TestCase):
+    """R10-area (v0.92). From v0.92 a delivery lands as `<area>: ...` with no
+    artifact id, and the window recognized none of 41 such commits. The shape
+    counts only when the COMMIT TOUCHES crates/: an area-prefixed docs or CI
+    commit is not a delivery, and the prefix alone must never make it one."""
+
+    def _fx(self, landed="PR #1791 - DELIVERED"):
+        fx = Fixture()
+        fx.raw("release-v0.92/_release.yaml", "# comments only\n")
+        fx.release("release-v0.92/RQ-92-I64ARGS.yaml", [art(
+            "RQ-92-I64ARGS", "implemented",
+            {"done-when": "manual:2027-03-31 x", "landed": landed,
+             "verified-by": "DELIVERED. executed", "issue-scope": "closes"},
+            issue="#1785")])
+        return fx
+
+    @staticmethod
+    def _w(subject, touches):
+        return sec.WindowSubject(subject, touches)
+
+    def test_planted_delivery_counts_and_is_attributed(self):
+        fx = self._fx()
+        r = fx.run([], window=[self._w(
+            "ARM: marshal i64 call arguments in AAPCS register pairs (#1791)",
+            True)])
+        self.assertEqual((r[8], r[9]), (1, 1), fails(r))
+        self.assertEqual([f for f in fails(r) if "R10" in f], [])
+
+    def test_planted_non_delivery_does_not_count(self):
+        # The same area shape on a commit that touches no crate: docs, CI.
+        fx = self._fx()
+        r = fx.run([], window=[
+            self._w("docs: first tested snippets (#1820)", False),
+            self._w("ARM: reword the embedder ABI page (#1999)", False),
+            self._w("ci: pin every third-party action (#1779)", False)])
+        self.assertEqual((r[8], r[9]), (0, 0), fails(r))
+        self.assertEqual([f for f in fails(r) if "R10" in f], [])
+
+    def test_prefix_without_a_diff_never_counts(self):
+        # A plain str (a fixture, a --subjects-file replay) has no diff
+        # behind it. The wording alone must not make a delivery.
+        fx = self._fx()
+        r = fx.run([], window=["ARM: marshal i64 call arguments (#1791)"])
+        self.assertEqual((r[8], r[9]), (0, 0), fails(r))
+
+    def test_unattributed_delivery_reds(self):
+        fx = self._fx()
+        r = fx.run([], window=[self._w(
+            "aarch64: lower memory.copy and memory.fill (#1805)", True)])
+        self.assertEqual((r[8], r[9]), (1, 0), fails(r))
+        self.assertTrue(has(r, "R10-area"), fails(r))
+        self.assertTrue(has(r, "#1805"), fails(r))
+
+    def test_attribution_by_issue_number_in_the_subject(self):
+        fx = self._fx(landed="PR #1 - DELIVERED")
+        r = fx.run([], window=[self._w(
+            "RV32 reach: i64 call arguments, the #1785 shape (#1900)", True)])
+        self.assertEqual((r[8], r[9]), (1, 1), fails(r))
+
+    def test_the_shape_is_an_area_not_any_sentence_with_a_colon(self):
+        m = sec.AREA_SUBJECT.match
+        for yes in ("ARM: x", "aarch64: x", "RV32: x", "thumb2: x",
+                    "x86-64: x", "relocatable: x", "P3-BUILTINS I4: x",
+                    "ARMv6-M (Cortex-M0/M0+): x", "RV32 reach: x"):
+            self.assertTrue(m(yes), yes)
+        for no in ("Wrong-code census, re-measured on main: 0 of 40",
+                   "v0.92 wrong-code batch 2: RV32 wide locals",
+                   "Validate every input module before it is decoded",
+                   "chore(deps): bump clap", "fix(#1040): x",
+                   "Revert \"ARM: x\"", ": x"):
+            self.assertFalse(m(no), no)
+
+    def test_conventional_and_lane_subjects_keep_their_own_rules(self):
+        # A process-typed conventional subject that touches crates/ is still
+        # not a delivery, and a lane subject is still judged as a lane.
+        fx = self._fx()
+        r = fx.run([], window=[
+            self._w("chore(deps): bump ordeal from 0.37.0 to 0.38.0 (#1808)",
+                    True),
+            self._w("v0.92 I64ARGS (#1785): pairs (#1791)", True)])
+        self.assertEqual((r[8], r[9]), (1, 1), fails(r))
+        self.assertEqual([f for f in fails(r) if "R10" in f], [])
+
+    def test_the_shape_is_not_read_from_a_window_before_v0_92(self):
+        # The same two commits in a v0.91 window (derived, so it carries its
+        # version) count nothing: v0.91's records predate the rule.
+        fx = Fixture()
+        fx.raw("release-v0.91/_release.yaml", "# comments only\n")
+        fx.release("release-v0.91/RQ-91-X.yaml", [art(
+            "RQ-91-X", "implemented",
+            {"done-when": "manual:2027-03-31 x", "landed": "PR #1 - DELIVERED",
+             "verified-by": "DELIVERED. executed", "issue-scope": "closes"})])
+        fx.git("init", "-q", "-b", "main")
+        fx.evidence("README.md", "seed\n")
+        fx.git("add", "-A")
+        fx.git("commit", "-q", "-m", "seed")
+        fx.git("tag", "v0.90.0")
+        fx.evidence("crates/synth-x/src/lib.rs", "// code\n")
+        fx.git("add", "-A")
+        fx.git("commit", "-q", "-m", "ARM: an unattributed delivery (#1750)")
+        r = check(fx.root, RELEASE_GLOB, [], 0)
+        self.assertEqual(r[10], "v0.90.0", fails(r))
+        self.assertEqual((r[8], r[9]), (0, 0), fails(r))
+        self.assertEqual([f for f in fails(r) if "R10" in f], [])
+
+    def test_the_window_reads_the_diff_from_git(self):
+        # The flag is DERIVED from the commit, in a real repository: two
+        # area-prefixed commits, one touching crates/ and one touching docs/.
+        fx = self._fx()
+        fx.git("init", "-q", "-b", "main")
+        fx.evidence("README.md", "seed\n")
+        fx.git("add", "-A")
+        fx.git("commit", "-q", "-m", "seed")
+        fx.git("tag", "v0.91.0")
+        fx.evidence("docs/abi.md", "words\n")
+        fx.git("add", "-A")
+        fx.git("commit", "-q", "-m", "ARM: reword the embedder ABI page (#1999)")
+        fx.evidence("crates/synth-x/src/lib.rs", "// code\n")
+        fx.git("add", "-A")
+        fx.git("commit", "-q", "-m",
+               "ARM: marshal i64 call arguments in register pairs (#1791)")
+        tag, subjects = release_window_subjects(fx.root, (0, 92))
+        self.assertEqual(tag, "v0.91.0")
+        self.assertEqual(
+            [(str(x), x.touches_crates) for x in subjects],
+            [("ARM: marshal i64 call arguments in register pairs (#1791)", True),
+             ("ARM: reword the embedder ABI page (#1999)", False)])
+        r = check(fx.root, RELEASE_GLOB, [], 0, window_subjects=subjects)
+        self.assertEqual((r[8], r[9]), (1, 1), fails(r))
+        # And derived end to end, as CI runs it: the v0.92 window is judged.
+        r = check(fx.root, RELEASE_GLOB, [], 0)
+        self.assertEqual(r[10], "v0.91.0", fails(r))
+        self.assertEqual((r[8], r[9]), (1, 1), fails(r))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

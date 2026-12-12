@@ -1,0 +1,88 @@
+# v0.94 DRAFT scope — recorded in the v0.92 planning PR. Same rules as
+# planning-v0.93-draft.yaml: no `release:` field, outside release-v*/, the file
+# NAME dates every record, nothing here is in a close set. Moved into
+# artifacts/release-v0.94/ by the v0.94 planning PR.
+#
+# THEME: silicon as a routine, and the allocator. What v0.93 makes repeatable on
+# one board per family becomes a per-release row; the next large performance lever
+# the North Star names (the allocator cost model) starts.
+#
+# Format: rivet generic-yaml
+
+artifacts:
+  - id: RQ-94-SILICONROWS
+    type: system-req
+    status: draft
+    title: "Every release's target record carries a digest-bound silicon row for Cortex-M4, M7, M0+ and RV32"
+    description: >
+      The target record of a tagged release shall carry, for cortex-m4, cortex-m7dp, cortex-m0plus and esp32c3, a partner silicon run bound to the image digest built by that tagged compiler, or read fail for that row.
+    tags: [north-star-o1, hardware, line-hardware, draft-v0.94]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      verification-track: manual
+
+  - id: RQ-94-M0DOOR
+    type: system-req
+    status: draft
+    title: "wohl's door engine compiles for cortex-m0plus: i64, linear memory and globals"
+    description: >
+      synth shall lower i64 ops, linear-memory access and globals on ARMv6-M so that wohl's door engine compiles whole for cortex-m0plus and executes equal to the reference on the Cortex-M0 model.
+    tags: [armv6m, wohl, line-reach, draft-v0.94]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1301"
+      verification-track: execution
+
+  - id: RQ-94-RACOST
+    type: system-req
+    status: draft
+    title: "The register allocator prices a frame reload above a register copy (VCR-DEC-001)"
+    description: >
+      The allocator's cost model shall price a 4-byte frame reload above a 2-byte register copy, verified byte-for-byte by the frozen-fixture differentials and by a lower cycle count on the benchmark ratchet.
+    tags: [perf, regalloc, vcr, line-perf, draft-v0.94]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: should
+      issue: "#1433"
+      verification-track: execution
+
+  - id: RQ-94-A64TV
+    type: system-req
+    status: draft
+    title: "SMT translation validation covers the AArch64 integer lowering"
+    description: >
+      synth-verify shall validate the AArch64 lowering of every i32 and i64 integer op against its wasm semantics with ordeal, and a planted wrong lowering shall fail validation.
+    tags: [north-star-o3, smt, aarch64, line-verify, draft-v0.94]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: could
+      verification-track: formal
+
+  - id: RQ-94-M7WCET
+    type: system-req
+    status: draft
+    title: "DECISION: how the Cortex-M7 row reports timing without a sound cycle model"
+    description: >
+      The owner shall decide between stating the Cortex-M7 WCET field as absent, funding a sound model for a restricted M7 configuration, or reporting a measured figure under a name that never appears in the WCET field, and the decision shall be recorded before v0.94 is planned.
+    tags: [wcet, cortex-m7, decision, line-verify, draft-v0.94]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      verification-track: manual

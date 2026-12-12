@@ -184,6 +184,7 @@ fn legacy_compile(wat: &Path, out: &Path, flags: &[&str]) -> Command {
 /// RED-FIRST (I1): both legacy imports unreferenced. On d8fc1b3f this refused
 /// with `STREAM_NEW_DECLINE`; it must now compile, and the object must carry
 /// NO symbol and NO relocation for either legacy import.
+// rivet: verifies RQ-92-P3ASYNC
 #[test]
 fn dead_legacy_async_imports_are_accepted_and_emit_no_symbol() {
     use object::{Object, ObjectSection, ObjectSymbol};

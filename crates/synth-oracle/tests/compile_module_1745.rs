@@ -340,6 +340,7 @@ fn a64_legs() -> Vec<(&'static str, CompileConfig)> {
     ]
 }
 
+// rivet: verifies RQ-92-CLOSE1745
 #[test]
 fn a64_compile_module_agrees_with_kiln_1745() {
     let (agree, total, bad) = sweep_a64("a64-compile_module", &a64_legs(), a64_module);

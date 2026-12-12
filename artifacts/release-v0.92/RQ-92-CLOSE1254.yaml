@@ -1,0 +1,37 @@
+artifacts:
+  - id: RQ-92-CLOSE1254
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "RV32 lowers memarg offsets past the 12-bit immediate"
+    description: >
+      The RV32 backend shall lower a load or store whose memarg offset leaves
+      the signed 12-bit immediate, under none, software and mask bounds, as
+      executed against kiln by `rv32_memarg_offsets_past_imm12_1254` in
+      `crates/synth-oracle/tests/rv32_reach_oracle.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - riscv
+      - reach
+      - gale
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1254"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/rv32_reach_oracle.rs:fn rv32_memarg_offsets_past_imm12_1254"
+      landed: "PR #1796 (d8fc1b3f) - #1254 - merged after v0.91.0, ships in v0.92.0: `emit_mem_base` materialises the sign-corrected upper part of a large offset."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `rv32_memarg_offsets_past_imm12_1254` ... ok. `ORACLE rv32-reach-1254:
+        1771 cases agree across 3 bounds modes`

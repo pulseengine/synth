@@ -1,0 +1,38 @@
+artifacts:
+  - id: RQ-92-CIWASMTIME
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "Every CI wasmtime oracle install names one pinned version"
+    description: >
+      Every `pip install` of wasmtime in .github/workflows shall name `wasmtime==50.0.1` and the macOS native matrix shall install the sha256-checked upstream v50.0.1 CLI, as checked by `grep -rnE "pip3? install[^#]*\bwasmtime\b" .github/workflows | grep -vc "wasmtime=="` printing 0.
+    tags:
+      - line-process
+      - ci
+      - oracle
+      - reproducibility
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#1062"
+      verification-track: manual
+      effect: confidence
+      done-when: >
+        manual:2027-01-31 the grep in the description prints 0 on main and
+        .github/workflows/macos.yml no longer installs wasmtime from brew.
+        Prepared on local branch ci-pin-wasmtime, commit 63fa42c5 (31 pip
+        installs pinned to 50.0.1, the macOS job's CLI from the v50.0.1
+        aarch64-macos archive checked against its published sha256). That
+        commit is based on 87e5329a, before PR #1847 moved the macOS jobs
+        into macos.yml, so it needs a rebase before it can land.
+      verified-by: >
+        PENDING. Refuting commands run on this tree (e9b4b726, 2026-12-11):
+        the description's grep prints 31 (unpinned pip installs); the pinned
+        installs are 6, all `wasmtime==50.0.1`;
+        `grep -rn "brew install.*wasmtime" .github/workflows` exit 0,
+        macos.yml:65 `brew install wasm-tools wasmtime llvm`. No issue tracks
+        oracle-version pinning; #1062 (CI) is the nearest open one and is not
+        closed by this record.

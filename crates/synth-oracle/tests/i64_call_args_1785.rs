@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-I64ARGS
 //! Refs #1785, #929: a 64-bit (i64) CALL ARGUMENT on ARM Cortex-M is passed
 //! where base AAPCS puts it, and synth's caller and synth's callee agree.
 //!
@@ -413,6 +414,7 @@ const LIVE_ACROSS_WAT: &str = r#"
         (call $g (i32.wrap_i64 (i64.sub (local.get 0) (i64.const 1)))))))))
 "#;
 
+// rivet: verifies RQ-92-CLOSE1789
 #[test]
 fn i64_operand_live_across_call_1785() {
     let mut steps: Vec<(&str, Vec<WasmValue>)> = Vec::new();

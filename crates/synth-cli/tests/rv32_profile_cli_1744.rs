@@ -91,6 +91,7 @@ fn e_flags_follow_the_profile_on_every_cli_path() {
     }
 }
 
+// rivet: verifies RQ-92-CLOSE1744
 #[test]
 fn rv32i_refuses_mul_and_rv32im_accepts_it() {
     let dir = workdir("mul");

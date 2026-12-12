@@ -1,0 +1,50 @@
+artifacts:
+  - id: RQ-92-WDGTHIN
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "ARMv6-M lowers direct calls and its embedder check refuses an ARMv7-M boot shim (support level 2)"
+    description: >
+      `synth compile --target cortex-m0plus --relocatable` shall lower direct calls to module functions and to function imports with at most four argument words as ARMv6-M code that agrees with kiln on the Cortex-M0 model, as checked by `cargo test -p synth-oracle --features exec --test armv6m_call_oracle`.
+    tags:
+      - line-reach
+      - reach
+      - armv6m
+      - gale
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1301"
+      verification-track: execution
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:.github/workflows/oracle-kiln.yml:ORACLE armv6m-call decode:"
+      landed: >
+        PR #1788 (68747c8a) and PR #1790 (064b3ed6) - #1301 - DELIVERED AS
+        NARROWED. #1788 is the ARMv6-M i32 core and structured control flow
+        that the v0.91 record RQ-91-M0I32 already calls DELIVERED; the v0.91.0
+        tag tree has no armv6m_i32_oracle.rs, so this is where it reached main.
+        #1790 adds direct calls (`bl`), default flags compiling to the
+        relocatable object byte-identically, and `verify-embedder --target
+        cortex-m0` refusing a v7-encoded boot shim; support_level_check moves
+        cortex-m0/m0plus to L2. NOT DELIVERED, moved to v0.93: the draft goal
+        that `synth compile gust_wdg_thin.loom.wasm --target cortex-m0plus
+        --relocatable --all-exports` exits 0 whole, checked in CI. That module
+        is gale's and is not in this repository; no fixture or test compiles
+        it. PR #1790's body records one local run (13 of 13 functions, 768
+        bytes of .text, all ARMv6-M, 14 exports agreeing with kiln over 1488
+        steps with table, element and data sections stripped); a local run is
+        not a CI oracle.
+      verified-by: >
+        DELIVERED AS NARROWED, evidence is merged PRs #1788 and #1790's green CI,
+        not re-run for this record. Workflow oracle-kiln.yml, job oracle-kiln,
+        pins `ORACLE armv6m-call: 484 steps agree on the Cortex-M0 model across
+        2 targets, 638 host calls matched`, `ORACLE armv6m-call decode: 594
+        halfwords, all ARMv6-M, 54 BL` and the armv6m-i32 lines
+        (`19412 cases agree on the Cortex-M0 model`).
+        crates/synth-cli/tests/verify_embedder_armv6m_1741.rs and
+        armv6m_decline_1741.rs run in the required Test job. Whole-module
+        wdg-thin is unverified (see landed).

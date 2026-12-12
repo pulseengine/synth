@@ -1,0 +1,41 @@
+artifacts:
+  - id: RQ-92-CIPINS
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "Every CI input is pinned: lockfiles, action SHAs, toolchains, wasm-tools"
+    description: >
+      CI shall build from committed, checked lockfiles (root and fuzz Cargo.lock, MODULE.bazel.lock under `--lockfile_mode=error`) and pinned tool sources, as checked by the lockfiles.yml steps `python3 scripts/lockfile_check.py freshness`, `audit` and `bazel`.
+    tags:
+      - line-process
+      - ci
+      - supply-chain
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      issue: "#1777"
+      verification-track: automated
+      issue-scope: closes
+      effect: confidence
+      done-when: "contains:.github/workflows/lockfiles.yml:scripts/lockfile_check.py audit"
+      landed: >
+        Six merged PRs, no tracking issue filed (the `issue:` field names the
+        first PR for that reason). PR #1777 (5a8b01b1): fuzz/Cargo.lock
+        committed, every committed Cargo.lock checked and audited, Bazel with
+        `--lockfile_mode=error`, workflow lockfiles.yml. PR #1779 (79256e1c):
+        every third-party action pinned to a 40-hex commit with a version
+        comment. PR #1794 (043aba8a): every dtolnay/rust-toolchain step pinned
+        to master df2a88e9 with an explicit `toolchain:`. PR #1795 (f6b2b3a4)
+        and PR #1797 (592167f3): grouped monthly Dependabot and the copyable
+        verify-only `.github/actions/lock-check-bazel`. PR #1852 (801e947f):
+        the 5 apt installs of wabt replaced by `.github/actions/wasm-tools`,
+        varve 0.48.3, fail-closed on `wasm-tools 1.264.0`.
+      verified-by: >
+        DELIVERED, evidence is the six merged PRs' green CI, not re-run for
+        this record. lockfiles.yml runs on push, pull_request and merge_group
+        with steps `scripts/lockfile_check.py freshness`, `audit` and `bazel`;
+        `.github/actions/wasm-tools/action.yml` asserts
+        `^wasm-tools 1\.264\.0 ` before any oracle runs.

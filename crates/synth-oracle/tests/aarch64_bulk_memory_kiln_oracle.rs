@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-A64BULKMEM
 //! v0.92 plan B (steps 0+1): `memory.copy` and `memory.fill` on AArch64,
 //! against kiln, with linear memory compared after EVERY step.
 //!

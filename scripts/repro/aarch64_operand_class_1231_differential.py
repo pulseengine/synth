@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # ci-status: wired
 # ci-checks: compiles >= 3
+# rivet: verifies RQ-92-CLOSE1231
 """RQ-66-UNWATCHED (#1231): the AArch64 selector confuses operand CLASSES —
 "local.set: expected GP operand, got FP" — because its home-slot model
 treats every local as GP-class, so an FP-typed local cannot be homed.

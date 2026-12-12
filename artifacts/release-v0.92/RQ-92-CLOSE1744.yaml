@@ -1,0 +1,46 @@
+artifacts:
+  - id: RQ-92-CLOSE1744
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "RV32 --target constrains the ISA and e_flags"
+    description: >
+      synth compile -b riscv shall refuse an M lowering under `--target rv32i`
+      and set EF_RISCV_RVC iff the profile has C, as checked by
+      `rv32i_refuses_mul_and_rv32im_accepts_it` and
+      `e_flags_follow_the_profile_on_every_cli_path` in
+      `crates/synth-cli/tests/rv32_profile_cli_1744.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - riscv
+      - isa
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1744"
+      verification-track: structural
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-cli/tests/rv32_profile_cli_1744.rs:fn rv32i_refuses_mul_and_rv32im_accepts_it"
+      landed: "PR #1792 (0efe82af) - #1744 - merged after v0.91.0 (2026-11-25), ships in v0.92.0. Its record RQ-91-RV32ISA says `release: v0.91` and `closes`, but the commit is not in the v0.91.0 tag, so that record could not close #1744; this one does."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok. Re-run
+        2026-12-12 on this tree (e9b4b726, binary
+        /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from it):
+        `cargo test -p synth-cli --test rv32_profile_cli_1744` (batched with
+        the other synth-cli proving tests) exit 0:
+        `rv32i_refuses_mul_and_rv32im_accepts_it` ... ok.
+        `e_flags_follow_the_profile_on_every_cli_path` ... ok. Census row
+        `measured::measured_rows_hold_their_status` printed `#1744:
+        NOW-DECLINES`; summary `WRONG-CODE CENSUS: 34 rows measured: 0
+        LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES; 6 rows cited`.

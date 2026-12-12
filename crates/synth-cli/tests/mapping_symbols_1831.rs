@@ -1,3 +1,4 @@
+// rivet: verifies RQ-92-CLOSE1831
 //! #1831 — AAELF32 mapping symbols (`$t` Thumb, `$a` A32, `$d` data) on every
 //! ARM ELF synth writes, checked on a LINKED image.
 //!

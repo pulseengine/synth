@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# rivet: verifies RQ-92-CLOSE1819
 # docs_snippets.sh — run every docs snippet and compare it with its expected
 # output (docs-contribution skill: a snippet is `tested` when the owning repo's
 # CI runs it and fails on a difference).

@@ -346,6 +346,7 @@ fn steps_1758() -> Vec<Step> {
     ]
 }
 
+// rivet: verifies RQ-92-CLOSE1696
 #[test]
 fn value_live_across_an_import_call_1696() {
     let (mut total, mut red) = ((0, 0), Vec::new());
@@ -371,6 +372,7 @@ fn value_live_across_an_import_call_1696() {
     assert_eq!(total, (60, 60));
 }
 
+// rivet: verifies RQ-92-CLOSE1755
 #[test]
 fn import_arguments_reach_r0_r3_1755() {
     let (mut total, mut red) = ((0, 0), Vec::new());
@@ -396,6 +398,7 @@ fn import_arguments_reach_r0_r3_1755() {
     assert_eq!(total, (63, 78));
 }
 
+// rivet: verifies RQ-92-CLOSE1699
 #[test]
 fn no_dispatch_fallback_1699() {
     let (mut total, mut red) = ((0, 0), Vec::new());
@@ -455,6 +458,7 @@ fn no_dispatch_fallback_1699() {
     assert_eq!(total, (33, 33));
 }
 
+// rivet: verifies RQ-92-CLOSE1758
 #[test]
 fn one_linear_memory_model_per_object_1758() {
     let (mut total, mut red) = ((0, 0), Vec::new());

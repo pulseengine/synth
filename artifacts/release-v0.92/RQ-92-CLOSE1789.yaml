@@ -1,0 +1,42 @@
+artifacts:
+  - id: RQ-92-CLOSE1789
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "An ARM reload never lands on a call's i64 result"
+    description: >
+      The ARM direct selector shall reload a spilled operand into registers
+      the consuming op has not already popped, so an i64 call result survives,
+      as executed against kiln by `i64_operand_live_across_call_1785` in
+      `crates/synth-oracle/tests/i64_call_args_1785.rs`.
+    tags:
+      - line-closeset
+      - closeset
+      - wrong-code
+      - selector
+      - spill
+      - bug
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1789"
+      verification-track: execution
+      issue-scope: closes
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/i64_call_args_1785.rs:fn i64_operand_live_across_call_1785"
+      landed: "PR #1791 (7aea43d1) - #1789 - merged after v0.91.0, ships in v0.92.0: a reload avoids the registers the op already popped (landed with the #1785 i64 call-argument lane)."
+      verified-by: >
+        DELIVERED, re-verified. Re-run 2026-12-12 on this tree (e9b4b726,
+        binary /Volumes/Work/synth-targets/tgt-v092plan/debug/synth built from
+        it): `ORACLE_LINES_FILE=... SYNTH=<tree binary> cargo test -p
+        synth-oracle --features exec -- --nocapture` (the oracle-kiln
+        invocation) exit 0, 39 of 39 `test result:` lines ok.
+        `i64_operand_live_across_call_1785` ... ok. Census row
+        `measured::measured_rows_hold_their_status` printed `#1789: FIXED` (5
+        calls, 5 agree, 0 wrong, 0 declined); summary `WRONG-CODE CENSUS: 34
+        rows measured: 0 LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES; 6 rows cited`.
+        `ORACLE i64-call-args-1785 live-across-call: 40 steps agree across 4
+        legs`

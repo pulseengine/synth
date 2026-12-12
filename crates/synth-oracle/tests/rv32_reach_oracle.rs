@@ -294,6 +294,7 @@ fn mem_args(op: &MemOp, addr: u32, k: u32) -> Vec<WasmValue> {
     }
 }
 
+// rivet: verifies RQ-92-CLOSE1254
 #[test]
 fn rv32_memarg_offsets_past_imm12_1254() {
     let cfg = EmuConfig::new(Cpu::Rv32Imac);
@@ -501,6 +502,7 @@ const CALL_VECTORS: &[u32] = &[
     0xDEAD_BEEF,
 ];
 
+// rivet: verifies RQ-92-CLOSE1724
 #[test]
 fn rv32_call_in_frame_with_survivors_1724() {
     let (wasm, names) = call_module();

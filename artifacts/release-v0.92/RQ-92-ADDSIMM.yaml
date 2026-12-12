@@ -1,0 +1,36 @@
+artifacts:
+  - id: RQ-92-ADDSIMM
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "Thumb-2 ADDS/SUBS encode their immediate operand"
+    description: >
+      The Thumb-2 encoder shall encode the immediate operand of a flag-setting ADDS or SUBS instead of #0, as checked by `cargo test -p synth-backend --lib thumb2_adds_subs_encode_their_immediate_1828`.
+    tags:
+      - line-wrongcode
+      - wrong-code
+      - encoder
+      - thumb2
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#242"
+      verification-track: unit-test
+      issue-scope: outlives
+      effect: confidence
+      done-when: "contains:crates/synth-backend/src/arm_encoder.rs:fn thumb2_adds_subs_encode_their_immediate_1828"
+      landed: >
+        PR #1841 (e47aba4d) - #1828 - DELIVERED: `flag_setting_imm` in
+        crates/synth-backend/src/arm_encoder.rs encodes the ADDS/SUBS
+        immediate. PR #1841 records this as a latent encoder defect, not a
+        shipped miscompile: no selector on main emitted the immediate form. It
+        is the encoder half of #1828; the word-wise memory.copy/memory.fill
+        lowering that uses it is RQ-92-BULKWORD, which carries #1828.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1841's green CI, not re-run for this
+        record. Unit test `thumb2_adds_subs_encode_their_immediate_1828` runs
+        in the required Test job (`cargo test --workspace`);
+        docs/status/mutation_survey.json was re-anchored in the same PR.

@@ -387,6 +387,7 @@ fn cases() -> Vec<(&'static str, Vec<WasmValue>)> {
     c
 }
 
+// rivet: verifies RQ-92-CLOSE1803
 #[test]
 fn rv32_local_home_redefinition_matches_kiln_ra003() {
     let wasm = module();

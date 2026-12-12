@@ -1,0 +1,39 @@
+artifacts:
+  - id: RQ-92-A64DATASEG
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "AArch64 objects initialise memory 0's active data segments through __synth_init_memory"
+    description: >
+      The AArch64 backend shall ship memory 0's active data segments inside a `__synth_init_memory(base)` entry that writes them at x0 + offset, and refuse a segment past memory 0's initial size, as executed against kiln by `cargo test -p synth-oracle --features exec --test aarch64_data_segments_kiln_oracle`.
+    tags:
+      - line-reach
+      - reach
+      - aarch64
+      - data-segments
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      issue: "#1741"
+      verification-track: execution
+      issue-scope: outlives
+      effect: behaviour
+      done-when: "contains:crates/synth-oracle/tests/aarch64_data_segments_kiln_oracle.rs:__synth_init_memory"
+      landed: >
+        PR #1812 (078ccd57) - #1741 - DELIVERED: memory 0's active segments
+        ship in the RV32 `.wasm_data` record format inside
+        `__synth_init_memory(base)`; `data_init::plan` reads the emitted body
+        back and hard-errors on a served/runtime disagreement; a segment past
+        the initial size is refused by name. Passive segments, `memory.init`
+        and `data.drop` stay declines. #1741 asks for every backend's support
+        levels and stays open.
+      verified-by: >
+        DELIVERED, evidence is merged PR #1812's green CI, not re-run for this
+        record. Workflow oracle-kiln.yml, job oracle-kiln, pins
+        `ORACLE aarch64-kiln data-segments: 8615 steps agree across 5 probes,
+        each after __synth_init_memory on zeroed memory`. The refusal half is
+        crates/synth-cli/tests/aarch64_data_segments_851.rs, run by the
+        required Test job.

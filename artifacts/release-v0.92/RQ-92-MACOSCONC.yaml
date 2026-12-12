@@ -1,0 +1,33 @@
+artifacts:
+  - id: RQ-92-MACOSCONC
+    type: system-req
+    release: v0.92
+    status: proposed
+    title: "Concurrent macOS reports cannot open two tracking issues"
+    description: >
+      The `report` job of .github/workflows/macos.yml shall run in a job-level concurrency group shared by every run of the workflow with `cancel-in-progress: false`, so two red runs comment on one tracking issue instead of each opening one, as checked by `grep -n "group: macos-report" .github/workflows/macos.yml`.
+    tags:
+      - line-process
+      - ci
+      - macos
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: could
+      issue: "#1062"
+      verification-track: manual
+      effect: confidence
+      done-when: "contains:.github/workflows/macos.yml:group: macos-report"
+      verified-by: >
+        PENDING. Refuting command run on this tree (e9b4b726, 2026-12-11):
+        `grep -n "group: macos-report" .github/workflows/macos.yml` exit 1.
+        The only concurrency key in macos.yml is the workflow-level
+        `group: ${{ github.workflow }}-${{ github.sha }}` (line 32), which is
+        per commit, so a push run and a nightly run on different commits run
+        their `report` jobs in parallel; each lists open issues by title and
+        calls `gh issue create` when it finds none. A job-level group also
+        keeps at most one PENDING report, so a third concurrent report is
+        replaced; that is acceptable for a comment-or-create step. Delivering
+        this does not close #1062.

@@ -1,3 +1,4 @@
+# rivet: verifies RQ-92-RIVETYAML
 """Read YAML through `rivet yaml to-json` — the gates' only YAML reader.
 
 The gates used PyYAML. PyYAML keeps the LAST value of a duplicate key

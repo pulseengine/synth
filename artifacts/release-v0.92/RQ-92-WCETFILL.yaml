@@ -1,0 +1,34 @@
+artifacts:
+  - id: RQ-92-WCETFILL
+    type: system-req
+    release: v0.92
+    status: implemented
+    title: "--emit-wcet bounds synth's own memory.fill loops without a hint"
+    description: >
+      `synth compile --emit-wcet` shall bound the register-counter `memory.fill` byte loop synth emits at len/step trips from any entry state, without a hint, as checked against unicorn by `scripts/repro/wcet_phase8_1846_fill_soundness.py` and by `cargo test -p synth-cli --test wcet_bound_gate`.
+    tags:
+      - line-reach
+      - wcet
+      - track-d
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1846"
+      verification-track: execution
+      effect: behaviour
+      done-when: "contains:crates/synth-backend/src/wcet_loops.rs:Sym::Lin"
+      issue-scope: outlives
+      landed: "v0.92 WCETFILL - #1846 - DELIVERED in part: PR #1853 (e8f69607) proves synth's own register-counter memory.fill loops from a linear form over unknown register values (Sym::Lin) and admits forward control flow outside loops with a sound path join. On gale's fixture 12 of the 28 loops #1846 names are proven; the other 16 still decline, so #1846 stays open."
+      verified-by: >
+        DELIVERED, execution-verified. Evidence is merged PR #1853's green CI
+        (repro-sweep-wcet job: `wcet_phase8_1846_fill_soundness.py`, PASS
+        line grep-pinned, 6978 emulations; required Test job runs
+        `wcet_bound_gate`). Re-run locally on the merged tree 7c959751 before
+        the PR: wcet_bound_gate 10 passed, synth-backend 637 passed,
+        frozen_codegen_bytes 70 passed, the phase-8 oracle exit 0 with its
+        exact PASS line. Residual: 16 of #1846's 28 loops still decline
+        `loop` / `hint-unverifiable-induction`; the parameter-dependent shapes
+        need FEAT-036 ranges from scry (#1846 ask 1).
