@@ -142,18 +142,26 @@ in the documents the entry cites, not on this page.
 
 ### `SYNTH_OUTLINE_TRAPS`
 
-- **Read by:** `synth-backend`, `arm_backend::compile_wasm_to_arm`.
+- **Read by:** `synth-backend`, `arm_backend::compile_wasm_to_arm`;
+  `synth-backend-riscv`, `trap_layout::enabled` (both selection runs in
+  `backend.rs`).
 - **Grammar:** presence (`var_os(..).is_some()`).
-- **Unset:** every inline trap guard keeps its `B<c> +0; UDF` shape, so the
-  in-range path branches over the trap.
-- **Effect:** PROTOTYPE (#1856). On ARMv7-M Thumb-2, each `B<c> +0; UDF` pair
-  becomes `B<!c>` to a `UDF` moved after the function's last instruction (one
-  per guard), so the in-range path falls through a not-taken branch. The
-  pass first turns every positional branch of the function into a label
-  branch; if any does not resolve to one instruction start, the function is
-  left unchanged. ARMv6-M and A32 are not rewritten.
-- **Emitted bytes:** yes (Thumb-2 only).
-- **Also documented:** `outline_trap_guards` in `arm_backend.rs`.
+- **Unset:** every inline trap guard keeps its shape, so the in-range path
+  takes a branch (ARM `B<c> +0; UDF`, RV32 `b<c> Lok; ebreak`) or a jump
+  (RV32 bounds guard `bltu ..., Lt; j Lok; Lt: ebreak`).
+- **Effect:** PROTOTYPE (#1856). Each guard's trap moves after the
+  function's last instruction (one per guard), so the in-range path falls
+  through a not-taken branch.
+  - **ARM:** ARMv7-M Thumb-2 only. The pass first turns every positional
+    branch of the function into a label branch; if any does not resolve to
+    one instruction start, the function is left unchanged. ARMv6-M and A32
+    are not rewritten.
+  - **RV32:** the bounds guard also loses its `j`. A guard whose trap might
+    land beyond B-type reach (+4094 B) stays inline.
+  - **AArch64:** not rewritten.
+- **Emitted bytes:** yes (ARM Thumb-2 and RV32).
+- **Also documented:** `outline_trap_guards` in `arm_backend.rs`, and
+  `synth-backend-riscv/src/trap_layout.rs`.
 
 ### `SYNTH_NO_CMP_SELECT_FUSE`
 
