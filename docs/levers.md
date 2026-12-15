@@ -83,6 +83,7 @@ changes its behaviour, can change the compiled output.
 | `SYNTH_NO_LOCAL_PROMOTE` | default-on optimisation opt-out | yes |
 | `SYNTH_NO_NZCV_VERIFY` | default-on check opt-out | no, except that it lets through a stream the check would have refused |
 | `SYNTH_NO_STACK_FWD` | default-on optimisation opt-out | yes |
+| `SYNTH_OUTLINE_TRAPS` | opt-in experimental | yes |
 | `SYNTH_NZCV_SELFTEST_PLANT` | test-only plant (debug builds) | no (makes the check refuse) |
 | `SYNTH_OBJDUMP` | tool path | no |
 | `SYNTH_ORDEAL_DEADLINE_MS` | verification budget | no, except through fact-spec admission |
@@ -138,6 +139,21 @@ in the documents the entry cites, not on this page.
   because pool placement is part of that fixed point.
 - **Emitted bytes:** yes (Thumb-2 only; the placement logic is Thumb-2).
 - **Also documented:** `CHANGELOG.md`.
+
+### `SYNTH_OUTLINE_TRAPS`
+
+- **Read by:** `synth-backend`, `arm_backend::compile_wasm_to_arm`.
+- **Grammar:** presence (`var_os(..).is_some()`).
+- **Unset:** every inline trap guard keeps its `B<c> +0; UDF` shape, so the
+  in-range path branches over the trap.
+- **Effect:** PROTOTYPE (#1856). On ARMv7-M Thumb-2, each `B<c> +0; UDF` pair
+  becomes `B<!c>` to a `UDF` moved after the function's last instruction (one
+  per guard), so the in-range path falls through a not-taken branch. The
+  pass first turns every positional branch of the function into a label
+  branch; if any does not resolve to one instruction start, the function is
+  left unchanged. ARMv6-M and A32 are not rewritten.
+- **Emitted bytes:** yes (Thumb-2 only).
+- **Also documented:** `outline_trap_guards` in `arm_backend.rs`.
 
 ### `SYNTH_NO_CMP_SELECT_FUSE`
 
