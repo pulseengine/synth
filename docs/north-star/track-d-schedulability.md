@@ -147,3 +147,19 @@ Moved from `CLAUDE.md`. Part of the phased **VCR-\*** rivet program (epic #242,
   unchanged, the planted one-armed-init case) and the
   `wcet_phase8_1846_fill_soundness.py` unicorn cross-check, which executes
   the newly bounded functions over entry states that include wrapping bases.
+  Branch-to-trap pricing (#1856): a conditional branch whose EMITTED target is
+  a `UDF` is priced not taken (1 cycle, not 1+P). The targets are read off the
+  final, island-inclusive layout (`arm_backend::trap_branch_indices`), never
+  inferred from island-free offsets. Why this is sound
+  (`wcet::trap_branch_pricing`):
+  - an execution that returns never takes such a branch;
+  - an execution that traps takes one, once, paying at most P extra, and
+    never reaches a return (`bx lr` 4, `pop {…,pc}` ≥ 4), which the sum
+    charges.
+
+  So the rule applies only in a function that has such a return. It covers
+  inline wasm `unreachable` arms on the default path, and every guard that
+  `SYNTH_OUTLINE_TRAPS` moved out of line. Frozen-safe (`.text` unchanged).
+  Checked by unit tests in `wcet.rs` and `arm_backend.rs` (including the
+  no-return red case), and by unicorn-priced trapping and returning
+  executions, all within the bound.

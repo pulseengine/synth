@@ -751,7 +751,7 @@ fn scan_for_decline(instrs: &[ArmInstruction]) -> Option<(WcetDecline, Option<Wc
 /// statically proven (#778 phase 2) — on a soundly-summable core, else a
 /// [`WcetFunction::Declined`] with a machine-readable reason.
 pub fn function_wcet(name: &str, instrs: &[ArmInstruction], triple: &str) -> WcetFunction {
-    function_wcet_with_hints(name, instrs, triple, None)
+    function_wcet_with_hints(name, instrs, triple, None, &[])
 }
 
 /// [`function_wcet`] with an optional UNTRUSTED `--wcet-hints` entry for this
@@ -769,8 +769,9 @@ pub fn function_wcet_with_hints(
     instrs: &[ArmInstruction],
     triple: &str,
     hints: Option<&WcetFunctionHints>,
+    trap_branches: &[usize],
 ) -> WcetFunction {
-    match function_wcet_intermediate(name, instrs, triple, hints, None) {
+    match function_wcet_intermediate(name, instrs, triple, hints, None, trap_branches) {
         WcetIntermediate::Declined {
             name,
             reason,
@@ -814,6 +815,59 @@ pub fn function_wcet_with_hints(
     }
 }
 
+/// #1856: a conditional branch to an out-of-line trap, priced NOT taken: 1
+/// cycle (ARM DDI 0439 table 3-1, B<c> not taken), instead of the 4 every
+/// other branch is charged.
+pub const TRAP_BRANCH_CYCLES: u64 = 1;
+
+/// #1856: which of `trap_branches` this function may price at
+/// [`TRAP_BRANCH_CYCLES`].
+///
+/// `trap_branches` comes from the ARM backend (`trap_branch_indices`), which
+/// reads off the final, island-inclusive layout every conditional branch whose
+/// target is a `UDF`: an out-of-line trap moved there by `SYNTH_OUTLINE_TRAPS`
+/// as much as an inline wasm `unreachable`. Nothing here infers a target from
+/// an offset: the island-free positions this module can compute are not the
+/// emitted ones.
+///
+/// Why the bound stays sound:
+/// * An execution that RETURNS never takes such a branch (taking it executes
+///   the `UDF`, which never returns), so 1 cycle is its exact cost there.
+/// * An execution that TRAPS takes exactly one such branch, once, and stops
+///   at its `UDF` (still priced, 1 cycle). Before that it is an execution of
+///   the same instructions with every trap branch not taken, so each
+///   instruction ran at most its proven count. It pays at most
+///   `1 + P - TRAP_BRANCH_CYCLES = 3` cycles over the sum, and it never
+///   executes a return of this function: a `Bx` (4) or a `Pop` (>= 4) the sum
+///   charges at least once. So it also finishes within the bound.
+///
+/// That last step needs a return in the stream, so without a `Bx` or a `Pop`
+/// that loads PC NOTHING is re-priced. An index that is not a `BCondOffset` is
+/// ignored the same way (the price stays the taken one).
+fn trap_branch_pricing(
+    instrs: &[ArmInstruction],
+    trap_branches: &[usize],
+) -> std::collections::BTreeSet<usize> {
+    let has_return = instrs.iter().any(|i| match &i.op {
+        ArmOp::Bx { .. } => true,
+        ArmOp::Pop { regs } => regs.contains(&synth_synthesis::Reg::PC),
+        _ => false,
+    });
+    if !has_return {
+        return Default::default();
+    }
+    trap_branches
+        .iter()
+        .copied()
+        .filter(|&i| {
+            matches!(
+                instrs.get(i).map(|x| &x.op),
+                Some(ArmOp::BCondOffset { .. })
+            )
+        })
+        .collect()
+}
+
 /// Compute the per-function WCET INTERMEDIATE (#778 phase 3): either a
 /// composition-independent decline, or a [`WcetIntermediate::Composable`] whose
 /// `own_cycles` prices every instruction (each `BL`'s branch overhead included) at
@@ -831,6 +885,7 @@ pub fn function_wcet_intermediate(
     triple: &str,
     hints: Option<&WcetFunctionHints>,
     self_label: Option<&str>,
+    trap_branches: &[usize],
 ) -> WcetIntermediate {
     let declined = |reason, hint_rejections| WcetIntermediate::Declined {
         name: name.to_string(),
@@ -870,10 +925,22 @@ pub fn function_wcet_intermediate(
     // than emitting a truncated (unsound) number. Each direct `BL` contributes its
     // branch overhead here (via op_worst_case_cycles); the callee body is added by
     // the composer.
+    //
+    // #1856: a conditional branch whose ONLY target is a trap is priced not
+    // taken ([`TRAP_BRANCH_CYCLES`]); see [`trap_branch_pricing`] for which
+    // branches qualify and why the bound stays sound for executions that trap.
+    let trap_priced = trap_branch_pricing(instrs, trap_branches);
     let cycles_wide: u128 = instrs
         .iter()
         .enumerate()
-        .map(|(i, instr)| (op_worst_case_cycles(&instr.op) as u128).saturating_mul(mult_at(i)))
+        .map(|(i, instr)| {
+            let cost = if trap_priced.contains(&i) {
+                TRAP_BRANCH_CYCLES
+            } else {
+                op_worst_case_cycles(&instr.op)
+            };
+            (cost as u128).saturating_mul(mult_at(i))
+        })
         .fold(0u128, u128::saturating_add);
     let Ok(own_cycles) = u64::try_from(cycles_wide) else {
         return declined(WcetDecline::Loop, hint_rejections);
@@ -969,6 +1036,63 @@ mod tests {
             WcetFunction::Bounded { cycles, .. } => assert_eq!(cycles, 1 + 1 + 2 + 4),
             other => panic!("expected bounded, got {other:?}"),
         }
+    }
+
+    /// #1856: a conditional branch to a trap is priced NOT taken (1), every
+    /// other branch keeps the taken price (4).
+    #[test]
+    fn trap_branch_priced_not_taken_1856() {
+        let instrs = vec![
+            insn(ArmOp::Cmp {
+                rn: Reg::R0,
+                op2: Operand2::Imm(0),
+            }), // 1
+            insn(ArmOp::BCondOffset {
+                cond: Condition::EQ,
+                offset: 1,
+            }), // 1 when priced as a trap branch, else 4
+            insn(ArmOp::Bx { rm: Reg::LR }), // 4
+            insn(ArmOp::Udf { imm: 0 }),     // 1
+        ];
+        let cycles = |traps: &[usize]| match function_wcet_with_hints(
+            "f",
+            &instrs,
+            "cortex-m4",
+            None,
+            traps,
+        ) {
+            WcetFunction::Bounded { cycles, .. } => cycles,
+            other => panic!("expected bounded, got {other:?}"),
+        };
+        assert_eq!(cycles(&[]), 1 + 4 + 4 + 1);
+        assert_eq!(cycles(&[1]), 1 + TRAP_BRANCH_CYCLES + 4 + 1);
+        // An index that is not a conditional branch is ignored.
+        assert_eq!(cycles(&[0, 2]), 1 + 4 + 4 + 1);
+    }
+
+    /// #1856 red case: without a return in the stream a trapping execution
+    /// has nothing to absorb the taken branch's 3 extra cycles, so nothing is
+    /// re-priced.
+    #[test]
+    fn trap_branch_needs_a_return_1856() {
+        let instrs = vec![
+            insn(ArmOp::BCondOffset {
+                cond: Condition::EQ,
+                offset: 0,
+            }),
+            insn(ArmOp::Udf { imm: 0 }),
+        ];
+        assert!(trap_branch_pricing(&instrs, &[0]).is_empty());
+        let mut with_pop = instrs.clone();
+        with_pop.push(insn(ArmOp::Pop {
+            regs: vec![Reg::R4, Reg::PC],
+        }));
+        assert_eq!(trap_branch_pricing(&with_pop, &[0]).len(), 1);
+        let mut with_plain_pop = instrs;
+        with_plain_pop.push(insn(ArmOp::Pop {
+            regs: vec![Reg::R4],
+        }));
+        assert!(trap_branch_pricing(&with_plain_pop, &[0]).is_empty());
     }
 
     #[test]

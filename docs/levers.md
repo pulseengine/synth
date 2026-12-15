@@ -160,6 +160,11 @@ in the documents the entry cites, not on this page.
     land beyond B-type reach (+4094 B) stays inline.
   - **AArch64:** not rewritten.
 - **Emitted bytes:** yes (ARM Thumb-2 and RV32).
+- **WCET:** the ARM bound prices a conditional branch whose emitted target is
+  a `UDF` as not taken (1 cycle instead of 4), in a function that has a
+  return. This holds with or without the lever: it also covers a branch to an
+  inline wasm `unreachable`. With the lever set, every outlined guard
+  qualifies. The soundness argument is on `wcet::trap_branch_pricing`.
 - **Also documented:** `outline_trap_guards` in `arm_backend.rs`, and
   `synth-backend-riscv/src/trap_layout.rs`.
 
