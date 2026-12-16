@@ -992,7 +992,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Execute the wast assertions (#928)
         run: |
           set -euo pipefail
@@ -1058,7 +1058,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Run two-move execution oracle
         run: python scripts/oracle_run.py scripts/repro/cmp_select_two_move_differential.py
       # Rationale: docs/ci/cmp-select-oracle.md#note-2
@@ -1115,7 +1115,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Install host linker + qemu-user (RQ-64-ARM64LINUX host-link oracle)
         # Rationale: docs/ci/aarch64-oracle.md#note-2
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends lld clang llvm qemu-user-static
@@ -1303,7 +1303,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install oracle deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Assert this runner IS arm64 Linux (the leg the claim is about)
         run: |
           set -euo pipefail
@@ -1359,7 +1359,7 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps
         # capstone: the #846 gpio-thin oracle's mask census disassembles .text
-        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools capstone
       - name: Install arm-none-eabi-ld (#881 VFP spill oracle)
         # Rationale: docs/ci/trap-semantics-oracle.md#note-2
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends binutils-arm-none-eabi
@@ -1693,7 +1693,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Run in-bounds differential (proven bound)
         run: python scripts/oracle_run.py scripts/repro/fact_spec_clamp_494_differential.py
       - name: Run wrong-bound loud-decline path
@@ -1774,7 +1774,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Run --proven-safe execution differential (#901)
         env:
           SYNTH: ./target/debug/synth
@@ -1901,7 +1901,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools capstone
       - name: Run the oracle
         env:
           SYNTH: ./target/debug/synth
@@ -1938,7 +1938,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Install lld + clang (real-link stage)
         run: sudo apt-get update && sudo apt-get install -y lld clang
       - name: Run RV32 external-call relocation oracle
@@ -1977,7 +1977,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Install lld + clang (real-link stage)
         run: sudo apt-get update && sudo apt-get install -y lld clang
       - name: Run RV32 label/return dead-code oracle
@@ -2003,7 +2003,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: "Run #970 conditional-param-write execution oracle (ARM Thumb-2)"
         env:
           SYNTH: ./target/debug/synth
@@ -2038,7 +2038,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: "Run #990 br_if-local zero-init execution oracle (ARM Thumb-2)"
         env:
           SYNTH: ./target/debug/synth
@@ -2067,7 +2067,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: "Run #1097 param-block silent-miscompile oracle (fixture red half + live decline half)"
         # Rationale: docs/ci/param-block-silent-1097-oracle.md#note-2
         run: |
@@ -2097,7 +2097,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: "Run #1189 join-alias oracle (fixture red half + live four-leg half)"
         # Rationale: docs/ci/join-alias-1189-oracle.md#note-2
         run: |
@@ -2561,7 +2561,7 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps
         if: steps.cg.outputs.run != 'false'
-        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools capstone
       - if: steps.cg.outputs.run != 'false'
         uses: ./.github/actions/rivet-yaml
       - name: "The checker's own tests — the reach-wide decision from both sides (RQ-66-DELETE)"
@@ -2600,7 +2600,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: "cmn residual compare — the direct selector's negative-immediate table, executed (R3-direct)"
         run: |
           set -euo pipefail
@@ -2649,7 +2649,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: "Run the RQ-65-ALIASCLASS four-leg oracle (fixture red half + live half)"
         # Rationale: docs/ci/home-alias-class-1189-oracle.md#note-2
         run: |
@@ -2688,7 +2688,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Run self-contained call_indirect EXECUTION differential
         env:
           SYNTH: ./target/debug/synth
@@ -2720,7 +2720,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools capstone
       - name: Run flight-seam oracle (inlined #212 + flat #215)
         run: |
           # RQ-59-GLOBALINIT (#1052): the flight_seam modules carry a nonzero
@@ -2757,7 +2757,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Run control-step oracle
         run: |
           # RQ-59-DATASEG (#1041): control_step.wasm carries an active data
@@ -2789,7 +2789,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Run i64 stack-param oracle (#503-i64)
         env:
           SYNTH: ./target/debug/synth
@@ -2825,7 +2825,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Run i64 rot/div/rem expansion oracle (#610)
         run: python scripts/oracle_run.py scripts/repro/i64_rot_div_610_differential.py target/debug/synth
       # Rationale: docs/ci/i64-rot-div-610-oracle.md#note-2
@@ -2847,7 +2847,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools || pip install --break-system-packages wasmtime unicorn pyelftools
+        run: pip install wasmtime==50.0.1 unicorn pyelftools || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools
       - name: Run stack-layout red/green/transparent oracle
         env:
           SYNTH: ./target/debug/synth
@@ -2942,7 +2942,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools capstone
       - name: "#1207 — synth compile accepts invalid WASM (13 fixtures x 3 backends)"
         run: |
           set -euo pipefail
@@ -3036,7 +3036,7 @@ jobs:
           python-version: "3.x"
       - name: Install emulation deps (unicorn PINNED)
         # Rationale: docs/ci/repro-sweep-selector-oracle.md#note-2
-        run: pip install wasmtime unicorn==2.1.4 pyelftools capstone || pip install --break-system-packages wasmtime unicorn==2.1.4 pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn==2.1.4 pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn==2.1.4 pyelftools capstone
       - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-selector-oracle.md#note-3
         uses: ./.github/actions/wasm-tools
@@ -3232,7 +3232,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools capstone
       - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-memory-oracle.md#note-2
         uses: ./.github/actions/wasm-tools
@@ -3316,7 +3316,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools capstone
       - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-rv32-oracle.md#note-2
         uses: ./.github/actions/wasm-tools
@@ -3399,7 +3399,7 @@ jobs:
           python-version: "3.x"
       # Rationale: docs/ci/repro-sweep-arm-corpus-oracle.md#note-2
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools capstone
       - name: "#973 i64-cmp select execution differential (both ARM legs)"
         run: python scripts/oracle_run.py scripts/repro/select_i64cmp_973_arm_differential.py
       # Rationale: docs/ci/repro-sweep-arm-corpus-oracle.md#note-3
@@ -3447,7 +3447,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install emulation deps
-        run: pip install wasmtime unicorn pyelftools capstone || pip install --break-system-packages wasmtime unicorn pyelftools capstone
+        run: pip install wasmtime==50.0.1 unicorn pyelftools capstone || pip install --break-system-packages wasmtime==50.0.1 unicorn pyelftools capstone
       - name: wasm-tools from the varve layer (`wasm-tools parse` assembles the .wat fixtures)
         # Rationale: docs/ci/repro-sweep-wcet-oracle.md#note-2
         uses: ./.github/actions/wasm-tools
