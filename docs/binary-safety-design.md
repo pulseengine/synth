@@ -181,17 +181,33 @@ fault on OOB, it wraps, which is wrong for ASIL-D — only use for `fuzz`
 profile where wrap-on-fault is acceptable.
 
 **Slow path — software bounds check.** Implemented as
-`InstructionSelector::software_bounds_guard` (the #752 wraparound-safe
-shape — the earlier ADD-computed end address wrapped mod 2^32 at the top
-of the address space and escaped the trap):
+`InstructionSelector::software_bounds_guard` (#752 wraparound-safe: the
+sum's CARRY is branched on before the sum is compared, so an end address
+that wraps mod 2^32 at the top of the address space traps instead of
+escaping):
 ```
-SUB  R12, R10, #k        ; k = offset + access_size, R10 = linear-mem size
-CMP  R10, R12 ; BHS +0 ; UDF   ; mem_size < k  => every access traps
-CMP  addr, R12 ; BLS +0 ; UDF  ; addr > mem_size - k => trap
+ADDS R12, addr, #k       ; k = offset + access_size
+BCS  trap                ; addr + k >= 2^32            => trap
+CMP  R12, R10            ; R10 = linear-mem size
+BHI  trap                ; addr + k > mem_size         => trap
 LDR  rd, [R11, addr_reg, #offset]
+...
+trap: UDF                ; one per function, behind its epilogue
 ```
-Cost: ~5 cycles + 1 mispredict penalty on M7. ~35 % bytecode size
-inflation on memory-heavy WASM (16 B/guard). This is the only portable mode for
+On an ARM `--relocatable` object an access with `k` no larger than the
+module's declared initial memory size takes
+`SUB R12, R10, #k; CMP addr, R12; BHI trap` instead, under the embedder
+obligation `R10 >= declared initial size`
+(`docs/embedder-abi-relocatable-arm.md`, "The R10 floor"; recorded in the
+safety manifest as `embedder_r10_min_bytes`). The optimized (self-contained)
+path keeps the first form with its trap inline (`BCS +1; CMP; BLS +0; UDF`).
+Cost: 3-4 instructions and no taken branch in bounds; 8 B (short form) or
+10 B per guard, +2 B for each branch that needs the 32-bit `B<cond>.W` to
+reach the trap, +4 or 8 B when `k` must be materialized, plus 2 B per
+function for the trap. Measured on a monitor component
+(cortex-m4f, `--relocatable`): `.text` 19,454 -> 17,314 B and 28,563 ->
+21,415 Cortex-M4 model cycles per call against the previous 16 B guard with
+two taken branches. This is the only portable mode for
 Cortex-M0/M0+ (no MPU) and bare RV32I cores without PMP.
 
 **Trade-off.** Default for `--safety asil-d` is **soft + mpu** —

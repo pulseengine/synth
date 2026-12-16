@@ -137,6 +137,9 @@ cannot change silently. Spec-conformant OOB trapping requires
 `--safety-bounds software|mask` on ARM/RV32. On AArch64 it is the default:
 `--safety-bounds none` is the explicit opt-out, and
 `--embedder-protects` hands the obligation to the embedder's page protection.
+ARM `--relocatable` `software` guards assume R10 >= memory 0's initial
+size (`embedder_r10_min_bytes`, checked by `synth verify-embedder`); below
+it an access can go untrapped.
 **`--safety-bounds mpu`
 traps nothing from synth**: synth emits no MPU or PMP programming on any path,
 so `mpu` is accepted only on an ARM `--relocatable` object with

@@ -34,8 +34,6 @@ use synth_core::proven_safe::hex_sha256;
 
 mod artifact_guard;
 
-const UDF0: u16 = 0xDE00;
-
 fn wat(with_nop: bool) -> Vec<u8> {
     let nop = if with_nop { "nop" } else { "" };
     let src = format!(
@@ -70,12 +68,24 @@ struct Compiled {
 }
 
 impl Compiled {
-    fn udf_count(&self) -> usize {
-        self.probe
+    /// Guards standing, counted by the instruction each one opens with on
+    /// this (self-contained, no R10 floor) build since RQ-92-GUARDSHAPE:
+    /// `ADDS.W ip, rN, #k` (`F110|rN`, `0Cxx` with the imm3 bits) or, for a
+    /// materialized `k`, `ADDS.W ip, rN, ip` (`EB10|rN`, `0C0C`). A `UDF #0`
+    /// count is no longer a guard count: the trap is shared, not per guard.
+    fn guard_count(&self) -> usize {
+        let hw: Vec<u16> = self
+            .probe
             .as_chunks::<2>()
             .0
             .iter()
-            .filter(|&&c| u16::from_le_bytes(c) == UDF0)
+            .map(|&c| u16::from_le_bytes(c))
+            .collect();
+        hw.windows(2)
+            .filter(|w| {
+                (w[0] & 0xFBF0 == 0xF110 && w[1] & 0x8F00 == 0x0C00)
+                    || (w[0] & 0xFFF0 == 0xEB10 && w[1] == 0x0C0C)
+            })
             .count()
     }
 }
@@ -165,9 +175,9 @@ fn raw_pc_after_nop_elides_the_named_access_not_the_next_one() {
     let twin_a = compile("twin_a", false, Some(&[1]));
     let twin_b = compile("twin_b", false, Some(&[2]));
     let twin_guarded = compile("twin_guarded", false, None);
-    assert_eq!(twin_guarded.udf_count(), 4, "2 guards x 2 UDF#0");
-    assert_eq!(twin_a.udf_count(), 2, "{}", twin_a.stderr);
-    assert_eq!(twin_b.udf_count(), 2, "{}", twin_b.stderr);
+    assert_eq!(twin_guarded.guard_count(), 2, "one guard per load");
+    assert_eq!(twin_a.guard_count(), 1, "{}", twin_a.stderr);
+    assert_eq!(twin_b.guard_count(), 1, "{}", twin_b.stderr);
     assert_ne!(
         twin_a.probe, twin_b.probe,
         "the oracle must distinguish WHICH guard was elided, or it proves nothing"
@@ -206,7 +216,7 @@ fn raw_pc_naming_the_nop_is_dropped_and_every_guard_kept() {
     let guarded = compile("nop_guarded", true, None);
     let at_nop = compile("at_nop", true, Some(&[0]));
     assert_eq!(at_nop.probe, guarded.probe, "{}", at_nop.stderr);
-    assert_eq!(at_nop.udf_count(), 4);
+    assert_eq!(at_nop.guard_count(), 2);
     assert!(
         at_nop.stderr.contains("proven-safe: DROP func 0 pc 0")
             && at_nop.stderr.contains("decoder drops (nop)"),

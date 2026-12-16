@@ -20,6 +20,8 @@ use super::*;
 impl InstructionSelector {
     /// Select ARM instructions for a sequence of WASM operations
     pub fn select(&mut self, wasm_ops: &[WasmOp]) -> Result<Vec<ArmInstruction>> {
+        // A bare op sequence has no epilogue to put a shared trap behind.
+        self.guard_trap = GuardTrap::Inline;
         let mut arm_instructions = Vec::new();
         let mut index = 0;
 

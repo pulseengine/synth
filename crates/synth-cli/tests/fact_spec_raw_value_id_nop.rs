@@ -110,6 +110,27 @@ impl Compiled {
             .filter(|&&c| u16::from_le_bytes(c) == UDF0)
             .count()
     }
+
+    /// Guards standing, counted by the instruction each one opens with on
+    /// this (self-contained, no R10 floor) build since RQ-92-GUARDSHAPE:
+    /// `ADDS.W ip, rN, #k` (`F110|rN`, `0Cxx` with the imm3 bits) or, for a
+    /// materialized `k`, `ADDS.W ip, rN, ip` (`EB10|rN`, `0C0C`). A `UDF #0`
+    /// count is no longer a guard count: the trap is shared, not per guard.
+    fn guard_count(&self) -> usize {
+        let hw: Vec<u16> = self
+            .probe
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
+            .collect();
+        hw.windows(2)
+            .filter(|w| {
+                (w[0] & 0xFBF0 == 0xF110 && w[1] & 0x8F00 == 0x0C00)
+                    || (w[0] & 0xFFF0 == 0xEB10 && w[1] == 0x0C0C)
+            })
+            .count()
+    }
 }
 
 fn compile(wasm: &[u8], tag: &str) -> Compiled {
@@ -182,7 +203,7 @@ fn compile(wasm: &[u8], tag: &str) -> Compiled {
 #[test]
 fn fact_after_nop_attaches_to_the_named_value_not_the_next_one() {
     let baseline = compile(&module(true), "nofact");
-    assert_eq!(baseline.udf_count(), 2, "one guard = 2 UDF#0");
+    assert_eq!(baseline.guard_count(), 1, "one guard, on the load");
     let named = compile(&with_range_fact(module(true), 1, 0, 63), "named_lg1");
     assert_eq!(
         named.probe, baseline.probe,
@@ -190,7 +211,7 @@ fn fact_after_nop_attaches_to_the_named_value_not_the_next_one() {
          stderr:\n{}",
         named.stderr
     );
-    assert_eq!(named.udf_count(), 2);
+    assert_eq!(named.guard_count(), 1);
 }
 
 /// The positive leg: raw 2 IS the address, so the bound fact elides the
@@ -199,7 +220,8 @@ fn fact_after_nop_attaches_to_the_named_value_not_the_next_one() {
 #[test]
 fn fact_naming_the_address_by_raw_index_elides_the_guard() {
     let twin = compile(&with_range_fact(module(false), 1, 0, 63), "twin_addr");
-    assert_eq!(twin.udf_count(), 0, "{}", twin.stderr);
+    assert_eq!(twin.guard_count(), 0, "{}", twin.stderr);
+    assert_eq!(twin.udf_count(), 0, "no guard, so no trap: {}", twin.stderr);
     let named = compile(&with_range_fact(module(true), 2, 0, 63), "named_addr");
     assert_eq!(named.probe, twin.probe, "{}", named.stderr);
 }

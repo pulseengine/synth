@@ -48,15 +48,18 @@ pub enum BoundsCheckOverhead {
 /// | build                        | `probe` bytes | executed insns |
 /// |------------------------------|---------------|----------------|
 /// | no bounds checking (floor)   |  94 B         | 30             |
-/// | software bounds (all 8 sites)| 232 B         | 70             |
-/// | 5 of 8 sites proven in-bounds| 152 B         | 45             |
+/// | software bounds (all 8 sites)| 186 B         | 62             |
+/// | 5 of 8 sites proven in-bounds| 136 B         | 42             |
 ///
-/// So the guard tax on this fixture is **138 B (+147 %) and 40 instructions
-/// (+133 %)** — well above the old "~25-40%" guess, because that guess was
+/// So the guard tax on this fixture is **92 B (+98 %) and 32 instructions
+/// (+107 %)** — well above the old "~25-40%" guess, because that guess was
 /// about a whole workload while this is one access-dense kernel. Proving 5 of
-/// the 8 sites via [`ProvenSafeBoundsChecker`] recovers 80 B (58 % of the tax)
-/// and 25 instructions (36 % of the guarded total). One fixture on one target
-/// — a real number with a small denominator, not a headline.
+/// the 8 sites via [`ProvenSafeBoundsChecker`] recovers 50 B (54 % of the tax)
+/// and 20 instructions (32 % of the guarded total). One fixture on one target
+/// — a real number with a small denominator, not a headline. (With the
+/// guard's trap inline and two taken branches per guard, before the shared
+/// out-of-line trap: 232 B / 70 instructions guarded, 152 B / 45 with the 5
+/// sites proven.)
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SoftwareBoundsChecker;
 
