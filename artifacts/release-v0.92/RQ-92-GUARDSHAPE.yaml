@@ -2,7 +2,7 @@ artifacts:
   - id: RQ-92-GUARDSHAPE
     type: system-req
     release: v0.92
-    status: proposed
+    status: implemented
     title: "The ARM software bounds guard takes no branch in bounds and shares one trap per function"
     description: >
       Under `--safety-bounds software` on an ARM `--relocatable` object, each linear-memory guard shall take no branch for an in-bounds access, branch to one shared `UDF` per function, and trap exactly when `addr + offset + width > R10`, as checked by `cargo test -p synth-oracle --features exec --test arm_bounds_guard_oracle`.
@@ -21,25 +21,42 @@ artifacts:
       verification-track: execution
       effect: behaviour
       done-when: "contains:crates/synth-oracle/tests/arm_bounds_guard_oracle.rs:fn one_shared_trap_per_function_reached_across_a_long_function"
+      issue-scope: outlives
+      landed: >
+        v0.92 GUARDSHAPE - #242 - DELIVERED: under `--safety-bounds software`
+        the ARM load/store guard is `ADDS R12,addr,#k; BCS trap; CMP R12,size;
+        BHI trap` (no taken branch in bounds), or `SUB R12,size,#k; CMP
+        addr,R12; BHI trap` within the R10 floor on an ARM `--relocatable`
+        object, emitted by the one function `software_bounds_guard`
+        (`software_bounds_guard_against` deleted). On the direct selector
+        every guard branches to one `UDF` per function behind its epilogue.
+        The floor is a written embedder obligation: R10 >= memory 0's
+        declared initial size, `embedder_r10_min_bytes` in the safety
+        manifest, stated in docs/embedder-abi-relocatable-arm.md, checked by
+        `synth verify-embedder --safety-manifest`. The self-contained path
+        keeps the full form with an inline trap; memory k and the bulk-memory
+        pre-checks are unchanged in shape. #242 is the codegen epic and stays
+        open.
       verified-by: >
-        PENDING. Refuting command, run at planning on e9b4b726 with its 0.91.0 debug
-        build: `(func (export "ld") (param i32) (result i32) local.get 0
-        i32.load offset=4)` compiled with `--target cortex-m4f --relocatable
-        --all-exports --safety-bounds software`, rc 0. `arm-none-eabi-objdump
-        -d` shows the old guard: `sub.w ip, sl, #8; cmp sl, ip; bcs.n; udf
-        #0; cmp r0, ip; bls.n; udf #0` before `ldr.w r0, [fp, ip]` (two
-        inline UDF, two taken branches in bounds). LIVE.
-
-        PLAN, not landed. Branch perf-guard-reshape (6efc658b on origin and local, 3
-        commits ahead of and 20 behind origin/main at planning). The lane's
-        draft body reports, on the same benchmark and instrument as
-        RQ-92-UDIVFAST and measured alone against c840aef4: 28,563 -> 21,415
-        Cortex-M4 model cycles per reading, 3,006 -> 779 taken conditional
-        branches, `.text` 19,454 -> 17,314 B. The three-instruction floor form
-        adds a written embedder obligation (R10 at least memory 0's declared
-        initial size, `embedder_r10_min_bytes` in the safety manifest, checked
-        by `synth verify-embedder --safety-manifest`), which the compliance
-        envelope must state when this lands. `issue:` names the codegen epic
-        #242; no `issue-scope` is declared because R12 forbids `outlives`
-        beside a proposed status, and `closes` would authorise closing the
-        epic. The delivering PR must add `issue-scope: outlives`.
+        DELIVERED, execution-verified. crates/synth-oracle/tests/
+        arm_bounds_guard_oracle.rs (oracle-kiln.yml pins its six ORACLE lines
+        and its "8 passed" result line by name), run locally on the tree
+        rebased onto main 32311983: floor form 952 in-bounds agree, 4172
+        trap/trap; full form 1077 in-bounds, 12341 trap/trap with R10 from 0
+        bytes up; f32 106 / 998; 1674 calls agree with kiln, 1402 of them
+        traps; one trailing UDF per function reached by a far branch.
+        Potency: an object with no guard is caught by the same sweep, and an
+        R10 below the declared size escapes the floor form only. synth-verify
+        (ordeal) proves trap <=> addr+offset+width > size for both forms and
+        both trap placements, the floor form under R10 >= floor and Invalid
+        without it. Benchmark (cpetig wasm-embedded wohl monitors,
+        cortex-m4f `--relocatable --all-exports --embedder-data-init
+        --embedder-global-init --safety-bounds software`, unicorn with a
+        Cortex-M4 cycle model, 1000 readings, 2021 results equal native Rust
+        on both builds), main 32311983 -> this tree, per reading: 15,930 ->
+        13,684 instructions, 25,756 -> 18,608 model cycles, 26,741 -> 24,905
+        flash-model cycles, 2,753 -> 526 taken conditional branches (526 is
+        also the `--safety-bounds none` figure), `.text` 19,494 -> 17,354 B.
+        Byte identity against 32311983 over 279 corpus files: 0 differing
+        objects under `none`, `mask` and on aarch64/riscv/x86_64; objects
+        differ only under `software`.
