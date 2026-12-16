@@ -2298,7 +2298,7 @@
     "oversample": 4,
     "per_region": 8,
     "per_region_note": "The sample reproduces at --per-region 8 (38/38 by region+operator); it does NOT at 12 (14/38). `cmd_run` rewrites meta on every invocation with its default 12, which overwrote the value the survey actually used. Corrected from the v0.65 cold review.",
-    "reanchored_at": "0586068d",
+    "reanchored_at": "0cd89097",
     "seed": 1189
   },
   "mutants": [
@@ -2954,9 +2954,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13223,
+      "end": 13282,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/IMM/main.rs:13223:36",
+      "id": "R5-startup/IMM/main.rs:13282:36",
       "killed_by": {
         "binaries": [
           "synth-cli(unit)"
@@ -2972,7 +2972,7 @@
       "op": "IMM",
       "region": "R5-startup",
       "seconds": 304.1,
-      "start": 13223,
+      "start": 13282,
       "status": "killed"
     },
     {
@@ -6535,9 +6535,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13134,
+      "end": 13193,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/BOUND/main.rs:13134:58",
+      "id": "R5-startup/BOUND/main.rs:13193:58",
       "killed_by": {
         "binaries": [
           "base_cse_flip_468",
@@ -6561,7 +6561,7 @@
       "op": "BOUND",
       "region": "R5-startup",
       "seconds": 314.6,
-      "start": 13134,
+      "start": 13193,
       "status": "killed"
     },
     {
@@ -6969,13 +6969,13 @@
         }
       ],
       "classification": "UNTESTED",
-      "end": 8239,
+      "end": 8129,
       "file": "crates/synth-synthesis/src/instruction_selector/select_with_stack.rs",
-      "id": "R3-direct/COND/select_with_stack.rs:8239:37",
+      "id": "R3-direct/COND/select_with_stack.rs:8129:37",
       "op": "COND",
       "region": "R3-direct",
       "seconds": 329.4,
-      "start": 8239,
+      "start": 8129,
       "status": "survived",
       "suite_seconds": 301.7
     },
@@ -7320,9 +7320,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13219,
+      "end": 13278,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/IMM/main.rs:13219:32",
+      "id": "R5-startup/IMM/main.rs:13278:32",
       "killed_by": {
         "binaries": [
           "synth-cli(unit)"
@@ -7339,7 +7339,7 @@
       "op": "IMM",
       "region": "R5-startup",
       "seconds": 369.9,
-      "start": 13219,
+      "start": 13278,
       "status": "killed"
     },
     {
@@ -7428,9 +7428,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 7444,
+      "end": 7334,
       "file": "crates/synth-synthesis/src/instruction_selector/select_with_stack.rs",
-      "id": "R3-direct/GUARD/select_with_stack.rs:7444:0",
+      "id": "R3-direct/GUARD/select_with_stack.rs:7334:0",
       "killed_by": {
         "exit": 1,
         "job": "repro-sweep-arm-corpus-oracle",
@@ -7442,7 +7442,7 @@
       "op": "GUARD",
       "region": "R3-direct",
       "seconds": 22.6,
-      "start": 7444,
+      "start": 7334,
       "status": "killed"
     },
     {
@@ -8766,9 +8766,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13213,
+      "end": 13272,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/GUARD/main.rs:13213:0",
+      "id": "R5-startup/GUARD/main.rs:13272:0",
       "killed_by": {
         "binaries": [
           "arm_reloc_globalinit_refusal_1052",
@@ -8794,7 +8794,7 @@
       "op": "GUARD",
       "region": "R5-startup",
       "seconds": 380.9,
-      "start": 13213,
+      "start": 13272,
       "status": "killed"
     },
     {
@@ -10201,9 +10201,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13178,
+      "end": 13237,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/GUARD/main.rs:13178:0",
+      "id": "R5-startup/GUARD/main.rs:13237:0",
       "killed_by": {
         "binaries": [
           "base_cse_flip_468",
@@ -10227,7 +10227,7 @@
       "op": "GUARD",
       "region": "R5-startup",
       "seconds": 414.2,
-      "start": 13178,
+      "start": 13237,
       "status": "killed"
     },
     {
@@ -10665,13 +10665,13 @@
         }
       ],
       "classification": "UNTESTED",
-      "end": 13149,
+      "end": 13208,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/IMM/main.rs:13149:32",
+      "id": "R5-startup/IMM/main.rs:13208:32",
       "op": "IMM",
       "region": "R5-startup",
       "seconds": 446.8,
-      "start": 13149,
+      "start": 13208,
       "status": "survived",
       "suite_seconds": 419.7
     },
@@ -12067,9 +12067,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13194,
+      "end": 13253,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/IMM/main.rs:13194:28",
+      "id": "R5-startup/IMM/main.rs:13253:28",
       "killed_by": {
         "binaries": [
           "base_cse_flip_468",
@@ -12091,7 +12091,7 @@
       "op": "IMM",
       "region": "R5-startup",
       "seconds": 464.8,
-      "start": 13194,
+      "start": 13253,
       "status": "killed"
     },
     {

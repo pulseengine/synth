@@ -2487,7 +2487,14 @@ jobs:
           # 7307, homes watched 8370 and hits 0 are UNCHANGED.
           # I64TEE (#1713): 244372 -> 244424; A64BELOW (#1740): -> 244880;
           # BATCH1: -> 244722; I64ARGS (#1785): -> 245462; CALLIND: -> 245570 (all above).
-          grep -Eq '^attributed instructions: 245570 ' haa1189.txt
+          # BULKWORD (Refs #1828): 245570 -> 247400 (+1830). MEASURED on the
+          # same corpus with the base binary (2257da53: 7941 / 9435 / 245570,
+          # the pins as they stand) and this one: memory.copy / memory.fill
+          # are a word loop plus a byte tail now, more instructions per site
+          # than the byte loop they replace, in every corpus function that
+          # has a bulk op. functions audited 7941, homes watched 9435 and
+          # hits 0 are UNCHANGED.
+          grep -Eq '^attributed instructions: 247400 ' haa1189.txt
           # POTENCY: the detector still fires, on this binary, through the same
           # decline / needle / parse path: per (fixture, leg) EXACTLY 58/7/58/7
           # (i32 params r0-r3), 11/9/11/9 (promoted locals r4-r8), 0/0/11/11 (VFP
@@ -3449,11 +3456,12 @@ jobs:
         run: python scripts/oracle_run.py scripts/repro/wcet_phase6_936_i64_leaf_soundness.py
       - name: WCET phase-7 I32WrapI64/I64ExtendI32S/U conversion soundness (RQ-59-WCETI64, #936)
         run: python scripts/oracle_run.py scripts/repro/wcet_phase7_936_i64_conv_soundness.py
-      - name: WCET phase-8 memory.fill register-counter loops + path-merge soundness, gale's fixture (#1846)
+      - name: WCET phase-8 memory.fill register-counter loops + path-merge soundness, gale's fixture (#1846) + word-wise fill/copy loops (#1828)
         run: |
           set -euo pipefail
           python scripts/oracle_run.py scripts/repro/wcet_phase8_1846_fill_soundness.py | tee /tmp/wcet-phase8-1846.log
-          grep -qxF 'WCET-FILL-1846: PASS — 9 functions and 12 fill loops executed; 12 loops seen in full, 12 seen wrapped (0 iterations); 0 iterations over a derived trip, 0 runs over a bound' /tmp/wcet-phase8-1846.log
+          grep -qxF 'WCET-FILL-1846: PASS — 9 functions and 22 fill loops (12 word, 10 tail) executed; 12 loops seen in full, 12 seen wrapped (0 iterations); 0 iterations over a derived trip, 0 runs over a bound' /tmp/wcet-phase8-1846.log
+          grep -qxF 'WCET-WORD-1828: PASS — 264 functions, 1056 runs, 792 loops; 660 of 660 loops with a non-zero trip seen at their full trip; 0 body executions over a derived trip, 0 runs over a bound' /tmp/wcet-phase8-1846.log
       # Rationale: docs/ci/repro-sweep-wcet-oracle.md#note-3
       - name: Stack-depth bound soundness — peak SP under execution (RQ-71-STACKDEPTH, #1341)
         run: python scripts/oracle_run.py scripts/repro/stack_depth_1341.py
