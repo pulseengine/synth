@@ -51,3 +51,8 @@ artifacts:
         WHY outlives: #1741 is the
         support-level push; the census is the population Bet A's count is
         measured against, and it raises no backend's level.
+        SHIPPED AFTER THE v0.91.0 TAG (corrected 2026-12-16): the v0.91.0
+        tag (06291e03, 2026-11-22) does not contain this work; it reached
+        main as #1801 (56ccaa34, 2026-11-27) and first ships in v0.92.0. The
+        evidence above is real and was measured on the lane branch; the
+        release it was booked to is not the release that carries it.

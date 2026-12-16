@@ -2271,16 +2271,18 @@ claims:
         # CALL10 (#1791, Refs #1785): 21521 -> 21566, waived below.
         # CALLINDIRECT-I64 (Refs #1785): 21566 -> 21620, waived below.
         # CALLIND4ARG (Refs #1798): 21620 -> 21637, waived below.
-        # GUARDRESHAPE (bounds guard, re-derived on main 2257da53): 21637 ->
-        # 21748, waived below.
-        value: 21748
+        # BULKWORD (Refs #1828): 21637 -> 21617 (-20), a FALL; above the
+        # baseline, so bound below.
+        # GUARDRESHAPE (bounds guard, re-derived on main eed99a86): 21617 ->
+        # 21728, waived below.
+        value: 21728
         baseline: 17897
         waivers:
-          - to: 21748
+          - to: 21728
             reason: >-
-              GUARDRESHAPE: 21637 -> 21748 (+111, re-derived after
-              cargo fmt on main 2257da53, which carries the ADDS/SUBS immediate
-              encoder fix #1841). The `--safety-bounds software` guard gains a second form
+              GUARDRESHAPE: 21617 -> 21728 (+111, re-derived after
+              cargo fmt on main eed99a86, which carries the ADDS/SUBS immediate
+              encoder fix #1841 and BULKWORD #1859). The `--safety-bounds software` guard gains a second form
               and a second trap placement in the ONE function that emits it:
               `software_bounds_guard` now takes the size register, a size floor
               and the trap placement, so `software_bounds_guard_against` is
@@ -2301,9 +2303,24 @@ claims:
               stated assumption, Invalid without it, nine one-change variants
               Invalid). Executed: crates/synth-oracle/tests/
               arm_bounds_guard_oracle.rs (2,135 in-bounds and 17,511 trapping
-              calls against exact arithmetic, 1,674 against kiln). The
-              bulk-memory lane (branch perf-bulk-word-1828) moves this same
-              pin from the same base; whichever lands second re-derives it.
+              calls against exact arithmetic, 1,674 against kiln).
+          - to: 21617
+            reason: >-
+              BULKWORD (Refs #1828): 21637 -> 21617 (-20). The ceiling FELL; a
+              value above the baseline still needs a waiver bound to it. The
+              four hand-written byte loops of memory.copy / memory.fill (the
+              memory-0 arms and the multi-memory path each carried their own
+              forward, backward and fill loop) are DELETED and replaced by two
+              shared word-loop helpers, `bulk_copy_loop` and `bulk_fill_loop`,
+              which both paths call. The helpers are a new lowering decision
+              (four bytes per iteration, byte tail, one walking pointer), and
+              memory.fill now copies `val` and `len` into scratches when they
+              are still live. No wildcard arm added. Gated by execution:
+              crates/synth-oracle/tests/arm_bulk_memory_word_1828.rs (whole
+              memory compared with a memmove/memset model on cortex-m3,
+              cortex-m4, cortex-m7dp and cortex-r5 under none, software and
+              mask; red on a forward-only copy and on an unchecked copy) and
+              the existing bulk differentials under scripts/repro.
           - to: 21637
             reason: >-
               CALLIND4ARG (Refs #1798): 21620 -> 21637 (+17). A 4-argument
@@ -3933,11 +3950,16 @@ claims:
         # `call_indirect_i64_arg_from_type_table_1785` unit test). No waiver.
         # CALLIND4ARG (Refs #1798): 32820 -> 32837, +17 code (waived on
         # selector_lines_code), no test-module change. No waiver.
-        # GUARDRESHAPE: 32837 -> 33171 (re-derived on main 2257da53): code
+        # BULKWORD (Refs #1828): 32837 -> 32857: -20 code (the fall on
+        # selector_lines_code) and +40 test module (the #374 lowering tests
+        # also assert word stores, the #677 dst-aliases-val test asserts
+        # distinct pointer and value registers, `bulk_def_reg` covers the ops
+        # the word loops write with). No waiver.
+        # GUARDRESHAPE: 32857 -> 33191 (re-derived on main eed99a86): code
         # growth waived on selector_lines_code, the rest the test module (the
         # guard-shape, floor, trap-pad and immediate-predicate unit tests). No
         # waiver.
-        value: 33171
+        value: 33191
       # RQ-58-WILDCARD's real denominator, and THE directed wildcard pin. 62
       # absorbing arms are in the lowering code; the other 43 of the plan's 105
       # are assertion helpers in the test module, where a `_ =>` is not a

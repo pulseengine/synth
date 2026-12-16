@@ -2298,7 +2298,7 @@
     "oversample": 4,
     "per_region": 8,
     "per_region_note": "The sample reproduces at --per-region 8 (38/38 by region+operator); it does NOT at 12 (14/38). `cmd_run` rewrites meta on every invocation with its default 12, which overwrote the value the survey actually used. Corrected from the v0.65 cold review.",
-    "reanchored_at": "773bccc1",
+    "reanchored_at": "0c34e6a8",
     "seed": 1189
   },
   "mutants": [
@@ -6969,13 +6969,13 @@
         }
       ],
       "classification": "UNTESTED",
-      "end": 8248,
+      "end": 8138,
       "file": "crates/synth-synthesis/src/instruction_selector/select_with_stack.rs",
-      "id": "R3-direct/COND/select_with_stack.rs:8248:37",
+      "id": "R3-direct/COND/select_with_stack.rs:8138:37",
       "op": "COND",
       "region": "R3-direct",
       "seconds": 329.4,
-      "start": 8248,
+      "start": 8138,
       "status": "survived",
       "suite_seconds": 301.7
     },
@@ -7428,9 +7428,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 7453,
+      "end": 7343,
       "file": "crates/synth-synthesis/src/instruction_selector/select_with_stack.rs",
-      "id": "R3-direct/GUARD/select_with_stack.rs:7453:0",
+      "id": "R3-direct/GUARD/select_with_stack.rs:7343:0",
       "killed_by": {
         "exit": 1,
         "job": "repro-sweep-arm-corpus-oracle",
@@ -7442,7 +7442,7 @@
       "op": "GUARD",
       "region": "R3-direct",
       "seconds": 22.6,
-      "start": 7453,
+      "start": 7343,
       "status": "killed"
     },
     {

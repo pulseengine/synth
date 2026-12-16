@@ -16,7 +16,7 @@
 //!       classification) turns this red.
 //!
 //!   (2) NO EXCUSE-WIDENING: the per-origin counts are pinned EXACTLY
-//!       (1 fill-loop, 3 copy-loop, 3+1+1+1 division guards) and the origin
+//!       (5 fill-loop, 10 copy-loop, 3+1+1+1 division guards) and the origin
 //!       vocabulary is a closed set. Reaching "0 unattributed" by
 //!       blanket-labeling (the failure mode #944's own follow-up data warned
 //!       about — a plausible label tested and found wrong) changes these
@@ -107,16 +107,19 @@ fn introduced_branches_carry_verified_origins_944() {
     // --- (2) exact per-origin counts: the no-excuse-widening pin. ---
     let mut bulk = origins(by_name("bulk"));
     bulk.sort();
+    // #1828 (word loop + byte tail): 3 -> 10 and 1 -> 5. Read off the
+    // disassembly of this fixture: memory.fill has the address-wrap guard,
+    // the word loop's entry test and back edge, the tail test and the byte
+    // loop's back edge; memory.copy has the wrap guard, the direction test
+    // and those four loop branches for each direction.
+    let expect: Vec<&str> = [
+        vec!["bulk-memory-copy-loop"; 10],
+        vec!["bulk-memory-fill-loop"; 5],
+    ]
+    .concat();
     assert_eq!(
-        bulk,
-        vec![
-            "bulk-memory-copy-loop",
-            "bulk-memory-copy-loop",
-            "bulk-memory-copy-loop",
-            "bulk-memory-fill-loop",
-        ],
-        "memory.fill must introduce exactly 1 loop-bound branch and memory.copy \
-         exactly 3 (overlap-direction + two copy-loop bounds)"
+        bulk, expect,
+        "memory.fill must introduce exactly 5 branches and memory.copy exactly 10"
     );
     assert_eq!(
         origins(by_name("divs")),
@@ -199,9 +202,10 @@ fn introduced_branches_carry_verified_origins_944() {
             );
         }
     }
-    // The fixture is known to introduce exactly 10 branches (4 bulk + 6 div).
+    // The fixture is known to introduce exactly 21 branches (15 bulk + 6 div;
+    // 10 = 4 bulk + 6 div before #1828's word loops).
     assert_eq!(
-        total_introduced, 10,
-        "fixture must exercise exactly the 10 verified introduced branches"
+        total_introduced, 21,
+        "fixture must exercise exactly the 21 verified introduced branches"
     );
 }

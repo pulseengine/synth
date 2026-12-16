@@ -759,9 +759,9 @@ the sidecar states, and place it yourself.
 out-of-bounds address of memory k can land in any memory, so a set is a
 statement about legitimate accesses, not about where a bug can write; an
 access between `size_bytes` and the region's end does not fault; an MPU fault
-is not a wasm trap, and under `none`/`mpu` an out-of-bounds bulk op writes the
-in-region bytes before it faults — only `--safety-bounds software` traps
-before writing; privileged code can always reach the PPB, including the MPU
+is not a wasm trap, and under `none`/`mpu` an out-of-bounds bulk op writes
+in-region memory before it faults (a word at a time since #1828) — only
+`--safety-bounds software` traps before writing; privileged code can always reach the PPB, including the MPU
 registers, so a contained tenant must run unprivileged; the globals table, the
 stack and `.text` are shared by every context and are not in the sets.
 
@@ -799,9 +799,14 @@ Still refused, loudly (the function is skipped and the module fails via
 
 The default `none` emits no memory-k guard (byte-identical to before), and
 `mpu` + `--embedder-mpu` is byte-identical to `none`: an out-of-bounds fill or
-forward copy writes the in-region bytes its loop reaches before the first
-out-of-region byte faults. Only `software` gives a bulk op wasm's no-write
-trap. Pinned executable: `scripts/repro/memk_bulk_oob_1619_differential.py`
+forward copy writes the in-region memory its loop reaches before it faults.
+Since #1828 the loop moves four bytes per iteration (plain `LDR`/`STR`, at any
+alignment, then a byte loop for the last `len % 4` bytes), so what is written
+is every whole word below the first word that touches an out-of-region byte;
+whether the in-region bytes of THAT word are written before the fault is the
+core's behaviour for a faulting unaligned store, not something synth decides.
+A range whose end wraps the 32-bit address space writes nothing, as before.
+Only `software` gives a bulk op wasm's no-write trap. Pinned executable: `scripts/repro/memk_bulk_oob_1619_differential.py`
 (in-bounds, end-exact, straddling, fully out-of-bounds and wrapping fill,
 copy and load/store on memories of three different sizes, vs wasmtime, with
 the bytes after each memory's end watched) and
@@ -841,8 +846,9 @@ Bulk memory across memories (v0.89, same lane): `memory.copy dst_mem src_mem`
 (0->k, k->0, k->k, j->k) and `memory.fill` on memory k are lowered on ARM
 `--relocatable`, with and without `--native-pointer-abi`. Each side resolves
 against its own memory (memory 0 at R11, memory k at `__synth_wasm_data_<k>`),
-and the byte loop picks its direction on the absolute pointers, so a
-same-memory copy is memmove-correct. Inline bounds checking of these ops:
+and the copy loop (four bytes per iteration since #1828, with a byte tail)
+picks its direction on the absolute pointers, so a same-memory copy is
+memmove-correct at every overlap distance. Inline bounds checking of these ops:
 since v0.90 (#1619) `--safety-bounds software` guards them against
 `__synth_mem_size_k` (see "Bounds checking memory k" above); `mask` still
 refuses every memory-k op. Under `--native-pointer-abi` the provenance pass charges each side

@@ -1956,6 +1956,71 @@ fn bulk_mutable_operand(
     Ok(scratch)
 }
 
+/// The unchecked configurations' guard of the two loops above: skip the
+/// whole op when `dst + len` wraps the address space.
+fn bulk_wrap_guard(emit: bool, dst: Reg, len: Reg, done: &str) -> Vec<ArmOp> {
+    if !emit {
+        return Vec::new();
+    }
+    let end = ArmOp::Adds {
+        rd: Reg::R12,
+        rn: dst,
+        op2: Operand2::Reg(len),
+    };
+    vec![end, bulk_br(Condition::HS, done)]
+}
+
+/// `SUBS`/`ADDS count, count, #|by|`: the flag-setting step of a bulk loop's
+/// remaining count. The branch reading its flags directly follows it.
+fn bulk_step(count: Reg, by: i32) -> ArmOp {
+    let op2 = Operand2::Imm(by.abs());
+    if by < 0 {
+        ArmOp::Subs {
+            rd: count,
+            rn: count,
+            op2,
+        }
+    } else {
+        ArmOp::Adds {
+            rd: count,
+            rn: count,
+            op2,
+        }
+    }
+}
+
+/// Move a bulk loop's walking pointer by `by` bytes. May set flags (the
+/// 16-bit Thumb forms do); nothing reads them.
+fn bulk_walk(ptr: Reg, by: i32) -> ArmOp {
+    let op2 = Operand2::Imm(by.abs());
+    if by < 0 {
+        ArmOp::Sub {
+            rd: ptr,
+            rn: ptr,
+            op2,
+        }
+    } else {
+        ArmOp::Add {
+            rd: ptr,
+            rn: ptr,
+            op2,
+        }
+    }
+}
+
+fn bulk_br(cond: Condition, label: &str) -> ArmOp {
+    ArmOp::Bcc {
+        cond,
+        label: label.to_string(),
+    }
+}
+
+fn bulk_label(name: &str) -> ArmOp {
+    ArmOp::Label {
+        name: name.to_string(),
+    }
+}
+
 /// Allocate a CONSECUTIVE pair `(rN, rN+1)` of registers from ALLOCATABLE_REGS,
 /// neither of which is currently in use.
 ///
@@ -8015,6 +8080,194 @@ impl InstructionSelector {
         let id = self.label_counter;
         self.label_counter += 1;
         format!(".L{}_{}", prefix, id)
+    }
+
+    /// #1828: the loop of `memory.fill`, four bytes per iteration.
+    ///
+    /// On entry `dst` is the ABSOLUTE start pointer and `len` the byte count;
+    /// every bounds decision (the `software` whole-range trap, the `mask`
+    /// clamp) has already been made. All three registers are overwritten, so
+    /// each must have come through [`bulk_mutable_operand`]; R12 is the only
+    /// other register written. `val` is narrowed to its low byte and
+    /// replicated into all four, then stored a word at a time in ASCENDING
+    /// address order, with a byte loop for the last `len % 4` bytes. `dst`
+    /// needs no alignment: the word store is a plain `STR`, which ARMv7-M and
+    /// ARMv7-R perform unaligned (no `LDM`/`STM`/`LDRD`, which do not). Every
+    /// flag-reading branch directly follows the `SUBS`/`ADDS`/`CMP` it reads.
+    ///
+    /// `wrap_guard` (the unchecked `none`/`mpu` configurations only): a range
+    /// whose end wraps the 32-bit address space writes nothing, as the
+    /// end-pointer byte loop this replaces did.
+    fn bulk_fill_loop(&mut self, dst: Reg, val: Reg, len: Reg, wrap_guard: bool) -> Vec<ArmOp> {
+        let [words, tail, bytes, done] =
+            ["words", "tail", "bytes", "done"].map(|p| self.alloc_label(&format!("memfill_{p}")));
+        let (r12, to) = (Operand2::Reg(Reg::R12), MemAddr::imm(dst, 0));
+        let mut ops = bulk_wrap_guard(wrap_guard, dst, len, &done);
+        ops.extend([
+            ArmOp::And {
+                rd: val,
+                rn: val,
+                op2: Operand2::Imm(0xFF),
+            },
+            ArmOp::Lsl {
+                rd: Reg::R12,
+                rn: val,
+                shift: 8,
+            },
+            ArmOp::Orr {
+                rd: val,
+                rn: val,
+                op2: r12.clone(),
+            },
+            ArmOp::Lsl {
+                rd: Reg::R12,
+                rn: val,
+                shift: 16,
+            },
+            ArmOp::Orr {
+                rd: val,
+                rn: val,
+                op2: r12,
+            },
+            bulk_step(len, -4),
+            bulk_br(Condition::LO, &tail),
+            bulk_label(&words),
+            ArmOp::Str {
+                rd: val,
+                addr: to.clone(),
+            },
+            bulk_walk(dst, 4),
+            bulk_step(len, -4),
+            bulk_br(Condition::HS, &words),
+            bulk_label(&tail),
+            // `len` is (remaining - 4) here; restore the 0..=3 tail count.
+            bulk_step(len, 4),
+            bulk_br(Condition::EQ, &done),
+            bulk_label(&bytes),
+            ArmOp::Strb { rd: val, addr: to },
+            bulk_walk(dst, 1),
+            bulk_step(len, -1),
+            bulk_br(Condition::NE, &bytes),
+            bulk_label(&done),
+        ]);
+        ops
+    }
+
+    /// #1828: the loop of `memory.copy` (a memmove), four bytes per iteration.
+    ///
+    /// On entry `dst` and `src` are ABSOLUTE start pointers and `len` the byte
+    /// count; the bounds decisions are already made, all three registers are
+    /// overwritten (see [`Self::bulk_fill_loop`]) and R12 is the word/byte
+    /// buffer. The direction is chosen as before: `dst > src` copies from the
+    /// top down, anything else from the bottom up. A word is fully loaded
+    /// before it is stored, and in the chosen direction a store never reaches
+    /// a source byte that is still to be read, so every overlap distance
+    /// (including 1..=3, less than a word) is memmove-correct. Neither pointer
+    /// needs alignment (plain `LDR`/`STR`, as in the fill).
+    ///
+    /// `src` becomes the distance `src - dst` (the `SUBS` that computes it is
+    /// also the direction compare), so ONE walking pointer addresses both
+    /// sides: the load is `[dst, src]`, the store `[dst]`. R12 is only ever
+    /// the destination of a register-offset LOAD and the source of a
+    /// plain-base STORE: the A32 encoder computes a register-offset address
+    /// in R12 itself, which would overwrite a value being stored from it.
+    fn bulk_copy_loop(&mut self, dst: Reg, src: Reg, len: Reg, wrap_guard: bool) -> Vec<ArmOp> {
+        let [
+            fwd_words,
+            fwd_tail,
+            fwd_bytes,
+            bwd,
+            bwd_words,
+            bwd_tail,
+            bwd_bytes,
+            done,
+        ] = [
+            "fwd_words",
+            "fwd_tail",
+            "fwd_bytes",
+            "bwd",
+            "bwd_words",
+            "bwd_tail",
+            "bwd_bytes",
+            "done",
+        ]
+        .map(|p| self.alloc_label(&format!("memcpy_{p}")));
+        let buf = Reg::R12;
+        let (from, to) = (MemAddr::reg(dst, src), MemAddr::imm(dst, 0));
+        let load = || ArmOp::Ldr {
+            rd: buf,
+            addr: from.clone(),
+        };
+        let store = || ArmOp::Str {
+            rd: buf,
+            addr: to.clone(),
+        };
+        let load_byte = || ArmOp::Ldrb {
+            rd: buf,
+            addr: from.clone(),
+        };
+        let store_byte = || ArmOp::Strb {
+            rd: buf,
+            addr: to.clone(),
+        };
+        let mut ops = bulk_wrap_guard(wrap_guard, dst, len, &done);
+        ops.extend([
+            // src - dst borrows (LO) exactly when dst > src.
+            ArmOp::Subs {
+                rd: src,
+                rn: src,
+                op2: Operand2::Reg(dst),
+            },
+            bulk_br(Condition::LO, &bwd),
+            // ---- forward (dst <= src) ----
+            bulk_step(len, -4),
+            bulk_br(Condition::LO, &fwd_tail),
+            bulk_label(&fwd_words),
+            load(),
+            store(),
+            bulk_walk(dst, 4),
+            bulk_step(len, -4),
+            bulk_br(Condition::HS, &fwd_words),
+            bulk_label(&fwd_tail),
+            // `len` is (remaining - 4) here; restore the 0..=3 tail count.
+            bulk_step(len, 4),
+            bulk_br(Condition::EQ, &done),
+            bulk_label(&fwd_bytes),
+            load_byte(),
+            store_byte(),
+            bulk_walk(dst, 1),
+            bulk_step(len, -1),
+            bulk_br(Condition::NE, &fwd_bytes),
+            ArmOp::B {
+                label: done.clone(),
+            },
+            // ---- backward (dst > src): walk down from one past the end ----
+            bulk_label(&bwd),
+            ArmOp::Add {
+                rd: dst,
+                rn: dst,
+                op2: Operand2::Reg(len),
+            },
+            bulk_step(len, -4),
+            bulk_br(Condition::LO, &bwd_tail),
+            bulk_label(&bwd_words),
+            bulk_walk(dst, -4),
+            load(),
+            store(),
+            bulk_step(len, -4),
+            bulk_br(Condition::HS, &bwd_words),
+            bulk_label(&bwd_tail),
+            bulk_step(len, 4),
+            bulk_br(Condition::EQ, &done),
+            bulk_label(&bwd_bytes),
+            bulk_walk(dst, -1),
+            load_byte(),
+            store_byte(),
+            bulk_step(len, -1),
+            bulk_br(Condition::NE, &bwd_bytes),
+            bulk_label(&done),
+        ]);
+        ops
     }
 
     /// Allocate a VFP S-register (S0-S15, wrapping)
@@ -16829,8 +17082,8 @@ mod tests {
 
     #[test]
     fn test_bulk_memory_fill_lowers_374() {
-        // #374: memory.fill(dst,val,len) lowers to a byte loop — a STRB inside a
-        // labelled loop (Label + backward B). Previously loud-skipped.
+        // #374: memory.fill(dst,val,len) lowers to a loop. #1828: a word
+        // loop (STR) with a byte tail (STRB).
         let db = RuleDatabase::new();
         let mut selector = InstructionSelector::new(db.rules().to_vec());
         let wasm_ops = vec![
@@ -16846,6 +17099,10 @@ mod tests {
             "fill must store bytes"
         );
         assert!(
+            arm.iter().any(|i| matches!(&i.op, ArmOp::Str { .. })),
+            "fill must store words"
+        );
+        assert!(
             arm.iter().any(|i| matches!(&i.op, ArmOp::Label { .. })),
             "fill must emit a loop label"
         );
@@ -16853,8 +17110,9 @@ mod tests {
 
     #[test]
     fn test_bulk_memory_copy_lowers_374() {
-        // #374: memory.copy lowers to a memmove byte loop with a direction branch
-        // (forward/backward) — LDRB + STRB and multiple loop labels.
+        // #374: memory.copy lowers to a memmove loop with a direction branch
+        // (forward/backward). #1828: word loops (LDR + STR) with byte tails
+        // (LDRB + STRB).
         let db = RuleDatabase::new();
         let mut selector = InstructionSelector::new(db.rules().to_vec());
         let wasm_ops = vec![
@@ -16868,6 +17126,11 @@ mod tests {
         assert!(
             arm.iter().any(|i| matches!(&i.op, ArmOp::Ldrb { .. })),
             "copy must load bytes"
+        );
+        assert!(
+            arm.iter().any(|i| matches!(&i.op, ArmOp::Ldr { .. }))
+                && arm.iter().any(|i| matches!(&i.op, ArmOp::Str { .. })),
+            "copy must load and store words"
         );
         assert!(
             arm.iter().any(|i| matches!(&i.op, ArmOp::Strb { .. })),
@@ -16893,7 +17156,11 @@ mod tests {
             | ArmOp::Add { rd, .. }
             | ArmOp::Adds { rd, .. }
             | ArmOp::Sub { rd, .. }
+            | ArmOp::Subs { rd, .. }
             | ArmOp::And { rd, .. }
+            | ArmOp::Orr { rd, .. }
+            | ArmOp::Lsl { rd, .. }
+            | ArmOp::Ldr { rd, .. }
             | ArmOp::Ldrb { rd, .. }
             | ArmOp::SelectMove { rd, .. } => Some(*rd),
             _ => None,
@@ -16999,7 +17266,10 @@ mod tests {
         // #677 aliasing corner: `memory.fill (local.get 0) (local.get 0) ...`
         // pops the SAME register for dst and val. Mutating dst in place would
         // change the fill byte mid-loop even though the local is never read
-        // again — the alias check must force the scratch copy.
+        // again — the alias check must force the scratch copy. Since #1828
+        // the loop overwrites `val` too (replicated into a word), so what
+        // must hold is that the walking pointer and the value are DIFFERENT
+        // registers, the pointer being a copy taken before either is written.
         let db = RuleDatabase::new();
         let mut selector = InstructionSelector::new(db.rules().to_vec());
         let wasm_ops = vec![
@@ -17010,12 +17280,35 @@ mod tests {
             WasmOp::End,
         ];
         let arm = selector.select_with_stack(&wasm_ops, 2).unwrap();
-        let defs = defs_at_line(&arm, 3);
+        let at_op: Vec<&ArmOp> = arm
+            .iter()
+            .filter(|i| i.source_line == Some(3))
+            .map(|i| &i.op)
+            .collect();
         assert!(
-            !defs.contains(&Reg::R0),
-            "aliased dst/val operand register R0 must not be mutated \
-             (got defs {defs:?})"
+            matches!(
+                at_op.first(),
+                Some(ArmOp::Mov {
+                    op2: Operand2::Reg(Reg::R0),
+                    ..
+                })
+            ),
+            "the aliased operand must be copied before anything is written: {at_op:?}"
         );
+        let stores: Vec<(Reg, Reg)> = at_op
+            .iter()
+            .filter_map(|op| {
+                if let ArmOp::Str { rd, addr } | ArmOp::Strb { rd, addr } = op {
+                    Some((*rd, addr.base))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(stores.len(), 2, "a word store and a byte store: {at_op:?}");
+        for (value, pointer) in stores {
+            assert_ne!(value, pointer, "value and pointer share a register");
+        }
     }
 
     #[test]

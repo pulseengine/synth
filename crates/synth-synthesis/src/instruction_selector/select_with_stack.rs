@@ -4336,7 +4336,7 @@ impl InstructionSelector {
                         // --native-pointer-abi, so a native pointer), memory k
                         // is `__synth_wasm_data_<k> + addr`. Under `software`
                         // each side is range-checked first (#1619, below);
-                        // then the #374 byte loop runs over ABSOLUTE pointers; the
+                        // then the shared word loop (#1828) runs over ABSOLUTE pointers; the
                         // copy direction is chosen on those pointers, so a
                         // same-memory copy is memmove-correct and a cross-memory
                         // copy (disjoint regions) is correct either way.
@@ -4386,39 +4386,30 @@ impl InstructionSelector {
                                 &mut reserve,
                                 idx,
                             )?;
-                            // `mid` is the copy source (mutated: walking
-                            // pointer) or the fill byte (only read).
-                            let mid = if is_copy {
-                                bulk_mutable_operand(
-                                    mid,
-                                    &[dst, len],
-                                    &live_params,
-                                    &mut stack,
-                                    &mut next_temp,
-                                    &mut instructions,
-                                    &mut spill,
-                                    &mut reserve,
-                                    idx,
-                                )?
-                            } else {
-                                mid
-                            };
-                            // `len` becomes the copy's byte buffer.
-                            let len = if is_copy {
-                                bulk_mutable_operand(
-                                    len,
-                                    &[dst, mid],
-                                    &live_params,
-                                    &mut stack,
-                                    &mut next_temp,
-                                    &mut instructions,
-                                    &mut spill,
-                                    &mut reserve,
-                                    idx,
-                                )?
-                            } else {
-                                len
-                            };
+                            // `mid` (the copy source or the fill byte) and `len`
+                            // are overwritten by the word loop too (#1828).
+                            let mid = bulk_mutable_operand(
+                                mid,
+                                &[dst, len],
+                                &live_params,
+                                &mut stack,
+                                &mut next_temp,
+                                &mut instructions,
+                                &mut spill,
+                                &mut reserve,
+                                idx,
+                            )?;
+                            let len = bulk_mutable_operand(
+                                len,
+                                &[dst, mid],
+                                &live_params,
+                                &mut stack,
+                                &mut next_temp,
+                                &mut instructions,
+                                &mut spill,
+                                &mut reserve,
+                                idx,
+                            )?;
                             let base = alloc_temp_or_spill(
                                 &mut next_temp,
                                 &mut stack,
@@ -4501,132 +4492,14 @@ impl InstructionSelector {
                                     source_line: Some(idx),
                                 });
                             }
-                            let mut ops: Vec<ArmOp> = Vec::new();
-                            if !is_copy {
-                                let lp = self.alloc_label("mmfill_loop");
-                                let done = self.alloc_label("mmfill_done");
-                                ops.push(ArmOp::Add {
-                                    rd: Reg::R12,
-                                    rn: dst,
-                                    op2: Operand2::Reg(len),
-                                });
-                                ops.push(ArmOp::Label { name: lp.clone() });
-                                ops.push(ArmOp::Cmp {
-                                    rn: dst,
-                                    op2: Operand2::Reg(Reg::R12),
-                                });
-                                ops.push(ArmOp::Bcc {
-                                    cond: Condition::HS,
-                                    label: done.clone(),
-                                });
-                                ops.push(ArmOp::Strb {
-                                    rd: mid,
-                                    addr: MemAddr::imm(dst, 0),
-                                });
-                                ops.push(ArmOp::Add {
-                                    rd: dst,
-                                    rn: dst,
-                                    op2: Operand2::Imm(1),
-                                });
-                                ops.push(ArmOp::B { label: lp });
-                                ops.push(ArmOp::Label { name: done });
+                            // #1828: the shared word loops, over the ABSOLUTE
+                            // pointers; a copy picks its direction on them.
+                            let guard = !software;
+                            let ops = if is_copy {
+                                self.bulk_copy_loop(dst, mid, len, guard)
                             } else {
-                                let src = mid;
-                                let fwd = self.alloc_label("mmcpy_fwd");
-                                let bwd = self.alloc_label("mmcpy_bwd");
-                                let bwd_loop = self.alloc_label("mmcpy_bwd_loop");
-                                let done = self.alloc_label("mmcpy_done");
-                                ops.push(ArmOp::Cmp {
-                                    rn: dst,
-                                    op2: Operand2::Reg(src),
-                                });
-                                ops.push(ArmOp::Bcc {
-                                    cond: Condition::HI,
-                                    label: bwd.clone(),
-                                });
-                                // forward: R12 = one past the last dst byte
-                                ops.push(ArmOp::Add {
-                                    rd: Reg::R12,
-                                    rn: dst,
-                                    op2: Operand2::Reg(len),
-                                });
-                                ops.push(ArmOp::Label { name: fwd.clone() });
-                                ops.push(ArmOp::Cmp {
-                                    rn: dst,
-                                    op2: Operand2::Reg(Reg::R12),
-                                });
-                                ops.push(ArmOp::Bcc {
-                                    cond: Condition::HS,
-                                    label: done.clone(),
-                                });
-                                ops.push(ArmOp::Ldrb {
-                                    rd: len,
-                                    addr: MemAddr::imm(src, 0),
-                                });
-                                ops.push(ArmOp::Strb {
-                                    rd: len,
-                                    addr: MemAddr::imm(dst, 0),
-                                });
-                                ops.push(ArmOp::Add {
-                                    rd: src,
-                                    rn: src,
-                                    op2: Operand2::Imm(1),
-                                });
-                                ops.push(ArmOp::Add {
-                                    rd: dst,
-                                    rn: dst,
-                                    op2: Operand2::Imm(1),
-                                });
-                                ops.push(ArmOp::B { label: fwd });
-                                // backward: R12 = lowest dst byte (exclusive
-                                // lower bound); walk down from one past the end
-                                ops.push(ArmOp::Label { name: bwd });
-                                ops.push(ArmOp::Mov {
-                                    rd: Reg::R12,
-                                    op2: Operand2::Reg(dst),
-                                });
-                                ops.push(ArmOp::Add {
-                                    rd: dst,
-                                    rn: dst,
-                                    op2: Operand2::Reg(len),
-                                });
-                                ops.push(ArmOp::Add {
-                                    rd: src,
-                                    rn: src,
-                                    op2: Operand2::Reg(len),
-                                });
-                                ops.push(ArmOp::Label {
-                                    name: bwd_loop.clone(),
-                                });
-                                ops.push(ArmOp::Cmp {
-                                    rn: dst,
-                                    op2: Operand2::Reg(Reg::R12),
-                                });
-                                ops.push(ArmOp::Bcc {
-                                    cond: Condition::LS,
-                                    label: done.clone(),
-                                });
-                                ops.push(ArmOp::Sub {
-                                    rd: dst,
-                                    rn: dst,
-                                    op2: Operand2::Imm(1),
-                                });
-                                ops.push(ArmOp::Sub {
-                                    rd: src,
-                                    rn: src,
-                                    op2: Operand2::Imm(1),
-                                });
-                                ops.push(ArmOp::Ldrb {
-                                    rd: len,
-                                    addr: MemAddr::imm(src, 0),
-                                });
-                                ops.push(ArmOp::Strb {
-                                    rd: len,
-                                    addr: MemAddr::imm(dst, 0),
-                                });
-                                ops.push(ArmOp::B { label: bwd_loop });
-                                ops.push(ArmOp::Label { name: done });
-                            }
+                                self.bulk_fill_loop(dst, mid, len, guard)
+                            };
                             for op in ops {
                                 instructions.push(ArmInstruction {
                                     op,
@@ -9053,13 +8926,15 @@ impl InstructionSelector {
 
                 // Bulk memory (#374): memory.fill / memory.copy. Both pop three
                 // i32 operands (dst, val/src, len) and push nothing. The lowering
-                // reuses (mutates) operand registers as walking pointers / byte
-                // buffer, so any popped register still live past the op — a
+                // overwrites all three operand registers (walking pointer, source
+                // distance / replicated fill word, remaining count), so any popped
+                // register still live past the op — a
                 // register-homed local's HOME register, a duplicate vstack entry,
                 // or an alias of another operand — is first copied into a fresh
                 // scratch via `bulk_mutable_operand` (#677); a provably-dead temp
-                // is used in place (byte-identical to pre-#677 code). Lowered to a
-                // bounds-checked byte loop:
+                // is used in place. Lowered to the bounds decision below, then a
+                // four-bytes-per-iteration loop with a byte tail (#1828,
+                // `bulk_fill_loop` / `bulk_copy_loop`):
                 //   - bounds (Software mode, mirroring the store helper): trap
                 //     iff `off + len` overflows u32 OR `off + len > size` (R10, in
                 //     bytes). End-EXCLUSIVE, so a zero-length op at `off == size`
@@ -9101,14 +8976,13 @@ impl InstructionSelector {
                         &live_params,
                         idx,
                     )?;
-                    let loop_label = self.alloc_label("memfill_loop");
-                    let done_label = self.alloc_label("memfill_done");
                     let software = matches!(self.bounds_check, BoundsCheckConfig::Software);
                     let masking = matches!(self.bounds_check, BoundsCheckConfig::Masking);
-                    // #677: the loop mutates `dst` in place (walking pointer) and,
-                    // under Masking, the clamp mutates `len`; copy either into a
-                    // scratch first when it is still live past this op. `val` and
-                    // (non-mask) `len` are only ever read — no copy needed.
+                    // #677, #1828: the word loop overwrites ALL THREE operand
+                    // registers in place (dst walking pointer, val replicated
+                    // into a word, len the remaining count — and the Masking
+                    // clamp); copy each into a scratch first when it is still
+                    // live past this op.
                     let mut reserve: Vec<Reg> = live_params.clone();
                     reserve.extend([len, val, dst]);
                     let dst = bulk_mutable_operand(
@@ -9122,21 +8996,28 @@ impl InstructionSelector {
                         &mut reserve,
                         idx,
                     )?;
-                    let len = if masking {
-                        bulk_mutable_operand(
-                            len,
-                            &[val, dst],
-                            &live_params,
-                            &mut stack,
-                            &mut next_temp,
-                            &mut instructions,
-                            &mut spill,
-                            &mut reserve,
-                            idx,
-                        )?
-                    } else {
-                        len
-                    };
+                    let val = bulk_mutable_operand(
+                        val,
+                        &[dst, len],
+                        &live_params,
+                        &mut stack,
+                        &mut next_temp,
+                        &mut instructions,
+                        &mut spill,
+                        &mut reserve,
+                        idx,
+                    )?;
+                    let len = bulk_mutable_operand(
+                        len,
+                        &[dst, val],
+                        &live_params,
+                        &mut stack,
+                        &mut next_temp,
+                        &mut instructions,
+                        &mut spill,
+                        &mut reserve,
+                        idx,
+                    )?;
                     let mut ops: Vec<ArmOp> = Vec::new();
                     if masking {
                         // #679: dst &= (size-1); len = min(len, size - dst).
@@ -9169,14 +9050,14 @@ impl InstructionSelector {
                             cond: Condition::HI,
                         });
                     }
-                    // R12 = dst + len (wasm offset of one-past-end); ADDS sets carry
-                    // on u32 overflow.
-                    ops.push(ArmOp::Adds {
-                        rd: Reg::R12,
-                        rn: dst,
-                        op2: Operand2::Reg(len),
-                    });
                     if software {
+                        // R12 = dst + len (wasm offset one past the end); ADDS
+                        // sets carry on u32 overflow.
+                        ops.push(ArmOp::Adds {
+                            rd: Reg::R12,
+                            rn: dst,
+                            op2: Operand2::Reg(len),
+                        });
                         // Trap (inline UDF) iff `dst+len` overflows u32 OR
                         // `dst+len > size` (end-EXCLUSIVE, so `== size` is ok). The
                         // trap is a self-contained `UDF` guarded by a LOCAL skip
@@ -9206,45 +9087,14 @@ impl InstructionSelector {
                         ops.push(ArmOp::Udf { imm: 0 });
                         ops.push(ArmOp::Label { name: size_ok });
                     }
-                    // R12 = base + (dst+len) = absolute end pointer; dst = base + dst
-                    // = absolute start pointer. `len` is dead after the Adds above.
-                    ops.push(ArmOp::Add {
-                        rd: Reg::R12,
-                        rn: Reg::R11,
-                        op2: Operand2::Reg(Reg::R12),
-                    });
+                    // dst = absolute start pointer, then the shared word loop
+                    // (#1828).
                     ops.push(ArmOp::Add {
                         rd: dst,
                         rn: Reg::R11,
                         op2: Operand2::Reg(dst),
                     });
-                    ops.push(ArmOp::Label {
-                        name: loop_label.clone(),
-                    });
-                    ops.push(ArmOp::Cmp {
-                        rn: dst,
-                        op2: Operand2::Reg(Reg::R12),
-                    });
-                    ops.push(ArmOp::Bcc {
-                        cond: Condition::HS,
-                        label: done_label.clone(),
-                    });
-                    // STRB writes only the low byte of `val` (free high-bit mask).
-                    ops.push(ArmOp::Strb {
-                        rd: val,
-                        addr: MemAddr::imm(dst, 0),
-                    });
-                    ops.push(ArmOp::Add {
-                        rd: dst,
-                        rn: dst,
-                        op2: Operand2::Imm(1),
-                    });
-                    ops.push(ArmOp::B {
-                        label: loop_label.clone(),
-                    });
-                    ops.push(ArmOp::Label {
-                        name: done_label.clone(),
-                    });
+                    ops.extend(self.bulk_fill_loop(dst, val, len, !software && !masking));
                     for op in ops {
                         instructions.push(ArmInstruction {
                             op,
@@ -9279,14 +9129,10 @@ impl InstructionSelector {
                         &live_params,
                         idx,
                     )?;
-                    let fwd_loop = self.alloc_label("memcpy_fwd");
-                    let bwd_setup = self.alloc_label("memcpy_bwd");
-                    let bwd_loop = self.alloc_label("memcpy_bwd_loop");
-                    let done_label = self.alloc_label("memcpy_done");
                     let software = matches!(self.bounds_check, BoundsCheckConfig::Software);
                     let masking = matches!(self.bounds_check, BoundsCheckConfig::Masking);
                     // #677: the copy mutates ALL THREE operand registers in place
-                    // (dst/src walking pointers, len as the byte buffer — and the
+                    // (walking pointer, src distance, len count — and the
                     // Masking clamp); copy each into a scratch first when it is
                     // still live past this op.
                     let mut reserve: Vec<Reg> = live_params.clone();
@@ -9399,135 +9245,16 @@ impl InstructionSelector {
                             ops.push(ArmOp::Label { name: size_ok });
                         }
                     }
-                    // memmove direction: overlapping `dst > src` MUST copy backward
-                    // (a forward loop would overwrite source bytes before reading
-                    // them). `dst <= src` (incl. non-overlap) copies forward. The
-                    // compare is on wasm offsets, monotone under +R11.
-                    ops.push(ArmOp::Cmp {
-                        rn: dst,
-                        op2: Operand2::Reg(src),
-                    });
-                    ops.push(ArmOp::Bcc {
-                        cond: Condition::HI,
-                        label: bwd_setup.clone(),
-                    });
-                    // ---- forward: sptr=R11+src, dptr=R11+dst, dend=dptr+len ----
-                    ops.push(ArmOp::Add {
-                        rd: src,
-                        rn: Reg::R11,
-                        op2: Operand2::Reg(src),
-                    });
-                    ops.push(ArmOp::Add {
-                        rd: dst,
-                        rn: Reg::R11,
-                        op2: Operand2::Reg(dst),
-                    });
-                    ops.push(ArmOp::Add {
-                        rd: Reg::R12,
-                        rn: dst,
-                        op2: Operand2::Reg(len),
-                    });
-                    // `len` dead from here; reused as the byte buffer below.
-                    ops.push(ArmOp::Label {
-                        name: fwd_loop.clone(),
-                    });
-                    ops.push(ArmOp::Cmp {
-                        rn: dst,
-                        op2: Operand2::Reg(Reg::R12),
-                    });
-                    ops.push(ArmOp::Bcc {
-                        cond: Condition::HS,
-                        label: done_label.clone(),
-                    });
-                    ops.push(ArmOp::Ldrb {
-                        rd: len,
-                        addr: MemAddr::imm(src, 0),
-                    });
-                    ops.push(ArmOp::Strb {
-                        rd: len,
-                        addr: MemAddr::imm(dst, 0),
-                    });
-                    ops.push(ArmOp::Add {
-                        rd: src,
-                        rn: src,
-                        op2: Operand2::Imm(1),
-                    });
-                    ops.push(ArmOp::Add {
-                        rd: dst,
-                        rn: dst,
-                        op2: Operand2::Imm(1),
-                    });
-                    ops.push(ArmOp::B {
-                        label: fwd_loop.clone(),
-                    });
-                    // ---- backward: walk from one-past-end down to dlo (exclusive) ----
-                    ops.push(ArmOp::Label {
-                        name: bwd_setup.clone(),
-                    });
-                    // R12 = dlo = R11 + dst (lowest dst byte; exclusive lower bound)
-                    ops.push(ArmOp::Add {
-                        rd: Reg::R12,
-                        rn: Reg::R11,
-                        op2: Operand2::Reg(dst),
-                    });
-                    // dst = R11 + dst + len (one past highest dst byte)
-                    ops.push(ArmOp::Add {
-                        rd: dst,
-                        rn: dst,
-                        op2: Operand2::Reg(len),
-                    });
-                    ops.push(ArmOp::Add {
-                        rd: dst,
-                        rn: Reg::R11,
-                        op2: Operand2::Reg(dst),
-                    });
-                    // src = R11 + src + len (one past highest src byte); `len` dead after
-                    ops.push(ArmOp::Add {
-                        rd: src,
-                        rn: src,
-                        op2: Operand2::Reg(len),
-                    });
-                    ops.push(ArmOp::Add {
-                        rd: src,
-                        rn: Reg::R11,
-                        op2: Operand2::Reg(src),
-                    });
-                    ops.push(ArmOp::Label {
-                        name: bwd_loop.clone(),
-                    });
-                    // dptr <= dlo => all bytes copied
-                    ops.push(ArmOp::Cmp {
-                        rn: dst,
-                        op2: Operand2::Reg(Reg::R12),
-                    });
-                    ops.push(ArmOp::Bcc {
-                        cond: Condition::LS,
-                        label: done_label.clone(),
-                    });
-                    ops.push(ArmOp::Sub {
-                        rd: dst,
-                        rn: dst,
-                        op2: Operand2::Imm(1),
-                    });
-                    ops.push(ArmOp::Sub {
-                        rd: src,
-                        rn: src,
-                        op2: Operand2::Imm(1),
-                    });
-                    ops.push(ArmOp::Ldrb {
-                        rd: len,
-                        addr: MemAddr::imm(src, 0),
-                    });
-                    ops.push(ArmOp::Strb {
-                        rd: len,
-                        addr: MemAddr::imm(dst, 0),
-                    });
-                    ops.push(ArmOp::B {
-                        label: bwd_loop.clone(),
-                    });
-                    ops.push(ArmOp::Label {
-                        name: done_label.clone(),
-                    });
+                    // Absolute pointers, then the shared word loop (#1828), which
+                    // picks the memmove direction on them.
+                    for ptr in [src, dst] {
+                        ops.push(ArmOp::Add {
+                            rd: ptr,
+                            rn: Reg::R11,
+                            op2: Operand2::Reg(ptr),
+                        });
+                    }
+                    ops.extend(self.bulk_copy_loop(dst, src, len, !software && !masking));
                     for op in ops {
                         instructions.push(ArmInstruction {
                             op,

@@ -4,9 +4,12 @@
 ;; (synth_core::provenance::introduced_branch_origin), plus the `if` source
 ;; decision that #944 found mis-bucketed with the introduced branches:
 ;;
-;;   bulk:    memory.fill -> 1 loop-bound branch   (bulk-memory-fill-loop)
-;;            memory.copy -> 3 branches: overlap-direction test + forward and
-;;                           backward copy-loop bounds (bulk-memory-copy-loop)
+;;   bulk:    memory.fill -> 5 branches: address-wrap guard, word-loop entry
+;;                           test and back edge, tail test, byte-loop back
+;;                           edge (#1828)          (bulk-memory-fill-loop)
+;;            memory.copy -> 10 branches: address-wrap guard, overlap-direction
+;;                           test, and the fill's four loop branches for each
+;;                           direction (#1828)     (bulk-memory-copy-loop)
 ;;   divs:    i32.div_s   -> 3 branches: div-by-zero guard + INT_MIN/-1
 ;;                           overflow guard pair    (division-trap-guard)
 ;;   divu/rems/remu: 1 div-by-zero guard each      (division-trap-guard)
