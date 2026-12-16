@@ -62,7 +62,18 @@ jobs:
       - name: Build synth
         run: cargo build -p synth-cli
       - name: Install wasm-tools + wasmtime + llvm (objcopy)
-        run: brew install wasm-tools wasmtime llvm
+        # wasmtime is pinned to the same 50.0.1 the Python oracles use (brew
+        # cannot pin a version), from the upstream release archive, checked
+        # against its sha256 (computed from that archive 2026-12-16; upstream
+        # publishes no .sha256 file for it).
+        run: |
+          brew install wasm-tools llvm
+          v=50.0.1; d=wasmtime-v$v-aarch64-macos
+          curl -fsSL -o "$RUNNER_TEMP/$d.tar.xz" "https://github.com/bytecodealliance/wasmtime/releases/download/v$v/$d.tar.xz"
+          echo "960e5216c7ebd7e9b45e6561d15821b8b801b7d54aee28c7b91921aeb30c65c8  $RUNNER_TEMP/$d.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/$d.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$d" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/$d/wasmtime" --version | tee /dev/stderr | grep -q "^wasmtime $v "
       - name: Run gale's aarch64 execution matrix (miscompile → non-zero)
         # Rationale: docs/ci/aarch64-native-matrix.md#note-2
         run: |
@@ -93,7 +104,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install wasmtime python bindings
-        run: pip install wasmtime || pip install --break-system-packages wasmtime
+        run: pip install wasmtime==50.0.1 || pip install --break-system-packages wasmtime==50.0.1
       - name: Run #851 direct-call execution differential
         # Rationale: docs/ci/aarch64-native-matrix.md#note-3
         run: |
@@ -132,7 +143,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Install oracle deps
-        run: pip install wasmtime pyelftools || pip install --break-system-packages wasmtime pyelftools
+        run: pip install wasmtime==50.0.1 pyelftools || pip install --break-system-packages wasmtime==50.0.1 pyelftools
       - name: Install lld (ld.lld for the reverse-refusal control)
         # Rationale: docs/ci/macho-host-link-native.md#note-2
         run: brew install lld
@@ -193,6 +204,13 @@ jobs:
     # Hosted, not self-hosted: the self-hosted pool has no `gh`.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # One group for every run of this workflow, never cancelled: the
+    # workflow-level group is per sha, so two red runs on different commits
+    # would each search for the tracking issue, find none and open two
+    # (RQ-92-MACOSCONC). Queued, the second one finds the first's issue.
+    concurrency:
+      group: macos-report
+      cancel-in-progress: false
     permissions:
       issues: write
       actions: read
