@@ -54,10 +54,18 @@ artifacts:
         and examples: every differing file contains memory.copy or
         memory.fill, no file flips between compiled and refused, and the
         RV32, AArch64 and x86-64 configurations are byte-identical.
-        WCET REGRESSION, OPEN: RQ-92-WCETFILL (#1846) bounds the const-length
-        memory.fill BYTE loop; the word loop is not recognised, so
-        wcet_bound_gate's four fill_1846 tests are red on this tree (fill40
-        and gale's gust:sched state fill decline `loop`). Unresolved here:
-        price the word-loop shape in wcet_loops.rs, or keep the byte fill
-        loop where a bound is wanted, or record the regression against
-        RQ-92-WCETFILL; none is done on this branch.
+        WCET: the word loops are BOUNDED, not declined. wcet_loops.rs proves
+        the down-counting bottom-test shape (`subs len, len, #s; bhs|bne`,
+        DecProof): with a const entry length e the body runs floor(e/s)+1
+        times under bhs and e/s under bne (s must divide a non-zero e; any
+        other shape still declines `loop`); the exact exit value decides the
+        tail test, and an unreached loop gets trip 0. Const-length copy, which
+        declined `loop` as a byte loop on main, is now bounded too. Bounds
+        fell (fill40 509 -> 123 cyc; gale's gust:sched state 1369 -> 357).
+        Checked by `wcet_phase8_1846_fill_soundness.py` under unicorn: gale's
+        fixture (6480 states, 0 over a bound) plus fill/copy at every length
+        0..64 and 768, aligned and unaligned, none and software: 264
+        functions, 1056 runs, 660 of 660 non-zero-trip loops seen at their
+        full trip, 0 over a trip or a bound. Red-first: a planted
+        under-count (bhs trip halved) reds it ("fill_8 loop 0: 2 body
+        executions > derived trip 1"). wcet_bound_gate 70 passed.

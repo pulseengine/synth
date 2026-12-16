@@ -80,6 +80,23 @@
 //!   [`reg_trip`]. The step must divide the distance exactly; every other step
 //!   is refused. The bound is fully static (source `static`), never
 //!   hint-gated; an offered hint is cross-checked like any other.
+//!
+//! ## #1828 — down-counting register loops (word-wise fill / copy)
+//!
+//! The word-wise `memory.fill`/`memory.copy` lowering counts its LENGTH down:
+//! a bottom-test body ending `subs len, len, #s; b<cond> head`. [`DecProof`]
+//! admits exactly that shape — no forward exit from the body, the flags of
+//! the closer compare the counter's ENTRY value `e` with the constant step
+//! `s > 0`, and the body leaves `e − s` in the counter. With `e` a constant at
+//! the loop's entry (const `len`), the body runs [`dec_trip`] times: `⌊e/s⌋+1`
+//! for `bhs` (carry = no borrow), `e/s` for `bne` only when `s` divides a
+//! non-zero `e`; any other condition or step is refused (the loop then
+//! declines `loop`). The counter's exit value `e − s·K` is exact and is carried
+//! past the loop ([`dec_exit`]), so the tail's `adds len, #4; beq end` is
+//! decided statically; a `b<cond>` whose flags compare two constants follows
+//! one direction only ([`const_cond`]), and a loop no walked path reaches
+//! (the tail of a length that is a multiple of 4) gets trip 0. `udf` ends its
+//! path (the software bounds guard's trap). Static, never hint-gated.
 
 use std::collections::BTreeMap;
 
@@ -224,6 +241,12 @@ enum Sym {
     /// pre-#1846 consumer matches `Const`/`Slot`/`Bool`/`Masked` and treats a
     /// `Lin` exactly as it treated `Top`.
     Lin { atoms: [u32; 2], c: i32 },
+    /// (#1828) Second operand of a `flags` pair that records only the Z flag:
+    /// `flags = (result, ZeroTest)` after an `ADDS`, whose Z is `result == 0`
+    /// while its C and V are NOT those of a compare. Only `EQ`/`NE` may read
+    /// such a pair ([`const_cond`]); every other consumer matches no pattern on
+    /// it and treats the flags as unknown.
+    ZeroTest,
 }
 
 /// (#1846) May register index `r` hold a tracked symbolic value? Not SP: the
@@ -531,6 +554,15 @@ struct Region {
     /// (#1846) `end - counter` (mod 2^32) at region entry, resolved by the
     /// enclosing walk — the same on EVERY entry, for any register contents.
     dist: Option<u32>,
+    /// (#1828) Down-counting register proof (the word-wise `memory.fill` /
+    /// `memory.copy` loops), when neither proof above applied.
+    dec_proof: Option<DecProof>,
+    /// (#1828) The counter's constant value at region entry, resolved by the
+    /// enclosing walk.
+    dec_entry: Option<u32>,
+    /// (#1828) No walked path reaches this top-level region's head: it never
+    /// executes (trip 0; its instructions are still priced once).
+    unreached: bool,
     /// Proven trip count (body executions) + whether it is hint-gated.
     trip: Option<(u64, bool)>,
     /// (#778 phase 5) True when the exit bound is a DATA-DEPENDENT masked ceiling
@@ -592,6 +624,85 @@ fn reg_trip(dist: u32, step: u32) -> Option<u64> {
         return None;
     }
     Some((dist / step) as u64)
+}
+
+/// (#1828) A DOWN-COUNTING register induction: a bottom-test region with NO
+/// forward exit whose closer reads the flags of `subs counter, counter, #step`
+/// (the last flag-setter on the body), and one walk of the body leaves
+/// `counter = entry - step`. It is the shape of the word-wise bulk-memory
+/// loops: `str …; add ptr, #4; subs len, len, #4; bhs head` and the byte tail
+/// `strb …; add ptr, #1; subs len, len, #1; bne head`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DecProof {
+    counter: usize,
+    step: u32,
+    /// The closer's condition, over `old counter` vs `step` (SUBS ≡ CMP).
+    cond: Condition,
+}
+
+/// (#1828) Body executions of a [`DecProof`] region entered with the counter
+/// equal to `e` (as u32). Iteration n ≥ 1 enters with `e - (n-1)·step` (no
+/// wrap: the loop leaves before the counter can go below `step`, see below)
+/// and repeats when the closer's predicate holds on that OLD value:
+///
+/// - `HS` (`old ≥ step`, unsigned): the counter stays ≥ 0 on every repeat, so
+///   the run is `n ≤ e/step` repeats after the first: `⌊e/step⌋ + 1`.
+/// - `NE` (`old ≠ step`, i.e. new ≠ 0): stops at the first n with
+///   `e = n·step`. Exact when `step` divides a NON-ZERO `e`. Otherwise the
+///   counter steps over zero, wraps, and runs ~2^32/step times — refused
+///   (`None` → the `loop` decline), never rounded.
+///
+/// Every other condition is refused.
+fn dec_trip(e: u32, step: u32, cond: Condition) -> Option<u64> {
+    if step == 0 {
+        return None;
+    }
+    match cond {
+        Condition::HS => Some((e / step) as u64 + 1),
+        Condition::NE if e != 0 && e.is_multiple_of(step) => Some((e / step) as u64),
+        _ => None,
+    }
+}
+
+/// (#1828) The counter's value when a [`DecProof`] region falls through its
+/// closer (its only way out): `e - step·K` (mod 2^32), exact, because each of
+/// the K iterations subtracts `step` once and nothing else writes it.
+fn dec_exit(r: &Region) -> Option<(usize, Sym)> {
+    let (dp, e) = (r.dec_proof?, r.dec_entry?);
+    let k = dec_trip(e, dp.step, dp.cond)?;
+    let v = (e as u64).wrapping_sub((dp.step as u64).wrapping_mul(k)) as u32;
+    Some((dp.counter, Sym::Const(v as i32)))
+}
+
+/// (#1828) Decide a conditional branch from flags whose operands are both
+/// constants: `Some(taken)` when it is the same on every execution. A
+/// `ZeroTest` pair decides only `EQ`/`NE`. Anything else is `None` (both
+/// directions stay possible).
+fn const_cond(cond: Condition, flags: &Option<(Sym, Sym)>) -> Option<bool> {
+    match flags.as_ref()? {
+        (Sym::Const(v), Sym::ZeroTest) => match cond {
+            Condition::EQ => Some(*v == 0),
+            Condition::NE => Some(*v != 0),
+            _ => None,
+        },
+        (Sym::Const(a), Sym::Const(b)) => {
+            let (a, b) = (*a, *b);
+            let (ua, ub) = (a as u32, b as u32);
+            Some(match cond {
+                Condition::EQ => a == b,
+                Condition::NE => a != b,
+                Condition::HS => ua >= ub,
+                Condition::LO => ua < ub,
+                Condition::HI => ua > ub,
+                Condition::LS => ua <= ub,
+                Condition::GE => a >= b,
+                Condition::LT => a < b,
+                Condition::GT => a > b,
+                Condition::LE => a <= b,
+            })
+        }
+        _ => None,
+    }
 }
 
 /// Analyze the loop structure of `instrs`. `hints` is the (already
@@ -666,6 +777,9 @@ pub(crate) fn analyze_loops(
             init: None,
             reg_proof: None,
             dist: None,
+            dec_proof: None,
+            dec_entry: None,
+            unreached: false,
             trip: None,
             masked_bound: false,
             factor: 1,
@@ -826,6 +940,16 @@ pub(crate) fn analyze_loops(
 
     // ---- trip counts ----
     for r in &mut regions {
+        // (#1828) A region no walked path reaches never runs.
+        if r.unreached {
+            r.trip = Some((0, false));
+            continue;
+        }
+        // (#1828) Down-counting register region: static, never hint-gated.
+        if let (Some(dp), Some(e)) = (r.dec_proof, r.dec_entry) {
+            r.trip = dec_trip(e, dp.step, dp.cond).map(|k| (k, false));
+            continue;
+        }
         // (#1846) Register-counter region: the trip is the entry distance over
         // the step, for ANY entry state — fully static, never hint-gated.
         if let (Some(rp), Some(dist)) = (r.reg_proof, r.dist) {
@@ -1071,6 +1195,9 @@ fn prove_region_structure(
                     _ => {}
                 }
             }
+            if let Some((r, v)) = dec_exit(&regions[c]) {
+                st.regs[r] = v;
+            }
             i = regions[c].closer + 1;
             continue;
         }
@@ -1081,7 +1208,35 @@ fn prove_region_structure(
             ArmOp::BCondOffset { cond, .. } if i == closer => {
                 // Bottom-test closer: TAKEN ⇒ another iteration.
                 let Some(p) = eval_pred(*cond, &st.flags) else {
-                    return false;
+                    // (#1828) No slot predicate: try the down-counting register
+                    // shape. No forward exit may leave the body (its exit value
+                    // is then exact, `dec_exit`), the flags must compare the
+                    // counter's ENTRY value with a positive const step, and the
+                    // body must leave exactly `entry - step` in it.
+                    if !exits.is_empty() || !regions[k].children.is_empty() {
+                        return false;
+                    }
+                    let Some((Sym::Const(sv), rc)) =
+                        st.flags.and_then(|(a, b)| entry_reg(a).map(|rc| (b, rc)))
+                    else {
+                        return false;
+                    };
+                    if sv <= 0 || !matches!(*cond, Condition::HS | Condition::NE) {
+                        return false;
+                    }
+                    let want = Sym::Lin {
+                        atoms: [rc as u32 + 1, 0],
+                        c: sv.wrapping_neg(),
+                    };
+                    if st.regs[rc] != want {
+                        return false;
+                    }
+                    regions[k].dec_proof = Some(DecProof {
+                        counter: rc,
+                        step: sv as u32,
+                        cond: *cond,
+                    });
+                    return true;
                 };
                 let Some((off, step, _)) = counter_candidate(&st, &store_events, &[Some(p)]) else {
                     return false;
@@ -1167,6 +1322,15 @@ fn entry_reg(v: Sym) -> Option<usize> {
 /// `end - counter` distance of a register counter. False when it is not a
 /// compile-time constant on this path, or `r` has no proof at all.
 fn resolve_region_entry(st: &WalkState, r: &mut Region) -> bool {
+    if let Some(dp) = r.dec_proof {
+        return match st.regs[dp.counter] {
+            Sym::Const(e) => {
+                r.dec_entry = Some(e as u32);
+                true
+            }
+            _ => false,
+        };
+    }
     if let Some(rp) = r.reg_proof {
         return match lin_diff(st.regs[rp.end], st.regs[rp.counter]) {
             Some(d) => {
@@ -1240,15 +1404,30 @@ fn sym_step(op: &ArmOp, st: &mut WalkState, store_events: &mut Vec<(i64, Sym)>) 
             st.set_reg(*rd, Sym::Const(*imm16 as i32));
             st.flags = None;
         }
-        Add { rd, rn, op2 } | Adds { rd, rn, op2 } => {
+        Add { rd, rn, op2 } => {
             let v = sym_add(st.reg(*rn), st.op2(op2), 1);
             st.set_reg(*rd, v);
-            st.flags = None; // ADDS sets flags; we don't model add-flags
+            st.flags = None; // a 16-bit ADD encodes as ADDS: flags unknown
         }
-        Sub { rd, rn, op2 } | Subs { rd, rn, op2 } => {
+        // (#1828) ADDS: Z is `result == 0`; C and V are not a compare's, so
+        // only the zero test is recorded (see `Sym::ZeroTest`).
+        Adds { rd, rn, op2 } => {
+            let v = sym_add(st.reg(*rn), st.op2(op2), 1);
+            st.set_reg(*rd, v);
+            st.flags = Some((v, Sym::ZeroTest));
+        }
+        Sub { rd, rn, op2 } => {
             let v = sym_add(st.reg(*rn), st.op2(op2), -1);
             st.set_reg(*rd, v);
             st.flags = None;
+        }
+        // (#1828) SUBS rd, rn, op2 sets NZCV exactly as `CMP rn, op2` does
+        // (ARM ARM: both compute rn - op2 and set flags from it), read BEFORE
+        // rd is written — rd may be rn.
+        Subs { rd, rn, op2 } => {
+            let (a, b) = (st.reg(*rn), st.op2(op2));
+            st.set_reg(*rd, sym_add(a, b, -1));
+            st.flags = Some((a, b));
         }
         Ldr { rd, addr } => {
             let v = if addr.base == Reg::SP && addr.offset_reg.is_none() {
@@ -1841,7 +2020,18 @@ fn resolve_toplevel_inits(
             (0..regions.len()).find(|&k| !regions[k].has_parent && regions[k].head == i)
         {
             let Some(st) = cur.as_mut() else {
-                return false; // no path reaches this loop — entry unresolvable
+                // (#1828) No walked path reaches this loop. The walk follows
+                // every path except a branch whose direction `const_cond`
+                // decided, so the loop and everything nested in it never run:
+                // trip 0 (each instruction is still priced once).
+                let (h, c) = (regions[k].head, regions[k].closer);
+                for r in regions.iter_mut() {
+                    if h <= r.head && r.closer <= c {
+                        r.unreached = true;
+                    }
+                }
+                i = c + 1;
+                continue;
             };
             if !resolve_region_entry(st, &mut regions[k]) {
                 return false;
@@ -1863,6 +2053,9 @@ fn resolve_toplevel_inits(
                     }
                     _ => {}
                 }
+            }
+            if let Some((r, v)) = dec_exit(&regions[k]) {
+                st.regs[r] = v;
             }
             i = regions[k].closer + 1;
             continue;
@@ -1913,6 +2106,15 @@ fn resolve_toplevel_inits(
             // so `may_move_sp(Bx) == false` is load-bearing — a `true` there
             // would shadow the return handling with no compiler warning (#946).
             op if may_move_sp(op) => return false, // any other SP motion — give up
+            // (#1828) `udf` traps and never falls through: the path ends here,
+            // like a return. (Joining its killed state into the next
+            // instruction would only lose facts the other paths agree on —
+            // the software bounds guard's `bcc ok; udf; ok:` shape.)
+            ArmOp::Udf { .. } => {
+                cur = None;
+                i += 1;
+                continue;
+            }
             ArmOp::Bx { rm } => {
                 // `bx lr` is a RETURN: the path ends here. Any other register
                 // is an indirect jump whose target this walk cannot follow.
@@ -1935,8 +2137,21 @@ fn resolve_toplevel_inits(
                 if t <= i {
                     return false; // not forward — the discipline excludes this
                 }
-                if matches!(instr.op, ArmOp::BOffset { .. }) {
-                    // Unconditional: no fall-through.
+                // (#1828) A conditional branch over two constants goes the same
+                // way on every execution: follow only that direction.
+                let decided = match &instr.op {
+                    ArmOp::BCondOffset { cond, .. } => const_cond(*cond, &st.flags),
+                    _ => Some(true),
+                };
+                if decided == Some(false) {
+                    i += 1; // never taken: fall through only
+                    if let Some(st) = cur.as_mut() {
+                        st.name_unknowns(&mut next_atom);
+                    }
+                    continue;
+                }
+                if decided == Some(true) {
+                    // Always taken (or unconditional): no fall-through.
                     if let Some(taken) = cur.take() {
                         parked.entry(t).or_default().push(taken);
                     }
@@ -2802,10 +3017,51 @@ mod tests {
                 Some(vec![(10, WcetLoopBoundSource::Static)])
             );
         }
-        // A loop NO path reaches cannot have its entry resolved.
+        // A loop NO path reaches never runs (#1828: trip 0, each of its
+        // instructions still priced once). Before #1828 this declined; the
+        // walk drops a path only at a return, a `udf`, an unconditional branch
+        // (parked at its target) or a `const_cond`-decided branch, and the
+        // discipline refuses every other control transfer.
         let mut v = vec![movw(Reg::R1, 0), str_sp(Reg::R1, 0), ret()];
         v.extend(slot_loop());
-        assert!(proven(&analyze_loops(&assemble(v), None)).is_none());
+        assert_eq!(
+            proven(&analyze_loops(&assemble(v), None)),
+            Some(vec![(0, WcetLoopBoundSource::Static)])
+        );
+    }
+
+    /// (#1828) The down-counting bottom-test register loop: `bhs` runs
+    /// floor(e/s)+1 times, `bne` e/s times only when s divides a non-zero e;
+    /// a `bne` that would step past zero (41 by 4 wraps) and a runtime entry
+    /// length both decline.
+    #[test]
+    fn dec_1828_down_counting_register_loop() {
+        let build = |len: Option<u16>, cond: Condition| {
+            let mut v = vec![match len {
+                Some(n) => movw(Reg::R2, n),
+                None => ldr_sp(Reg::R2, 0),
+            }];
+            v.extend([
+                Asm::Label("h"),
+                add_ri(Reg::R0, Reg::R0, 4),
+                Asm::Op(ArmOp::Subs {
+                    rd: Reg::R2,
+                    rn: Reg::R2,
+                    op2: Operand2::Imm(4),
+                }),
+                Asm::Bc(cond, "h"),
+                ret(),
+            ]);
+            proven(&analyze_loops(&assemble(v), None))
+        };
+        let st = |k| Some(vec![(k, WcetLoopBoundSource::Static)]);
+        assert_eq!(build(Some(36), Condition::HS), st(10));
+        assert_eq!(build(Some(0), Condition::HS), st(1));
+        assert_eq!(build(Some(40), Condition::NE), st(10));
+        assert_eq!(build(Some(41), Condition::NE), None);
+        assert_eq!(build(Some(0), Condition::NE), None);
+        assert_eq!(build(Some(40), Condition::GE), None);
+        assert_eq!(build(None, Condition::HS), None);
     }
 
     /// The discipline still refuses a branch INTO a region body, and paths that
