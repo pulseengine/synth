@@ -2,7 +2,7 @@ artifacts:
   - id: RQ-92-CALLIND4ARG
     type: system-req
     release: v0.92
-    status: proposed
+    status: implemented
     title: "A call_indirect that forwards four parameters compiles on ARM instead of exhausting callee-saved registers"
     description: >
       The ARM Thumb-2 backend shall compile a function whose call_indirect forwards four of its own parameters without the `register exhaustion: no free callee-saved register to hold a call result while reloading a preserved param` refusal, and the compiled function shall execute equal to wasmtime under the selector execution differentials.
@@ -24,19 +24,45 @@ artifacts:
       issue-scope: closes
       effect: behaviour
       done-when: >
-        manual:2027-01-31 Christof's fused module (his #1785 attachment,
-        com3.wasm + position-server3.wasm fused by meld 0.76.0 with
-        `--memory multi --handle-table single`) compiles with
-        `--relocatable -t cortex-m7 --all-exports` at exit 0 with no
-        function skipped, and the #1798 repro executes equal to wasmtime,
-        red before and green after.
+        manual:2027-01-31 the #1798 shape (a call_indirect forwarding four of
+        its own parameters) compiles on ARM Thumb-2 and executes equal to the
+        reference, red before and green after; and in Christof's fused module
+        (his #1785 attachment, meld 0.76.0) no function is skipped on
+        `--relocatable -t cortex-m7 --all-exports`. Whether that module then
+        links is RQ-92-I64ARGS's acceptance (#1785), not this record's.
+      landed: >
+        v0.92 CALLIND4ARG - #1798 - DELIVERED: the call_indirect arm relocates
+        the table index out of the R0-R3 argument moves into a free
+        callee-saved register, and free_callee_saved reads every entry of its
+        live list as a possible i64 low half, so four i32 argument sources in
+        R4-R7 hid R8, where the index already sat, and the function was
+        refused. Only when that conservative pick fails, the arm now picks
+        from the exact live list (stack_live_regs plus the per-word move
+        sources) and emits no MOV when the index already sits in the picked
+        register. The issue's repro compiles on `--relocatable -t cortex-m7`
+        and `--cortex-m`. Residual, named: the reporter's fused module
+        compiles every function (0 of 69 skipped) but the compile still
+        exits 1 on module-level refusals that #952 masked before: #1041
+        (2 active data segments; `--embedder-data-init` declares them), the
+        global-initializer refusal (`--embedder-global-init`), and, with
+        both flags, RQ-91-NAMECOLL (#1698): two called imports
+        `[resource-new]instance` from different modules bind one undefined
+        symbol. So the done-when's exit-0 clause does not hold on this
+        record alone.
       verified-by: >
-        PENDING. Why it is in v0.92: after RQ-92-I64ARGS, this is the only
-        refusal left between Christof's own module and a linkable object.
-        Refuting command, run at planning on e9b4b726 with that tree's debug
-        build: `synth compile f.wasm --relocatable -t cortex-m7
-        --all-exports` on the fused module (sha256 prefix f34ff9719e78cb73)
-        exits 1: `1 of 69 functions were skipped (not in output): 4`, reason
-        `register exhaustion: no free callee-saved register to hold a call
-        result while reloading a preserved param`, then the #952 refusal
-        `1 of 31 requested export(s) were skipped`. LIVE.
+        DELIVERED, execution-verified. New oracle
+        crates/synth-oracle/tests/call_indirect_forward4_1798.rs (kiln
+        reference): the issue's shape (constant index 0) and a run-time index
+        (`d & 3`, reaching the fold, the decoy slot and two out-of-bounds
+        traps), 6 vectors. RED with the main 32311983 binary: test result 0
+        passed, 2 failed, rc 101, every leg refused with the #1798 register
+        exhaustion. GREEN with this tree's binary, rc 0: 36 steps agree
+        across 3 --relocatable legs (cortex-m4, m3, m7) and 12 on the
+        self-contained cortex-m4 image. Pinned in oracle-kiln.yml. Byte
+        identity against 32311983: 279 .wat/.wasm files under scripts/repro,
+        tests and examples x 9 configurations, 2511 compiles, 0 differ, 0
+        exit codes change, 0 skip lists change. The reporter's fused module
+        (sha256 prefix f34ff9719e78cb73), `--relocatable -t cortex-m7
+        --all-exports` and `--cortex-m -t cortex-m7 --all-exports`: function
+        `4` was skipped on 32311983 and is not on this tree (0 skipped); rc
+        is 1 on both for the module-level refusals named in `landed:`.

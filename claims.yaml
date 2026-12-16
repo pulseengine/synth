@@ -2270,15 +2270,16 @@ claims:
         # after M0I32's, re-derived on the tree rebased onto #1790.
         # CALL10 (#1791, Refs #1785): 21521 -> 21566, waived below.
         # CALLINDIRECT-I64 (Refs #1785): 21566 -> 21620, waived below.
-        # GUARDRESHAPE (bounds guard, re-derived on main 32311983): 21620 ->
-        # 21731, waived below.
-        value: 21731
+        # CALLIND4ARG (Refs #1798): 21620 -> 21637, waived below.
+        # GUARDRESHAPE (bounds guard, re-derived on main 2257da53): 21637 ->
+        # 21748, waived below.
+        value: 21748
         baseline: 17897
         waivers:
-          - to: 21731
+          - to: 21748
             reason: >-
-              GUARDRESHAPE: 21620 -> 21731 (+111, re-derived after
-              cargo fmt on main 32311983, which carries the ADDS/SUBS immediate
+              GUARDRESHAPE: 21637 -> 21748 (+111, re-derived after
+              cargo fmt on main 2257da53, which carries the ADDS/SUBS immediate
               encoder fix #1841). The `--safety-bounds software` guard gains a second form
               and a second trap placement in the ONE function that emits it:
               `software_bounds_guard` now takes the size register, a size floor
@@ -2303,6 +2304,23 @@ claims:
               calls against exact arithmetic, 1,674 against kiln). The
               bulk-memory lane (branch perf-bulk-word-1828) moves this same
               pin from the same base; whichever lands second re-derives it.
+          - to: 21637
+            reason: >-
+              CALLIND4ARG (Refs #1798): 21620 -> 21637 (+17). A 4-argument
+              call_indirect forwarding its params was refused with register
+              exhaustion: relocating the table index out of the R0-R3
+              argument moves asked free_callee_saved, which reads every entry
+              of its live list as a possible i64 low half, so i32 argument
+              sources in R4-R7 hid a free R8 (where the index already sat).
+              The +17 is a fallback at that one call site: only when the
+              conservative pick fails, pick from the exact live list
+              (stack_live_regs plus the per-word move sources), and skip the
+              MOV when the index already sits in the picked register. No new
+              lowering and no wildcard arm; every call the conservative pick
+              accepts keeps its bytes (byte-identity sweep: 0 of 2511 compiles
+              differ). Gated by execution:
+              crates/synth-oracle/tests/call_indirect_forward4_1798.rs (red on
+              main 32311983, every leg refused; green here against kiln).
           - to: 21620
             reason: >-
               CALLINDIRECT-I64 (Refs #1785, #929): 21566 -> 21620 (+54). The
@@ -3913,11 +3931,13 @@ claims:
         # CALLINDIRECT-I64 (Refs #1785): 32725 -> 32820, +54 code (waived on
         # selector_lines_code) and +41 test module (the
         # `call_indirect_i64_arg_from_type_table_1785` unit test). No waiver.
-        # GUARDRESHAPE: 32820 -> 33154 (re-derived on main 32311983): code
+        # CALLIND4ARG (Refs #1798): 32820 -> 32837, +17 code (waived on
+        # selector_lines_code), no test-module change. No waiver.
+        # GUARDRESHAPE: 32837 -> 33171 (re-derived on main 2257da53): code
         # growth waived on selector_lines_code, the rest the test module (the
         # guard-shape, floor, trap-pad and immediate-predicate unit tests). No
         # waiver.
-        value: 33154
+        value: 33171
       # RQ-58-WILDCARD's real denominator, and THE directed wildcard pin. 62
       # absorbing arms are in the lowering code; the other 43 of the plan's 105
       # are assertion helpers in the test module, where a `_ =>` is not a

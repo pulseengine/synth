@@ -57,6 +57,13 @@ artifacts:
         13,684 instructions, 25,756 -> 18,608 model cycles, 26,741 -> 24,905
         flash-model cycles, 2,753 -> 526 taken conditional branches (526 is
         also the `--safety-bounds none` figure), `.text` 19,494 -> 17,354 B.
-        Byte identity against 32311983 over 279 corpus files: 0 differing
-        objects under `none`, `mask` and on aarch64/riscv/x86_64; objects
-        differ only under `software`.
+        Byte identity against 32311983 over the 279 .wat/.wasm files under
+        scripts/repro, tests and examples, 20 configurations: 0 differing
+        objects and 0 exit-code changes in all 14 configurations that are
+        not ARM `software` (ARM default, relocatable, cortex-m4 optimized and
+        --no-optimize, cortex-m4f/m7/r5 relocatable none, cortex-m4f mask,
+        riscv default and software, aarch64 default and none, x86_64
+        relocatable none and software; x86_64 compiles 55 of the 279); the
+        6 ARM `software` configurations differ on 45-87 files each, 0
+        exit-code changes. Measured before the merge of main 2257da53
+        (#1855, a call_indirect register-pick fallback).
