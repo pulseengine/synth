@@ -5432,7 +5432,7 @@ claims:
       - kind: file-exists
         path: scripts/repro/gpio_thin_846.loom.wasm
       - kind: verbatim
-        text: "pip install wasmtime unicorn pyelftools capstone"
+        text: "pip install wasmtime==50.0.1 unicorn pyelftools capstone"
       - kind: verbatim
         text: 'grep -q "^#846 CHECKS=285/285" gpio846.out'
       # The scope caveat must travel WITH the gate. The gpio differential is
