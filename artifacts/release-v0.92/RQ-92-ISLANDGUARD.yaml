@@ -33,10 +33,13 @@ artifacts:
         cortex-m4, cortex-m4f, cortex-m3 and cortex-m7dp.
       verified-by: >
         DELIVERED, execution-verified by merged PR #1834's green CI, not re-run
-        for this record. Workflow oracle-kiln.yml pins `ORACLE island-1830:
-        2085 calls agree across 3 legs, 297 UDF traps, 33 islands right
-        before a guard skip` (the issue's function plus 24 walk variants,
-        memory 0 and memory 1 compared after every call). Red first per the
+        for this record. Workflow oracle-kiln.yml pinned `33 islands right
+        before a guard skip` at #1834; since RQ-92-GUARDSHAPE removed the
+        load/store guard's positional skip it pins `ORACLE island-1830:
+        2085 calls agree across 3 legs, 297 UDF traps, 27 islands a guard
+        branch must cross` (the issue's function plus 24 walk variants,
+        memory 0 and memory 1 compared after every call; the calls and traps
+        are unchanged by the reshape). Red first per the
         PR body: the oracle refuses the issue's function under the c840aef4
         binary with the branch-target gate's message. Potency per the PR body: with the mask
         disabled and the branch-target gate bypassed, `m=58` traps on an in-bounds memory-1

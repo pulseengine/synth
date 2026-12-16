@@ -2254,7 +2254,6 @@ impl ArmSemantics {
     /// Similar to subtraction but with different carry logic:
     /// - C = 1 if unsigned overflow (result < a or result < b)
     /// - V = 1 if signed overflow
-    #[allow(dead_code)]
     fn update_flags_add(&self, state: &mut ArmState, a: &BV, b: &BV, result: &BV) {
         let zero = BV::from_i64(0, 32);
 
@@ -2555,8 +2554,18 @@ impl ArmSemantics {
     /// the #511 estimator that CI pins against the encoder), matching the
     /// encoder's `target = branch + 4 + 2*offset` halfword rule. A target
     /// that lands mid-instruction, a backward branch (loop), an op outside
-    /// the modeled subset, or any label/call control flow is a loud `Err` —
+    /// the modeled subset, or any call control flow is a loud `Err` —
     /// never a silent accept.
+    ///
+    /// LABEL control flow is modeled for the one shape the shared
+    /// out-of-bounds trap needs: a conditional `Bcc` to a `Label` defined
+    /// LATER in the same sequence (exactly once) routes its guard there, a
+    /// `Label` is a zero-size join, and a return (`BX LR`, `POP {.., PC}`)
+    /// ends its path with no fall-through — so a `UDF` behind a return is
+    /// reached only through the branches that target its label. A label
+    /// branch has no size until the backend resolves it, so a sequence that
+    /// mixes label branches with numeric ones is refused rather than laid out
+    /// on a guessed size.
     pub fn encode_sequence_br(
         &self,
         arm_ops: &[ArmOp],
@@ -2564,15 +2573,41 @@ impl ArmSemantics {
     ) -> Result<(), String> {
         use synth_synthesis::optimizer_bridge::estimate_arm_byte_size;
 
-        // Byte offset of each op (the estimator is the pinned encoder mirror).
+        // Byte offset of each op (the estimator is the pinned encoder mirror;
+        // a `Label` emits nothing).
+        let size_of = |op: &ArmOp| match op {
+            ArmOp::Label { .. } => 0,
+            op => estimate_arm_byte_size(op),
+        };
         let mut offsets = Vec::with_capacity(arm_ops.len());
         let mut off = 0usize;
         for op in arm_ops {
             offsets.push(off);
-            off += estimate_arm_byte_size(op);
+            off += size_of(op);
         }
         let total_len = off;
         let boundaries: std::collections::HashSet<usize> = offsets.iter().copied().collect();
+
+        let has_label_branch = arm_ops.iter().any(|op| matches!(op, ArmOp::Bcc { .. }));
+        let has_numeric_branch = arm_ops
+            .iter()
+            .any(|op| matches!(op, ArmOp::BCondOffset { .. }));
+        if has_label_branch && has_numeric_branch {
+            return Err(
+                "sequence mixes label branches with numeric branches — a label branch \
+                 has no size until it is resolved, so the numeric targets cannot be laid out"
+                    .to_string(),
+            );
+        }
+        // Label name -> index, each defined exactly once.
+        let mut label_at: HashMap<&str, usize> = HashMap::new();
+        for (i, op) in arm_ops.iter().enumerate() {
+            if let ArmOp::Label { name } = op
+                && label_at.insert(name.as_str(), i).is_some()
+            {
+                return Err(format!("label {name:?} is defined twice — loud decline"));
+            }
+        }
 
         let mut incoming: HashMap<usize, Guard> = HashMap::new();
         incoming.insert(0, Guard::Always);
@@ -2584,9 +2619,35 @@ impl ArmSemantics {
             let Some(g) = incoming.get(&o).cloned() else {
                 continue;
             };
-            let next = o + estimate_arm_byte_size(op);
+            let next = o + size_of(op);
 
             match op {
+                // A zero-size join: the op after it shares its offset, hence
+                // its incoming guard.
+                ArmOp::Label { .. } => {}
+
+                ArmOp::Bcc { cond, label } => {
+                    let Some(&j) = label_at.get(label.as_str()) else {
+                        return Err(format!(
+                            "Bcc to {label:?}, which this sequence does not define — loud decline"
+                        ));
+                    };
+                    if j <= i {
+                        return Err(format!(
+                            "backward label branch to {label:?} (loop) outside the \
+                             trap-derivation subset — held out"
+                        ));
+                    }
+                    let c = self.evaluate_condition(cond, &state.flags);
+                    merge_guard(&mut incoming, offsets[j], g.and_cond(&c));
+                    merge_guard(&mut incoming, next, g.and_cond(&c.not()));
+                }
+
+                // A return: this path leaves the function without trapping,
+                // and nothing behind it is reached by falling through.
+                ArmOp::Bx { rm: Reg::LR } => {}
+                ArmOp::Pop { regs } if regs.contains(&Reg::PC) => {}
+
                 ArmOp::BCondOffset { cond, offset } => {
                     if *offset < 0 {
                         return Err(
@@ -2622,13 +2683,11 @@ impl ArmSemantics {
                 // trap semantics here — loud decline, never a silent accept.
                 ArmOp::B { .. }
                 | ArmOp::BOffset { .. }
-                | ArmOp::Bcc { .. }
                 | ArmOp::Bhs { .. }
                 | ArmOp::Blo { .. }
                 | ArmOp::Bl { .. }
                 | ArmOp::Blx { .. }
                 | ArmOp::Bx { .. }
-                | ArmOp::Label { .. }
                 | ArmOp::Call { .. }
                 | ArmOp::CallIndirect { .. }
                 | ArmOp::BrTable { .. }
@@ -2851,6 +2910,21 @@ impl ArmSemantics {
                 let b = state.get_vfp_reg(dm).clone();
                 let r = self.bool_to_bv32(&f64_cmp_result(F32CmpKind::Ge, &a, &b));
                 state.set_reg(rd, r);
+                Ok(())
+            }
+            // ADDS (the bounds guard's `ADDS R12, addr, #k`): the sum, and
+            // the flags of AddWithCarry(x, y, '0'). C is the carry out of bit
+            // 31, taken from the 33-bit sum itself rather than from an
+            // identity about the 32-bit result — the guard's first branch is
+            // exactly this bit.
+            ArmOp::Adds { rd, rn, op2 } => {
+                let a = state.get_reg(rn).clone();
+                let b = self.evaluate_operand2(op2, state);
+                let result = a.bvadd(&b);
+                let wide = a.zero_ext(1).bvadd(b.zero_ext(1));
+                self.update_flags_add(state, &a, &b, &result);
+                state.flags.c = wide.extract(32, 32).eq(BV::from_i64(1, 1));
+                state.set_reg(rd, result);
                 Ok(())
             }
             // Register/flag-only value ops the covered lowerings use:
