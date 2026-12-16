@@ -353,3 +353,20 @@ artifacts:
       req-type: process
       priority: must
       verification-track: execution
+
+  - id: RQ-93-RV32LOCALEXPORT
+    type: system-req
+    status: draft
+    title: "RV32 --relocatable keeps a --local-export wasm export out of cross-object resolution"
+    description: >
+      The RV32 relocatable backend shall honour `--local-export NAME` as the ARM Thumb-2, A32 and AArch64 backends do since #1823, emitting NAME as a local symbol so two co-linked wit-bindgen objects no longer collide on `cabi_realloc`, verified by a link of two such RV32 objects that fails without the flag and links with it.
+    tags: [relocatable, riscv, line-closeset, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1726"
+      verification-track: execution
+      residual-of: "#1823 delivered ARM Thumb-2 / A32 and AArch64; RV32 was left out"
