@@ -211,6 +211,17 @@ impl ArmEncoder {
         if addr.offset_reg.is_none() && (addr.offset as u32) <= imm_max {
             return Ok(None);
         }
+        // #1828: the expansion below computes the address IN IP, so a STORE
+        // whose value register is IP would store the address, not the value.
+        if let ArmOp::Str { rd: Reg::R12, .. }
+        | ArmOp::Strb { rd: Reg::R12, .. }
+        | ArmOp::Strh { rd: Reg::R12, .. } = op
+        {
+            return Err(synth_core::Error::synthesis(format!(
+                "A32 {op:?}: the address needs the IP scratch, which is also the value \
+                 being stored — refusing rather than store the address (#1828)"
+            )));
+        }
         let mut bytes = Vec::new();
         let (base, residual) = a32_effective_base(&mut bytes, addr, imm_max)?;
         // Re-encode the op against [base, #residual] (immediate form, in range
@@ -13937,6 +13948,47 @@ mod tests {
         ] {
             assert!(enc.encode(&op).is_err(), "{op:?}");
         }
+    }
+
+    /// #1828: an A32 store whose address needs the IP scratch (a register
+    /// offset) and whose VALUE register is IP is refused. It used to encode
+    /// `add ip, rn, rm; str ip, [ip]`, storing the address. A load into IP
+    /// through the same expansion is fine and still encodes, as does the
+    /// same store from any other register.
+    #[test]
+    fn a32_register_offset_store_from_ip_is_refused_1828() {
+        let enc = ArmEncoder::new_arm32();
+        let addr = MemAddr::reg(Reg::R0, Reg::R2);
+        for op in [
+            ArmOp::Str {
+                rd: Reg::R12,
+                addr: addr.clone(),
+            },
+            ArmOp::Strb {
+                rd: Reg::R12,
+                addr: addr.clone(),
+            },
+            ArmOp::Strh {
+                rd: Reg::R12,
+                addr: addr.clone(),
+            },
+        ] {
+            assert!(enc.encode(&op).is_err(), "{op:?}");
+        }
+        // `add ip, r0, r2; ldr ip, [ip]` and `add ip, r0, r2; str r1, [ip]`.
+        let load = ArmOp::Ldr {
+            rd: Reg::R12,
+            addr: addr.clone(),
+        };
+        assert_eq!(
+            enc.encode(&load).unwrap(),
+            [0x02, 0xC0, 0x80, 0xE0, 0x00, 0xC0, 0x9C, 0xE5]
+        );
+        let store = ArmOp::Str { rd: Reg::R1, addr };
+        assert_eq!(
+            enc.encode(&store).unwrap(),
+            [0x02, 0xC0, 0x80, 0xE0, 0x00, 0x10, 0x8C, 0xE5]
+        );
     }
 
     /// #257: MLA (multiply-accumulate) encodes as MLS without the bit-4 op flag.
