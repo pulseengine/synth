@@ -17,9 +17,14 @@
 //! across the guards:
 //! - every variant COMPILES (red on the pre-fix compiler: the variants whose
 //!   island met a guard are refused);
-//! - at least one variant puts its island immediately before a guard's skip
-//!   branch — the boundary layout the fix produces, so the run below is not
-//!   vacuously about some other placement;
+//! - at least one variant per target puts an island at the boundary a guard
+//!   branch has to cross, so the run below is not vacuously about some other
+//!   placement. Two guard shapes count: the skip form above, with the island
+//!   immediately before a skip branch (the layout the #1830 fix produces),
+//!   and the RQ-92-GUARDSHAPE form (`ADDS; BCS trap; CMP; BHI trap`), which
+//!   has no positional skip at all — every guard branch goes to the ONE
+//!   `UDF` behind the epilogue — with the island inside the span of a guard
+//!   branch to that trap (the branch crosses the island);
 //! - executed as the embedder runs it (`synth_oracle::hosted`, memory 1
 //!   placed in its own RAM and linked through `R_ARM_ABS32`), every call
 //!   agrees with kiln: in-bounds loads from memory 1 return wasm's values, a
@@ -142,8 +147,9 @@ fn abs_symbol(elf: &[u8], name: &str) -> u32 {
     sym.address() as u32
 }
 
-/// Where `f`'s mid-function islands end, and the halfword right after each.
-fn islands_in_f(obj: &CompiledObject) -> Vec<(u64, u16)> {
+/// `f`'s mid-function islands: where each starts (its first relocated word),
+/// where it ends, and the halfword right after it.
+fn islands_in_f(obj: &CompiledObject) -> Vec<(u64, u64, u16)> {
     let f = obj.func("f").expect("f defined");
     let end = f.offset + f.size;
     let mut words: Vec<u64> = obj
@@ -163,7 +169,11 @@ fn islands_in_f(obj: &CompiledObject) -> Vec<(u64, u16)> {
         let after = words[j] + 4;
         if after + 2 <= end {
             let o = after as usize;
-            out.push((after, u16::from_le_bytes([obj.text[o], obj.text[o + 1]])));
+            out.push((
+                words[i],
+                after,
+                u16::from_le_bytes([obj.text[o], obj.text[o + 1]]),
+            ));
         }
         i = j + 1;
     }
@@ -173,6 +183,47 @@ fn islands_in_f(obj: &CompiledObject) -> Vec<(u64, u16)> {
 /// `BHS +0` / `BLS +0`: the guard's skip branches.
 fn is_guard_skip(hw: u16) -> bool {
     hw == 0xD200 || hw == 0xD900
+}
+
+/// RQ-92-GUARDSHAPE: does a guard branch to `f`'s shared trap cross an
+/// island? The trap is the `UDF #0` that ends `f` (`.Lsynth_oob_trap`); a
+/// branch to it is a `B<cond>` (T1) or `B<cond>.W` (T3) whose target is that
+/// halfword. True when such a branch sits before the island's first literal
+/// word, i.e. the island lies inside the branch's span.
+fn guard_branch_crosses_island(obj: &CompiledObject, island_start: u64) -> bool {
+    let f = obj.func("f").expect("f defined");
+    let end = f.offset + f.size;
+    let hw = |a: u64| u16::from_le_bytes([obj.text[a as usize], obj.text[a as usize + 1]]);
+    let pad = end - 2;
+    if hw(pad) != 0xDE00 {
+        return false;
+    }
+    (f.offset..island_start).step_by(2).any(|a| {
+        let h = hw(a);
+        // T1: 1101 cond imm8, cond not AL/SVC.
+        if h & 0xF000 == 0xD000 && (h >> 8) & 0xF < 0xE {
+            let imm = i64::from((h & 0xFF) as u8 as i8) * 2;
+            return (a as i64 + 4 + imm) as u64 == pad;
+        }
+        // T3: 11110 S cond imm6 | 10 J1 0 J2 imm11.
+        if h & 0xF800 == 0xF000 && (h >> 6) & 0xF < 0xE && a + 4 <= island_start {
+            let h2 = hw(a + 2);
+            if h2 & 0xD000 != 0x8000 {
+                return false;
+            }
+            let s = u32::from((h >> 10) & 1);
+            let j1 = u32::from((h2 >> 13) & 1);
+            let j2 = u32::from((h2 >> 11) & 1);
+            let raw = (s << 20)
+                | (j2 << 19)
+                | (j1 << 18)
+                | (u32::from(h & 0x3F) << 12)
+                | (u32::from(h2 & 0x7FF) << 1);
+            let imm = i64::from(((raw << 11) as i32) >> 11);
+            return (a as i64 + 4 + imm) as u64 == pad;
+        }
+        false
+    })
 }
 
 struct Leg {
@@ -310,7 +361,9 @@ fn island_beside_memory1_guard_agrees_with_kiln() {
             let what = format!("{target} {name}");
             let (obj, elf) = build(&wasm, target)
                 .unwrap_or_else(|e| panic!("{what}: synth refused the function: {e}"));
-            if islands_in_f(&obj).iter().any(|&(_, hw)| is_guard_skip(hw)) {
+            if islands_in_f(&obj).iter().any(|&(start, _, hw)| {
+                is_guard_skip(hw) || guard_branch_crosses_island(&obj, start)
+            }) {
                 boundary.push(what.clone());
             }
             // In bounds: the start of memory 1, then its last two words.
@@ -340,7 +393,7 @@ fn island_beside_memory1_guard_agrees_with_kiln() {
     }
     eprintln!("island-1830 boundary variants: {}", boundary.join(", "));
     synth_oracle::oracle_line(&format!(
-        "ORACLE island-1830: {} calls agree across {} legs, {} UDF traps, {} islands right before a guard skip",
+        "ORACLE island-1830: {} calls agree across {} legs, {} UDF traps, {} islands a guard branch must cross",
         leg.agreed,
         LEGS.len(),
         leg.traps,
@@ -348,8 +401,8 @@ fn island_beside_memory1_guard_agrees_with_kiln() {
     ));
     assert!(
         boundary.len() >= LEGS.len(),
-        "fewer than one variant per target put an island immediately before a \
-         guard's skip branch — the walk no longer reaches the #1830 layout"
+        "fewer than one variant per target put an island where a guard branch \
+         must cross it — the walk no longer reaches the #1830 layout"
     );
     assert!(leg.traps > 0);
 }

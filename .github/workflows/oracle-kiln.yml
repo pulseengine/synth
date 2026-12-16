@@ -177,7 +177,12 @@ jobs:
           # the guards across the LDR(literal) window, on cortex-m4, cortex-m3
           # and cortex-m7dp. EXACT, so a dropped variant or leg reds here.
           # Its result line is "1 passed" (no exact-count pin reads that).
-          grep -qx 'ORACLE island-1830: 2085 calls agree across 3 legs, 297 UDF traps, 33 islands right before a guard skip' "$oracle_lines"
+          # RQ-92-GUARDSHAPE removed the load/store guard's positional skip
+          # (guards branch to one shared UDF behind the epilogue), so the
+          # boundary counted is now an island a guard branch must cross:
+          # 33 islands right before a skip on main 32311983, 27 islands inside
+          # a guard-to-trap branch's span here (m=53 and m>=64 place none).
+          grep -qx 'ORACLE island-1830: 2085 calls agree across 3 legs, 297 UDF traps, 27 islands a guard branch must cross' "$oracle_lines"
           # RQ-91-X86ALU (Refs #1741): the x86-64 straight-line integer core
           # against kiln (tests/x86_64_alu_kiln_oracle.rs), exact: 45,379
           # cases over 57 op groups.
@@ -573,7 +578,7 @@ jobs:
           # a data segment (one reaching the last byte is refused by name),
           # --func-name, and a 65535-page control. Potency: an explicit
           # one-byte-short limit fails exactly 14 of 27 cases. Its result line
-          # is the only "8 passed".
+          # is one of the two "8 passed".
           grep -qx 'ORACLE aarch64 4gib-1826 cli default: 27 cases match the spec on a 65536-page memory' "$oracle_lines"
           grep -qx 'ORACLE aarch64 4gib-1826 compile_module: 27 cases match the spec on a 65536-page memory' "$oracle_lines"
           grep -qx 'ORACLE aarch64 4gib-1826 embedder-protects: 27 cases match the spec on a 65536-page memory' "$oracle_lines"
@@ -582,4 +587,27 @@ jobs:
           grep -qx 'ORACLE aarch64 4gib-1826 data: a segment ships; one reaching byte 0xFFFFFFFF is refused by name on 3 paths' "$oracle_lines"
           grep -qx 'ORACLE aarch64 4gib-1826 potency: a one-byte-short limit fails 14 of 27 cases' "$oracle_lines"
           grep -qx 'ORACLE aarch64 4gib-1826 library: a caller'\''s 65536-byte figure stays 1 page' "$oracle_lines"
-          test "$(grep -cE '^test result: ok\. 8 passed; 0 failed' "$itlog")" = 1
+          # The ARM `--safety-bounds software` bounds guard
+          # (tests/arm_bounds_guard_oracle.rs): the shipped bytes on cortex-m4
+          # (f32 on cortex-m4f) against an exact evaluation of
+          # `addr + offset + width > R10` and a byte model of memory, for 17
+          # integer access kinds x 7 memarg offsets x addresses on both sides
+          # of the bound and at the top of the address space. `floor`: the
+          # three-instruction form, R10 at and above the declared size.
+          # `full`: the four-instruction form with R10 from 0 bytes up
+          # (memories smaller than the access). `kiln`: the same calls against
+          # the reference interpreter at the declared size. Potency: an
+          # unguarded object is caught, and an R10 below the declared size
+          # escapes the floor form only. Its result line is the other "8
+          # passed" (beside aarch64_memory_4gib_1826_oracle.rs), so it is
+          # also read by name.
+          grep -qx 'ORACLE arm-bounds-guard floor: 952 in-bounds agree, 4172 trap/trap, R10 = declared and above' "$oracle_lines"
+          grep -qx 'ORACLE arm-bounds-guard full: 1077 in-bounds agree, 12341 trap/trap, R10 from 0 bytes up' "$oracle_lines"
+          grep -qx 'ORACLE arm-bounds-guard f32: 106 in-bounds agree, 998 trap/trap' "$oracle_lines"
+          grep -qx 'ORACLE arm-bounds-guard kiln: 1674 calls agree with kiln, 1402 of them traps' "$oracle_lines"
+          grep -qx 'ORACLE arm-bounds-guard pad: one trailing UDF per function, reached by a far branch' "$oracle_lines"
+          grep -qx 'ORACLE arm-bounds-guard size: 61 functions shorter under the floor, 51 identical outside it' "$oracle_lines"
+          grep -qx 'test the_sweep_catches_an_object_with_no_guard ... ok' "$log"
+          grep -qx 'test an_r10_below_the_declared_size_escapes_the_floor_form_only ... ok' "$log"
+          awk '/Running.*tests\/arm_bounds_guard_oracle\.rs/{f=1} f&&/^test result:/{print; exit}' "$log" | grep -qE '^test result: ok\. 8 passed; 0 failed'
+          test "$(grep -cE '^test result: ok\. 8 passed; 0 failed' "$itlog")" = 2

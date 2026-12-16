@@ -14,7 +14,14 @@ the explicit unchecked opt-out, and `--embedder-protects` hands the obligation
 to the embedder. synth then emits no per-access check, the embedder's page
 protection over the 8 GiB + 6 B window above x28 is the trap, and the safety
 manifest records `embedder-protects`, never `none` (RQ-92-EMBEDPROT, #1811;
-`docs/embedder-abi-relocatable-aarch64.md`). **`--safety-bounds mpu`
+`docs/embedder-abi-relocatable-aarch64.md`). Under `--safety-bounds software`
+on an ARM `--relocatable` object, the guards assume R10 is at least memory 0's
+declared initial size: the safety manifest records it as
+`embedder_r10_min_bytes`, and `synth verify-embedder --safety-manifest` refuses
+an image whose boot shim writes R10 with anything but a link-time constant at
+or above it. Below that floor, an access whose `offset + width` fits the floor
+can go untrapped (RQ-92-GUARDSHAPE, `docs/embedder-abi-relocatable-arm.md`).
+Self-contained images and the optimized path assume no floor. **`--safety-bounds mpu`
 traps nothing from synth**: synth emits NO MPU or PMP programming on any path,
 so `mpu` is accepted only on an ARM `--relocatable` object with
 `--embedder-mpu` — embedder-programmed; containment demonstrated by gale on Renode and on STM32WB55 silicon (#1145) — and refused on
