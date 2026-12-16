@@ -57,11 +57,15 @@
 //!
 //! `origin` values are kebab-case and each is backed by disassembly-verified
 //! lowering shape on the direct/relocatable ARM path:
-//! - `bulk-memory-fill-loop` — `memory.fill` expands to a byte-store loop; its
-//!   one conditional branch is the loop bound test (`cmp; bhs` — zero-trip safe).
-//! - `bulk-memory-copy-loop` — `memory.copy` (memmove semantics) expands to an
-//!   overlap-direction test (`cmp dst,src; bhi`) plus a forward- and a
-//!   backward-copy loop bound test: exactly three conditional branches.
+//! - `bulk-memory-fill-loop` — `memory.fill` expands to a word-store loop with
+//!   a byte tail (#1828). Under `--safety-bounds none` it has five conditional
+//!   branches: the address-wrap guard (`adds; bhs`), the word loop's entry
+//!   test and back edge (`subs #4; blo` / `subs #4; bhs`), the tail test
+//!   (`adds #4; beq`) and the byte loop's back edge (`subs #1; bne`).
+//! - `bulk-memory-copy-loop` — `memory.copy` (memmove semantics) expands to
+//!   the address-wrap guard, the overlap-direction test (`subs src,src,dst;
+//!   blo`) and, for EACH direction, the same four branches as the fill's
+//!   loops: ten conditional branches under `--safety-bounds none`.
 //! - `division-trap-guard` — `i32.div_s` emits the divide-by-zero guard plus the
 //!   two-test `INT_MIN / -1` overflow guard (three branches, each skipping a
 //!   `udf`); `i32.div_u` / `i32.rem_s` / `i32.rem_u` emit the zero guard alone.
@@ -226,10 +230,11 @@ fn source_op_name(op: &WasmOp) -> Option<&'static str> {
 /// — mislabelling a branch is worse than declaring it unexplained (#944).
 pub fn introduced_branch_origin(op: &WasmOp) -> Option<&'static str> {
     match op {
-        // memory.fill byte-store loop: one bound-test branch (zero-trip safe).
+        // memory.fill word loop + byte tail (#1828): wrap guard, loop entry
+        // test and back edge, tail test, byte-loop back edge.
         WasmOp::MemoryFill => Some("bulk-memory-fill-loop"),
-        // memory.copy memmove expansion: overlap-direction test + forward- and
-        // backward-copy loop bound tests (three branches).
+        // memory.copy memmove expansion (#1828): wrap guard, overlap-direction
+        // test, and the fill's four loop branches for each direction.
         WasmOp::MemoryCopy => Some("bulk-memory-copy-loop"),
         // WASM trap semantics: divide-by-zero guard (all four), plus the
         // INT_MIN/-1 overflow guard pair for `i32.div_s`.
@@ -484,7 +489,8 @@ mod tests {
     fn bulk_memory_branches_carry_verified_origin() {
         let ops = vec![WasmOp::MemoryFill, WasmOp::MemoryCopy];
         let op_offsets = vec![10u32, 20u32];
-        // fill: one loop-bound branch; copy: direction test + two loop bounds.
+        // One fill branch and three copy branches: the origin is the op's,
+        // whatever the number of branches its lowering emits.
         let line_map: LineMap = vec![
             (0x00, Some(0)),
             (0x08, Some(1)),

@@ -2271,9 +2271,28 @@ claims:
         # CALL10 (#1791, Refs #1785): 21521 -> 21566, waived below.
         # CALLINDIRECT-I64 (Refs #1785): 21566 -> 21620, waived below.
         # CALLIND4ARG (Refs #1798): 21620 -> 21637, waived below.
-        value: 21637
+        # BULKWORD (Refs #1828): 21637 -> 21617 (-20), a FALL; above the
+        # baseline, so bound below.
+        value: 21617
         baseline: 17897
         waivers:
+          - to: 21617
+            reason: >-
+              BULKWORD (Refs #1828): 21637 -> 21617 (-20). The ceiling FELL; a
+              value above the baseline still needs a waiver bound to it. The
+              four hand-written byte loops of memory.copy / memory.fill (the
+              memory-0 arms and the multi-memory path each carried their own
+              forward, backward and fill loop) are DELETED and replaced by two
+              shared word-loop helpers, `bulk_copy_loop` and `bulk_fill_loop`,
+              which both paths call. The helpers are a new lowering decision
+              (four bytes per iteration, byte tail, one walking pointer), and
+              memory.fill now copies `val` and `len` into scratches when they
+              are still live. No wildcard arm added. Gated by execution:
+              crates/synth-oracle/tests/arm_bulk_memory_word_1828.rs (whole
+              memory compared with a memmove/memset model on cortex-m3,
+              cortex-m4, cortex-m7dp and cortex-r5 under none, software and
+              mask; red on a forward-only copy and on an unchecked copy) and
+              the existing bulk differentials under scripts/repro.
           - to: 21637
             reason: >-
               CALLIND4ARG (Refs #1798): 21620 -> 21637 (+17). A 4-argument
@@ -3903,7 +3922,12 @@ claims:
         # `call_indirect_i64_arg_from_type_table_1785` unit test). No waiver.
         # CALLIND4ARG (Refs #1798): 32820 -> 32837, +17 code (waived on
         # selector_lines_code), no test-module change. No waiver.
-        value: 32837
+        # BULKWORD (Refs #1828): 32837 -> 32857: -20 code (the fall on
+        # selector_lines_code) and +40 test module (the #374 lowering tests
+        # also assert word stores, the #677 dst-aliases-val test asserts
+        # distinct pointer and value registers, `bulk_def_reg` covers the ops
+        # the word loops write with). No waiver.
+        value: 32857
       # RQ-58-WILDCARD's real denominator, and THE directed wildcard pin. 62
       # absorbing arms are in the lowering code; the other 43 of the plan's 105
       # are assertion helpers in the test module, where a `_ =>` is not a

@@ -743,6 +743,16 @@ impl Hosted {
         Ok(b)
     }
 
+    /// Overwrite linear memory at wasm address `addr` with `bytes`: the state
+    /// the next [`Hosted::call`] starts from.
+    pub fn write_linmem(&mut self, addr: u32, bytes: &[u8]) -> Result<(), EmuError> {
+        uc(
+            self.emu
+                .mem_write(u64::from(self.r11) + u64::from(addr), bytes),
+            "write linear memory",
+        )
+    }
+
     /// Call `export(args)`. Registers are re-seeded for every call; mapped
     /// memory is left as the previous call left it.
     pub fn call(&mut self, export: &str, args: &[WasmValue]) -> Result<HostedRun, EmuError> {

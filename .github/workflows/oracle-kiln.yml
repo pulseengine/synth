@@ -296,7 +296,9 @@ jobs:
           # Refs #1785 (call_indirect): i64_call_args_1785 now reports 5, so
           # eight report 3.
           test "$(grep -cE '^test result: ok\. 13 passed; 0 failed' "$itlog")" = 2
-          test "$(grep -cE '^test result: ok\. 3 passed; 0 failed' "$itlog")" = 8
+          # BULKWORD (Refs #1828): 8 -> 9, tests/arm_bulk_memory_word_1828.rs
+          # is a ninth integration binary with three tests.
+          test "$(grep -cE '^test result: ok\. 3 passed; 0 failed' "$itlog")" = 9
           # No kiln state crosses reference runs (memory, globals, tables).
           grep -qx 'test memory_does_not_cross_calls ... ok' "$log"
           grep -qx 'test globals_do_not_cross_calls ... ok' "$log"
@@ -492,6 +494,21 @@ jobs:
           grep -qx 'ORACLE aarch64-kiln bulk-memory: 124 steps agree across 35 probes, 15 traps' "$oracle_lines"
           grep -qx 'test forward_only_copy_is_caught ... ok' "$log"
           grep -qx 'test a_write_before_the_trap_is_caught ... ok' "$log"
+          # BULKWORD (Refs #1828, tests/arm_bulk_memory_word_1828.rs): the ARM
+          # direct selector's word-wise memory.copy / memory.fill, executed
+          # under unicorn on cortex-m3, cortex-m4, cortex-m7dp (Thumb-2) and
+          # cortex-r5 (A32) under none, software and mask, the WHOLE memory
+          # compared with a memmove/memset model after every call, the
+          # software traps included (memory unchanged). Exact counts. Potency:
+          # a copy without its direction branch is wrong on the overlapping
+          # dst > src operations, and a copy or a fill without its
+          # whole-range pre-check is wrong on every operation whose
+          # destination range alone is out of bounds. The cost test fails if
+          # 768 bytes take more than 5 instructions per word.
+          grep -qx 'ORACLE arm-bulk-word: 137544 calls agree with the memmove/memset model (5664 in-bounds and 39 trapping operations per leg), 312 traps' "$oracle_lines"
+          grep -qx 'POTENCY arm-bulk-word: forward-only copy wrong on 1356 overlapping operations, copy and fill without the software pre-check wrong on 11 and 13 out-of-bounds operations' "$oracle_lines"
+          grep -qx 'test potency_a_wrong_copy_goes_red_1828 ... ok' "$log"
+          grep -qx 'test bulk_per_byte_cost_1828 ... ok' "$log"
           # v0.92 plan B step 2 (tests/aarch64_data_segments_kiln_oracle.rs):
           # memory 0's active data segments on AArch64. Per probe module the
           # emulator maps memory ZERO-FILLED, calls the object's
