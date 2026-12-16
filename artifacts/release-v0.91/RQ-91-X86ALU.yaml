@@ -100,3 +100,8 @@ artifacts:
         oracle-kiln job on the self-hosted pool has not run; no x86-64 code
         ran on real silicon; Bazel was not built; rivet is not installed on
         this host, so the artifact was not validated by rivet.
+        SHIPPED AFTER THE v0.91.0 TAG (corrected 2026-12-16): the v0.91.0
+        tag (06291e03, 2026-11-22) does not contain this work; it reached
+        main as #1800 (e2414687, 2026-11-27) and first ships in v0.92.0. The
+        evidence above is real and was measured on the lane branch; the
+        release it was booked to is not the release that carries it.
