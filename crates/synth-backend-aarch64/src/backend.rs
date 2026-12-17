@@ -331,6 +331,11 @@ fn module_memory0_bytes(module: &DecodedModule, config: &CompileConfig) -> Optio
     (exact > u64::from(u32::MAX) && config.linear_memory_bytes == u32::MAX).then_some(exact)
 }
 
+/// RQ-92-A64REGLOCAL: set (to anything) to keep every local in a frame slot,
+/// the model before register homes. The object is then byte-identical to the
+/// one emitted before register homes existed.
+pub const FRAME_LOCALS_ENV: &str = "SYNTH_A64_FRAME_LOCALS";
+
 /// #851 lane L3 — build the selector's module context from the driver-supplied
 /// [`CompileConfig`]. `substrate_emitted` is threaded verbatim: it is `false`
 /// unless the driver ran [`crate::substrate::plan`] AND placed its output, so a
@@ -361,6 +366,9 @@ fn module_ctx(config: &CompileConfig) -> selector::ModuleCtx {
         // #643 slot widths: 8 ⇒ an i64/f64 global (the `x` view).
         global_is64: config.global_widths.iter().map(|w| *w == 8).collect(),
         tables,
+        // RQ-92-A64REGLOCAL: register homes for integer locals, unless the
+        // opt-out lever asks for the frame-slot model.
+        reg_locals: std::env::var_os(FRAME_LOCALS_ENV).is_none(),
         type_class_ids: config.type_class_ids.clone(),
         type_arg_counts: config.type_arg_counts.clone(),
         type_result_counts: config.type_result_counts.clone(),

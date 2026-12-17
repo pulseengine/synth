@@ -143,6 +143,7 @@
 
 use crate::encoder as enc;
 use crate::encoder::{Cond, FReg, Reg};
+use crate::homes::{Home, emit_saves, forwardable_producer, plan_homes};
 use synth_core::WasmOp;
 use synth_core::backend::{CodeRelocation, FUNC_TABLE_SYMBOL, RelocKind};
 use synth_core::lower::{self, BlockTypeDecline, Closed, Control, ElseError, FrameKind};
@@ -425,6 +426,10 @@ pub struct ModuleCtx {
     /// Per module type index: the type returns f32/f64 (in `v0`/`d0`, not `x0`)
     /// — declined, exactly as for a direct `call`.
     pub type_ret_float: Vec<bool>,
+    /// RQ-92-A64REGLOCAL: give integer locals REGISTER homes (see
+    /// [`crate::homes`]). `false` (the default) is the frame-slot model for
+    /// every local; the backend sets it for shipped compiles.
+    pub reg_locals: bool,
 }
 
 /// #851 lane L3 — what one `select_typed_cf_calls` call produces: the emitted
@@ -571,6 +576,11 @@ pub fn select_with_declared_locals(
 
     // --- non-param locals (#851): stack-slot frame ---
     //
+    // NOTE (RQ-92-A64REGLOCAL): the two comment blocks from here to
+    // `plan_homes` describe the FRAME MODEL (`ctx.reg_locals == false`, and
+    // every local the register plan leaves in a slot). With register homes
+    // the slots are numbered compactly and most integer locals have none.
+    //
     // WASM locals beyond the parameters (index >= num_params) are addressed by
     // any `local.get`/`local.set`/`local.tee` with index >= num_params. Their
     // count is `highest referenced index + 1 - num_params`. Each gets a fixed
@@ -604,21 +614,31 @@ pub fn select_with_declared_locals(
             _ => None,
         })
         .max();
-    // #851 lane L3: when params are homed, the frame covers EVERY local
-    // (index 0..=max), so slot `idx` sits at `idx * 8`; otherwise it covers only
-    // the non-param locals and slot `idx` sits at `(idx - num_params) * 8`.
-    let slot_base = if home_params { 0 } else { num_params };
-    let num_slots = match max_local_idx {
-        Some(m) if m >= slot_base => m - slot_base + 1,
-        _ => 0,
-    };
-    // Frame size in bytes: one 8-byte slot per local, rounded UP to a 16-byte
+    // RQ-92-A64REGLOCAL: where each local lives. `ctx.reg_locals == false`
+    // (the `ModuleCtx` default) is the frame model above, unchanged; `true`
+    // gives integer locals a REGISTER home wherever one is available and
+    // worth it, and a frame slot otherwise. See [`Home`] and [`plan_homes`].
+    let param_gp: Vec<Option<Reg>> = params
+        .iter()
+        .map(|v| (v.file == File::Gp).then_some(v.reg))
+        .collect();
+    let plan = plan_homes(
+        ops,
+        num_params,
+        &param_gp,
+        home_params,
+        is_non_leaf,
+        max_local_idx,
+        declared_float_locals,
+        ctx.reg_locals,
+    );
+    let homes = &plan.homes;
+    let num_slots = plan.num_slots;
+    let saves = &plan.saves;
+    // Frame size in bytes: one 8-byte slot per slot-resident local, then one
+    // per callee-saved register a home occupies, rounded UP to a 16-byte
     // multiple (the ABI requires 16-byte SP alignment).
-    let frame_size: u32 = if num_slots == 0 {
-        0
-    } else {
-        (num_slots * 8).div_ceil(16) * 16
-    };
+    let frame_size: u32 = ((num_slots + saves.len() as u32) * 8).div_ceil(16) * 16;
     // #1017: the prologue's `sub sp, sp, #frame` / epilogue's `add` carry an
     // UNSIGNED 12-bit immediate (max 4095, no shift) — a larger frame (>= 512
     // slot-resident locals) must LOUD-DECLINE here. Without this guard the
@@ -630,15 +650,23 @@ pub fn select_with_declared_locals(
     // earlier (found by the #1017 acceptance census, kiln wasip3 corpus).
     if frame_size > 0xFFF {
         return Err(SelectError(format!(
-            "local frame of {num_slots} slots ({frame_size} bytes) exceeds the \
+            "local frame of {num_slots} slots and {} saved registers \
+             ({frame_size} bytes) exceeds the \
              prologue's `sub sp, sp, #imm12` range (4095) — loud-declining \
-             rather than emitting a wrong SP adjustment (#1017)"
+             rather than emitting a wrong SP adjustment (#1017)",
+            saves.len()
         )));
     }
-    // Byte offset of local `idx`'s slot from SP.
-    let local_slot_off = |idx: u32| -> u32 { (idx - slot_base) * 8 };
-    // Is local `idx` slot-resident (vs a register-resident param in a leaf)?
-    let slot_resident = |idx: u32| -> bool { home_params || idx >= num_params };
+    let home_of = |idx: u32| -> Home { homes.get(idx as usize).copied().unwrap_or(Home::None) };
+    // Byte offset of local `idx`'s slot from SP (slot-resident locals only).
+    let local_slot_off = |idx: u32| -> u32 {
+        match home_of(idx) {
+            Home::Slot(off) => off,
+            _ => unreachable!("local_slot_off of a local with no frame slot"),
+        }
+    };
+    // Is local `idx` slot-resident (vs register-resident)?
+    let slot_resident = |idx: u32| -> bool { matches!(home_of(idx), Home::Slot(_)) };
     // #1763: the declared float width of a NON-PARAM local (4 = f32, 8 = f64),
     // or `None` for an integer local, a param (a homed param is GP: homing a
     // float param is declined above) and an index past the table.
@@ -679,22 +707,36 @@ pub fn select_with_declared_locals(
     }
     if frame_size > 0 {
         words.push(enc::sub_imm64(enc::SP, enc::SP, frame_size));
-        for k in 0..num_slots {
-            let local_idx = slot_base + k;
-            if home_params && local_idx < num_params {
+        for (local_idx, home) in homes.iter().enumerate() {
+            let Home::Slot(off) = *home else { continue };
+            if local_idx < num_params as usize {
                 // #851 lane L3: HOME the incoming param register. The full
                 // 64-bit store is right for i32 too — a `w`-form producer zeroes
                 // the upper half, and every reader takes the `w` view back.
-                words.push(enc::str_x_imm(
-                    params[local_idx as usize].reg,
-                    enc::SP,
-                    k * 8,
-                ));
+                words.push(enc::str_x_imm(params[local_idx].reg, enc::SP, off));
             } else {
                 // A non-param local is ZERO-INITIALIZED (WASM's default-value
                 // rule).
-                words.push(enc::str_x_imm(enc::XZR, enc::SP, k * 8));
+                words.push(enc::str_x_imm(enc::XZR, enc::SP, off));
             }
+        }
+        // RQ-92-A64REGLOCAL: save each callee-saved register a home occupies,
+        // above the slots. The epilogue restores them from the same offsets.
+        emit_saves(&mut words, saves, num_slots * 8, true);
+    }
+    // RQ-92-A64REGLOCAL: initialize the register homes. A parameter that is
+    // homed in a register other than its own argument register is copied
+    // there; a non-param local starts at zero (WASM's default-value rule).
+    // Homes are never argument registers of OTHER params (see `plan_homes`),
+    // so these moves cannot clobber an argument that is still to be read.
+    for (local_idx, home) in homes.iter().enumerate() {
+        let Home::Reg(h) = *home else { continue };
+        if local_idx < num_params as usize {
+            if params[local_idx].reg != h {
+                words.push(enc::mov_reg64(h, params[local_idx].reg));
+            }
+        } else {
+            words.push(enc::mov_reg64(h, enc::XZR));
         }
     }
 
@@ -798,6 +840,12 @@ pub fn select_with_declared_locals(
         reserved_fp.get() & (1u32 << t) == 0
             && !stack.iter().any(|v| v.file == File::Fp && v.reg == t)
     };
+
+    // RQ-92-A64REGLOCAL: the index of the word a single-instruction producer
+    // emitted LAST, when that word defines the temp the producer pushed. Set
+    // by the producers below, consumed (and cleared) by the next op: a
+    // `local.set` to a register home retargets that word's destination.
+    let fwd = std::cell::Cell::<Option<usize>>::new(None);
 
     // Pick a GP temp holding neither a live GP value-stack entry nor an open
     // frame's reserved result register.
@@ -969,6 +1017,7 @@ pub fn select_with_declared_locals(
         let dst = alloc_temp(stack)?;
         words.push(f(dst, a, b));
         stack.push(Val::gp(dst));
+        fwd.set(Some(words.len() - 1));
         Ok(())
     };
 
@@ -981,6 +1030,7 @@ pub fn select_with_declared_locals(
         let dst = alloc_temp(stack)?;
         words.push(f(dst, a));
         stack.push(Val::gp(dst));
+        fwd.set(Some(words.len() - 1));
         Ok(())
     };
 
@@ -1455,6 +1505,7 @@ pub fn select_with_declared_locals(
         words.push(if sf { enc::cmp64(a, b) } else { enc::cmp(a, b) });
         words.push(enc::cset(dst, cond));
         stack.push(Val::gp(dst));
+        fwd.set(Some(words.len() - 1));
         Ok(())
     };
 
@@ -1589,6 +1640,7 @@ pub fn select_with_declared_locals(
         let dst = ea; // load target may reuse the EA register (read-before-write)
         words.push(ldr_op(dst, ea, imm.unwrap_or(0)));
         stack.push(Val::gp(dst));
+        fwd.set(Some(words.len() - 1));
         Ok(())
     };
 
@@ -1654,8 +1706,14 @@ pub fn select_with_declared_locals(
         Ok(())
     };
 
+    let mut prev_forwardable = false;
     for (op_idx, op) in ops.iter().enumerate() {
         elide_guard.set(guard_elide.contains(&op_idx));
+        // RQ-92-A64REGLOCAL: `fwd` is valid for exactly ONE op — the op right
+        // after the producer that set it. Every control op is an op, so no
+        // label can sit between the producer's last word and its consumer.
+        let prev_def = fwd.take().filter(|_| prev_forwardable);
+        prev_forwardable = forwardable_producer(op);
         if ctl.skip_dead(op) {
             continue;
         }
@@ -1669,6 +1727,15 @@ pub fn select_with_declared_locals(
                     let dst = alloc_ftemp(&stack)?;
                     words.push(float_slot_load(dst, *i, width));
                     stack.push(Val::fp(dst));
+                } else if let Home::Reg(h) = home_of(*i) {
+                    // RQ-92-A64REGLOCAL: COPY the register home into a FRESH
+                    // GP temp. The copy keeps the slot model's property: a
+                    // later `local.set` of the same index cannot alias a value
+                    // the stack already holds.
+                    let dst = alloc_temp(&stack)?;
+                    words.push(enc::mov_reg64(dst, h));
+                    stack.push(Val::gp(dst));
+                    fwd.set(Some(words.len() - 1));
                 } else if slot_resident(*i) {
                     // Non-param local (#851): LOAD its stack slot into a FRESH GP
                     // temp — a copy, so a later `local.set` of the same index
@@ -1684,9 +1751,11 @@ pub fn select_with_declared_locals(
                 }
             }
             // `local.set i` — pop the top value and store it into local `i`.
-            // Every local a body writes is slot-resident: non-param locals
-            // always, and a written PARAM because `writes_param` forces
-            // `home_params` (RQ-57-A64PARAM, #851). The `else` is therefore an
+            // Every local a body writes has a home it can be written to: a
+            // frame slot or (RQ-92-A64REGLOCAL) a register. Non-param locals
+            // always do, and a written PARAM does because `writes_param`
+            // forces `home_params` (RQ-57-A64PARAM, #851) in the frame model
+            // and a register home otherwise. The `else` is therefore an
             // INTERNAL INVARIANT, kept as a loud error rather than deleted so a
             // future change to the homing predicate cannot silently drop a
             // store.
@@ -1695,6 +1764,22 @@ pub fn select_with_declared_locals(
                     // #1763: a float local takes an FP operand.
                     let src = pop_fp(&mut stack, "local.set")?;
                     words.push(float_slot_store(src, *i, width));
+                } else if let Home::Reg(h) = home_of(*i) {
+                    // RQ-92-A64REGLOCAL: write the register home. When the
+                    // instruction emitted last DEFINES the popped temp (and
+                    // nothing else reads that temp: it was pushed once and is
+                    // popped here), retarget its destination to the home
+                    // instead of emitting a move.
+                    let src = pop_gp(&mut stack, "local.set")?;
+                    let last = words.len().wrapping_sub(1);
+                    let forwarded = prev_def == Some(last)
+                        && TEMPS.contains(&src)
+                        && enc::retarget_rd(words[last], src, h)
+                            .map(|w| words[last] = w)
+                            .is_some();
+                    if !forwarded {
+                        words.push(enc::mov_reg64(h, src));
+                    }
                 } else if slot_resident(*i) {
                     let src = pop_gp(&mut stack, "local.set")?;
                     words.push(enc::str_x_imm(src, enc::SP, local_slot_off(*i)));
@@ -1707,8 +1792,8 @@ pub fn select_with_declared_locals(
                 }
             }
             // `local.tee i` — like `local.set` but leaves the value on the stack.
-            // Store the top value WITHOUT popping it (peek + `str`). Same
-            // slot-residency invariant as `local.set`.
+            // Store the top value WITHOUT popping it (peek + `str`, or a move
+            // into a register home). Same has-a-home invariant as `local.set`.
             WasmOp::LocalTee(i) => {
                 if let (true, Some(width)) = (slot_resident(*i), float_local(*i)) {
                     // #1763: as `local.set`, without popping.
@@ -1719,6 +1804,15 @@ pub fn select_with_declared_locals(
                         return Err(SelectError("local.tee: expected FP operand, got GP".into()));
                     }
                     words.push(float_slot_store(top.reg, *i, width));
+                } else if let Home::Reg(h) = home_of(*i) {
+                    // RQ-92-A64REGLOCAL: as `local.set`, without popping.
+                    let top = *stack
+                        .last()
+                        .ok_or_else(|| SelectError("local.tee underflow".into()))?;
+                    if top.file != File::Gp {
+                        return Err(SelectError("local.tee: expected GP operand, got FP".into()));
+                    }
+                    words.push(enc::mov_reg64(h, top.reg));
                 } else if slot_resident(*i) {
                     let top = *stack
                         .last()
@@ -1737,10 +1831,15 @@ pub fn select_with_declared_locals(
             }
             WasmOp::I32Const(c) => {
                 let dst = alloc_temp(&stack)?;
-                for w in enc::mov_imm32(dst, *c as u32) {
+                let seq = enc::mov_imm32(dst, *c as u32);
+                let single = seq.len() == 1;
+                for w in seq {
                     words.push(w);
                 }
                 stack.push(Val::gp(dst));
+                if single {
+                    fwd.set(Some(words.len() - 1));
+                }
             }
             WasmOp::I64Const(c) => {
                 let dst = alloc_temp(&stack)?;
@@ -2100,7 +2199,14 @@ pub fn select_with_declared_locals(
             // them. Mirrors the existing "code after `br` is unreachable but
             // still emitted" model — no shared epilogue label needed.
             WasmOp::Return => {
-                epilogue(&mut words, stack.last().copied(), frame_size, is_non_leaf);
+                epilogue(
+                    &mut words,
+                    stack.last().copied(),
+                    frame_size,
+                    is_non_leaf,
+                    saves,
+                    num_slots * 8,
+                );
                 // Unconditional transfer: fall-through is unreachable.
                 ctl.transfer();
             }
@@ -2380,7 +2486,14 @@ pub fn select_with_declared_locals(
                         });
                     }
                 } else {
-                    epilogue(&mut words, stack.last().copied(), frame_size, is_non_leaf);
+                    epilogue(
+                        &mut words,
+                        stack.last().copied(),
+                        frame_size,
+                        is_non_leaf,
+                        saves,
+                        num_slots * 8,
+                    );
                 }
             }
             // --- #851 linear-memory load/store ---
@@ -2992,7 +3105,14 @@ pub fn select_with_declared_locals(
 
     // A body without a trailing `End` still needs an epilogue.
     if !matches!(ops.last(), Some(WasmOp::End)) {
-        epilogue(&mut words, stack.last().copied(), frame_size, is_non_leaf);
+        epilogue(
+            &mut words,
+            stack.last().copied(),
+            frame_size,
+            is_non_leaf,
+            saves,
+            num_slots * 8,
+        );
     }
     Ok((words, call_sites, sym_relocs))
 }
@@ -3316,7 +3436,14 @@ fn reload_below_args(words: &mut Vec<u32>, below: &[Val], bytes: u32) {
     words.push(enc::add_imm64(enc::SP, enc::SP, bytes));
 }
 
-fn epilogue(words: &mut Vec<u32>, top: Option<Val>, frame_size: u32, is_non_leaf: bool) {
+fn epilogue(
+    words: &mut Vec<u32>,
+    top: Option<Val>,
+    frame_size: u32,
+    is_non_leaf: bool,
+    saves: &[Reg],
+    save_base: u32,
+) {
     match top {
         Some(Val {
             reg,
@@ -3335,6 +3462,9 @@ fn epilogue(words: &mut Vec<u32>, top: Option<Val>, frame_size: u32, is_non_leaf
     // Unwind in reverse of the prologue: raise SP past the locals frame, then
     // (#851 non-leaf) restore FP/LR before `ret` — `ret` returns to x30.
     if frame_size > 0 {
+        // RQ-92-A64REGLOCAL: restore the callee-saved homes first (the
+        // result is already in x0/d0, which no restore targets).
+        emit_saves(words, saves, save_base, false);
         words.push(enc::add_imm64(enc::SP, enc::SP, frame_size));
     }
     if is_non_leaf {
@@ -3452,6 +3582,7 @@ mod tests {
             type_arg_counts: vec![0],
             type_result_counts: vec![0],
             type_ret_float: vec![false],
+            reg_locals: false,
         };
         let (w, _sites, relocs) = select_typed_cf_calls(
             &ops,
@@ -3531,6 +3662,7 @@ mod tests {
             type_arg_counts: vec![0],
             type_result_counts: vec![0],
             type_ret_float: vec![false],
+            reg_locals: false,
         };
         let sel = |ctx: &ModuleCtx| {
             select_typed_cf_calls(
@@ -3967,6 +4099,7 @@ mod tests {
             type_arg_counts: vec![1],
             type_result_counts: vec![1],
             type_ret_float: vec![false],
+            reg_locals: false,
         };
         let (w, _sites, _relocs) = select_typed_cf_calls(
             &ops,
@@ -6417,5 +6550,183 @@ mod tests {
         assert_eq!(w >> 31, 1, "64-bit add");
         assert_eq!((w >> 13) & 0b111, 0b010, "UXTW, not SXTW");
         assert_eq!((w >> 30) & 1, 0, "ADD, not SUB");
+    }
+
+    // --- RQ-92-A64REGLOCAL: register homes for integer locals ---
+
+    fn sel_reg(
+        ops: &[WasmOp],
+        num_params: u32,
+        arg_counts: &[u32],
+        result_counts: &[u32],
+    ) -> Vec<u32> {
+        let ctx = ModuleCtx {
+            reg_locals: true,
+            ..ModuleCtx::default()
+        };
+        select_with_declared_locals(
+            ops,
+            num_params,
+            &[],
+            &[],
+            &[],
+            arg_counts,
+            result_counts,
+            &[],
+            MemBounds::Unchecked,
+            &ctx,
+            &[],
+            &[],
+        )
+        .expect("lowers")
+        .0
+    }
+
+    #[test]
+    fn reg_locals_leaf_local_lives_in_a_free_argument_register() {
+        // (param n) (local i): i = i + n; return i.
+        let ops = vec![
+            WasmOp::LocalGet(1),
+            WasmOp::LocalGet(0),
+            WasmOp::I32Add,
+            WasmOp::LocalSet(1),
+            WasmOp::LocalGet(1),
+            WasmOp::End,
+        ];
+        // Local 1 takes x1, the first argument register no parameter arrives
+        // in. No frame. The `add` is retargeted to write x1, so the
+        // `local.set` costs no instruction.
+        assert_eq!(
+            sel_reg(&ops, 1, &[], &[]),
+            vec![
+                enc::mov_reg64(1, enc::XZR),
+                enc::mov_reg64(9, 1),
+                enc::add(1, 9, 0),
+                enc::mov_reg64(9, 1),
+                enc::mov_reg64(0, 9),
+                enc::ret(),
+            ]
+        );
+    }
+
+    #[test]
+    fn reg_locals_a_value_read_before_a_write_survives_it() {
+        // old = i; i = i + 1; return old + i.
+        let ops = vec![
+            WasmOp::LocalGet(1),
+            WasmOp::LocalGet(1),
+            WasmOp::I32Const(1),
+            WasmOp::I32Add,
+            WasmOp::LocalSet(1),
+            WasmOp::LocalGet(1),
+            WasmOp::I32Add,
+            WasmOp::End,
+        ];
+        // The first `local.get` is a COPY in x9; the write goes to x1.
+        assert_eq!(
+            sel_reg(&ops, 1, &[], &[]),
+            vec![
+                enc::mov_reg64(1, enc::XZR),
+                enc::mov_reg64(9, 1),
+                enc::mov_reg64(10, 1),
+                enc::movz(11, 1),
+                enc::add(1, 10, 11),
+                enc::mov_reg64(10, 1),
+                enc::add(9, 9, 10),
+                enc::mov_reg64(0, 9),
+                enc::ret(),
+            ]
+        );
+    }
+
+    #[test]
+    fn reg_locals_leaf_written_param_keeps_its_argument_register() {
+        let ops = vec![
+            WasmOp::I32Const(42),
+            WasmOp::LocalSet(0),
+            WasmOp::LocalGet(0),
+            WasmOp::End,
+        ];
+        assert_eq!(
+            sel_reg(&ops, 1, &[], &[]),
+            vec![
+                enc::movz(0, 42),
+                enc::mov_reg64(9, 0),
+                enc::mov_reg64(0, 9),
+                enc::ret(),
+            ]
+        );
+    }
+
+    #[test]
+    fn reg_locals_tee_is_a_move_and_is_never_retargeted() {
+        // tee keeps the value on the stack, so its producer keeps its temp.
+        let ops = vec![
+            WasmOp::LocalGet(0),
+            WasmOp::LocalGet(0),
+            WasmOp::I32Add,
+            WasmOp::LocalTee(1),
+            WasmOp::End,
+        ];
+        assert_eq!(
+            sel_reg(&ops, 1, &[], &[]),
+            vec![
+                enc::mov_reg64(1, enc::XZR),
+                enc::add(9, 0, 0),
+                enc::mov_reg64(1, 9),
+                enc::mov_reg64(0, 9),
+                enc::ret(),
+            ]
+        );
+    }
+
+    #[test]
+    fn reg_locals_non_leaf_param_takes_a_saved_callee_saved_register() {
+        // Three references to the parameter, then a call: x19, saved and
+        // restored around the body.
+        let ops = vec![
+            WasmOp::LocalGet(0),
+            WasmOp::LocalGet(0),
+            WasmOp::I32Add,
+            WasmOp::LocalGet(0),
+            WasmOp::I32Add,
+            WasmOp::Call(1),
+            WasmOp::End,
+        ];
+        let w = sel_reg(&ops, 1, &[0, 1], &[0, 1]);
+        assert_eq!(
+            w[..4],
+            [
+                enc::stp_fp_lr_pre16(),
+                enc::sub_imm64(enc::SP, enc::SP, 16),
+                enc::str_x_imm(19, enc::SP, 0),
+                enc::mov_reg64(19, 0),
+            ]
+        );
+        assert_eq!(
+            w[w.len() - 4..],
+            [
+                enc::ldr_x_imm(19, enc::SP, 0),
+                enc::add_imm64(enc::SP, enc::SP, 16),
+                enc::ldp_fp_lr_post16(),
+                enc::ret(),
+            ]
+        );
+        // The body reads x19 three times and never the frame.
+        assert_eq!(w.iter().filter(|x| **x == enc::mov_reg64(9, 19)).count(), 1);
+        assert!(
+            !w[4..w.len() - 4]
+                .iter()
+                .any(|x| x & 0xFFC0_03E0 == 0xF940_03E0)
+        );
+    }
+
+    #[test]
+    fn reg_locals_below_the_weight_threshold_a_non_leaf_param_keeps_its_slot() {
+        // One reference: a save, a restore and two moves would cost more
+        // than the slot's store and load. Same bytes as the frame model.
+        let ops = vec![WasmOp::LocalGet(0), WasmOp::Call(1), WasmOp::End];
+        let frame = sel_calls(&ops, 1, 0, &[0, 1], &[0, 1]).unwrap().0;
+        assert_eq!(sel_reg(&ops, 1, &[0, 1], &[0, 1]), frame);
     }
 }

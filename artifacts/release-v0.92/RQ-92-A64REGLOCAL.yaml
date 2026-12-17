@@ -2,7 +2,7 @@ artifacts:
   - id: RQ-92-A64REGLOCAL
     type: system-req
     release: v0.92
-    status: proposed
+    status: implemented
     title: "AArch64 integer locals live in registers, not frame slots"
     description: >
       The AArch64 selector shall keep a loop's integer locals in registers, so the loop body executes no frame-slot load or store, and agree with kiln with x19..x29 and d8..d15 preserved, as checked by `cargo test -p synth-oracle --features exec --test aarch64_reg_locals_kiln_oracle`.
@@ -20,24 +20,59 @@ artifacts:
       verification-track: execution
       effect: behaviour
       done-when: "contains:crates/synth-oracle/tests/aarch64_reg_locals_kiln_oracle.rs:fn register_homes_carry_the_loop_locals"
+      issue-scope: outlives
+      landed: >
+        v0.92 A64REGLOCAL - #242 - DELIVERED (owner-approved for v0.92 on
+        2026-12-16, decision card 20261212T071313-174003): AArch64 integer
+        locals get register homes for the whole function
+        (crates/synth-backend-aarch64/src/homes.rs `plan_homes`, a
+        loop-depth-weighted cost model, no search). A call-free function uses
+        the argument registers no integer parameter arrives in and x8; any
+        function uses x19..x27 from weight 3, saved by the prologue and
+        restored on every exit. local.get copies the home into a fresh temp; a
+        local.set after one of a closed list of straight-line producers
+        retargets that instruction's destination. Float locals keep their
+        slot. SYNTH_A64_FRAME_LOCALS restores the frame-slot model byte for
+        byte. Embedder contract (docs/embedder-abi-relocatable-aarch64.md):
+        x19..x27 are saved and restored on every normal exit; a trapping exit
+        restores nothing, so an embedder that turns a trap into a return
+        restores x19..x27 and SP itself. #242 is the codegen epic and stays
+        open.
       verified-by: >
-        PENDING. Refuting command, run at planning on e9b4b726 with its 0.91.0 debug
-        build: a count-up loop `sum(n)` with two i32 locals compiled with `-b
-        aarch64 --relocatable --all-exports`, rc 0. `objdump -d` shows 9
-        frame-slot accesses on `[sp]` / `[sp, #0x8]`: 2 zero-initialising
-        stores, 1 load after the loop, and 6 inside the loop body at
-        0xc..0x3c (`ldr x9, [sp]`, `ldr x9, [sp, #0x8]`, `ldr
-        x10, [sp]`, `str x9, [sp, #0x8]`, `ldr x9, [sp]`, `str x9, [sp]`).
-        LIVE.
-
-        Not landed, and not yet in scope: the owner has not decided whether
-        this is in v0.92. Branch perf-aarch64 (5cbc212a, 1 commit ahead of and
-        20 behind origin/main at planning). The lane's draft body reports
-        native Apple M1 Max PMU counts for the monitors benchmark: 4,453 ->
-        2,229 cycles per round at default bounds (min of 300), with an opt-out
-        lever `SYNTH_A64_FRAME_LOCALS` and a changed embedder contract (x19..x27
-        saved and restored by a function that uses one; a trapping exit
-        restores nothing). `issue:` names the codegen epic #242; no
-        `issue-scope` is declared because R12 forbids `outlives` beside a
-        proposed status, and `closes` would authorise closing the epic. The
-        delivering PR must add `issue-scope: outlives`.
+        DELIVERED, execution-verified. Measured on this branch (5cbc212a
+        rebased onto eed99a86) against eed99a86's debug build.
+        RED/GREEN: crates/synth-oracle/tests/aarch64_reg_locals_kiln_oracle.rs
+        fails 5 of 7 tests run with SYNTH set to eed99a86's binary (`sum` carries 9
+        slot accesses and 1 frame; no callee-saved save exists to drop) and
+        passes 7 of 7 here: 73 steps across 14 probes and 15 steps across 4
+        probes with homes live across calls and recursion agree with kiln,
+        linear memory compared after every step, x19-x29 and d8-d15 checked
+        preserved and SP balanced; the same 73 steps agree with
+        SYNTH_A64_FRAME_LOCALS set; 4 trapping exits of a function with nine
+        homes in x19..x27 agree with kiln (memory compared) and its brk
+        follows a home write with no restore before it; a dropped restore and
+        a dropped save are each caught. `objdump -d` of a count-up loop
+        `sum(n)` (--relocatable): eed99a86 has 6 [sp] loads/stores in the
+        loop body (9 in the function), the branch 0.
+        BYTE IDENTITY over the 279 .wat/.wasm files under scripts/repro, tests
+        and examples: with SYNTH_A64_FRAME_LOCALS=1 eight -b aarch64
+        configurations (default, none, software, embedder-protects, each
+        with and without --relocatable) are byte-identical to eed99a86 on
+        every file both compile (243-244 per configuration, 35-36 refused by
+        both, 0 differ, 0 exit-code mismatches); without the lever 89 of 244
+        differ (the control). ARM (5 configurations), RV32 (2) and x86-64 (3)
+        are byte-identical without any lever (0 differ, 0 mismatches).
+        NATIVE, Apple M1 Max, wasm-embedded monitors (d673be3b, memory
+        rewritten to one 64 KiB page, exports renamed), --object-format
+        macho linked with clang, cycles from proc_pid_rusage ri_cycles around
+        1000 rounds, min of 300 repetitions: default bounds (software) 4,451
+        -> 2,188 cycles per round; --embedder-protects 4,209 -> 1,872; native
+        rustc -O3 165. Every one of the 2021 results equals the native
+        reference on both binaries in both modes. The oracle-kiln.yml kiln
+        step, replayed whole with CARGO_TERM_COLOR=always, passes every pin
+        once the AArch64 proven-safe probe sizes move with the homes (316 ->
+        292 B, 236 -> 212 B, 188 -> 164 B; ledger, template and pin moved
+        together). Not verified: an in-order core or a Linux arm64 host; the
+        register state at the moment of a trap (the no-restore claim rests on
+        the emitted order of save, home write and brk); an embedder that
+        actually recovers from a trap with sigsetjmp/siglongjmp.

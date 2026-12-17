@@ -48,8 +48,11 @@ fn a_never_written_float_local_is_returned_in_v0() {
     // f32: `ldr s16,[sp]` (4 bytes), then the same register move.
     assert_eq!(words(&get, &[4]).unwrap(), frame(0xBD40_03F0, FMOV_D0_D16));
     // An integer local, a table with no entry for the local, and any width
-    // the decoder does not produce keep the GP read: `ldr x9,[sp]`, `mov x0,x9`.
-    let gp = frame(0xF940_03E9, 0xAA09_03E0);
+    // the decoder does not produce stay in the GP file. Since
+    // RQ-92-A64REGLOCAL an integer local of a call-free function lives in a
+    // register (here x1, the first argument register no parameter uses), so
+    // there is no frame: `mov x1,xzr`, `mov x9,x1`, `mov x0,x9`, `ret`.
+    let gp = vec![0xAA1F_03E1, 0xAA01_03E9, 0xAA09_03E0, RET];
     for table in [&[0u8][..], &[], &[2]] {
         assert_eq!(words(&get, table).unwrap(), gp, "table {table:?}");
     }
@@ -62,17 +65,22 @@ fn the_table_starts_after_the_parameters() {
     let get0 = [WasmOp::LocalGet(0), WasmOp::End];
     // An i32 parameter read: no frame, the value is already in x0.
     assert_eq!(words(&get0, &[8]).unwrap(), words(&get0, &[]).unwrap());
-    // Local 2 is the SECOND table entry.
+    // Local 2 is the SECOND table entry. Slots are numbered compactly
+    // (RQ-92-A64REGLOCAL): local 1 is never referenced, so the float local 2
+    // has the first slot.
     let get2 = [WasmOp::LocalGet(2), WasmOp::End];
     let second = words(&get2, &[0, 8]).unwrap();
-    assert!(
-        second.contains(&0xFD40_07F0),
-        "ldr d16,[sp,#8]: {second:x?}"
-    );
+    assert!(second.contains(&0xFD40_03F0), "ldr d16,[sp]: {second:x?}");
+    // With only the FIRST entry float, local 2 is an integer: a register
+    // home, read with `mov x9,x1`, and no FP load.
     let first_only = words(&get2, &[8, 0]).unwrap();
     assert!(
-        first_only.contains(&0xF940_07E9),
-        "ldr x9,[sp,#8]: {first_only:x?}"
+        first_only.contains(&0xAA01_03E9),
+        "mov x9,x1: {first_only:x?}"
+    );
+    assert!(
+        !first_only.iter().any(|w| w & 0xFFC0_0000 == 0xFD40_0000),
+        "no `ldr d`: {first_only:x?}"
     );
 }
 

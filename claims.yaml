@@ -4207,9 +4207,27 @@ claims:
       - kind: ratchet
         name: aarch64_selector_lines_code
         direction: down
-        value: 3345
+        value: 3475
         baseline: 3067
         waivers:
+          - to: 3475
+            reason: >-
+              RQ-92-A64REGLOCAL (Refs #242, #1811): 3345 -> 3475 (+130).
+              Integer locals get register homes instead of frame slots. The
+              selector gains the home lookup, the prologue's home
+              initialization, a register arm in each of local.get/set/tee,
+              and the one-op forwarding window that lets a local.set retarget
+              the producing instruction. The plan itself (cost model, pools,
+              the closed list of forwardable producers, the save/restore
+              emitter) is NOT counted here: it lives in the new
+              crates/synth-backend-aarch64/src/homes.rs, stated so this
+              number is not read as the whole change. No lowering arm was
+              deleted: the frame-slot arms stay for float locals, for locals
+              past the register pools and behind SYNTH_A64_FRAME_LOCALS, with
+              which the object is byte-identical to main over the repo's
+              fixtures (16 AArch64 configurations, 0 of 279 files differ).
+              aarch64_reg_locals_kiln_oracle.rs is red on main eed99a86
+              (5 of 7 tests) and green on the branch (7 of 7).
           - to: 3345
             reason: >-
               VCR-MEM-004 on AArch64 (Refs #901): 3330 -> 3345 (+15).
@@ -5524,7 +5542,7 @@ claims:
   # lowering change that moves them reds the CI pin and, through it, this one.
   - id: SYNTH-PROVEN-SAFE-901-RV32-A64
     doc: scripts/templates/feature_matrix.md.tmpl
-    text: "Same fixture, `probe` body: RV32 352 → 252 B, AArch64 316 → 236 B, 8 → 3 guard traps on each"
+    text: "Same fixture, `probe` body: RV32 352 → 252 B, AArch64 292 → 212 B, 8 → 3 guard traps on each"
     evidence:
       - kind: file-exists
         path: crates/synth-oracle/tests/proven_safe_guard_elision_kiln_oracle.rs
@@ -5533,7 +5551,7 @@ claims:
         glob: ['.github/workflows/oracle-kiln.yml']
         expect: 1
       - kind: count-eq
-        pattern: 'ORACLE proven-safe aarch64: probe carries 8 guard traps in 316 B, 3 in 236 B with 5 sites attested'
+        pattern: 'ORACLE proven-safe aarch64: probe carries 8 guard traps in 292 B, 3 in 212 B with 5 sites attested'
         glob: ['.github/workflows/oracle-kiln.yml']
         expect: 1
 
