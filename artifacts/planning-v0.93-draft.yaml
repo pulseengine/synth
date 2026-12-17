@@ -251,6 +251,23 @@ artifacts:
       reference: "cpetig README at 81704be: WAMR AoT 18,992 (SRAM) / 27,728 (XIP) vs synth 43,978 cycles per reading on STM32F429 at synth c840aef4"
 
   # ------------------------------------------------------------------ line-verify
+  - id: RQ-93-SAFEOPNAME
+    type: system-req
+    status: draft
+    title: "--proven-safe drops an entry whose op name differs from the decoded operator at (func, pc)"
+    description: >
+      synth shall compare each scry/safe-accesses entry's `op` against the mnemonic of the decoded operator its raw `pc` names and drop the entry, guard kept, on a mismatch, as it already does for a width mismatch; a planted entry naming `i32.load` at an `i32.store` of the same width shall keep its guard.
+    tags: [proven-safe, loom, scry, soundness, line-verify, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      verification-track: execution
+      why: "0.91.0 indexed the nop-free decoded stream with a raw pc, so a later same-width access could lose its guard (fixed by #1850); neither 0.91.0 nor 0.92.0 reads `op`, so the key is checked by width alone"
+      partner: "loom: nop-function exclusion kept in v1 lists; schema v2 choice is loom's owner card 20261217T131442-897c94"
+
   - id: RQ-92-AXIOMAUDIT
     type: system-req
     status: draft
