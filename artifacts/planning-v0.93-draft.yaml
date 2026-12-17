@@ -268,6 +268,24 @@ artifacts:
       why: "0.91.0 indexed the nop-free decoded stream with a raw pc, so a later same-width access could lose its guard (fixed by #1850); neither 0.91.0 nor 0.92.0 reads `op`, so the key is checked by width alone"
       partner: "loom: nop-function exclusion kept in v1 lists; schema v2 choice is loom's owner card 20261217T131442-897c94"
 
+  - id: RQ-93-OUTLINETRAPS
+    type: system-req
+    status: draft
+    title: "Trap guards on ARM Thumb-2 and RV32 fall through when in range, and WCET prices a branch to a trap as not taken"
+    description: >
+      Under SYNTH_OUTLINE_TRAPS synth shall place each trap guard's trap after the function's last instruction, so the in-range path takes no branch, on ARM Thumb-2 and RV32; the WCET model shall price a conditional branch whose emitted target is a trap as not taken. The kiln and unicorn execution differentials shall agree with the lever off and on, and the wcet_phase soundness cross-checks shall hold on traces that trap and that return.
+    tags: [perf, wcet, arm, riscv, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: should
+      issue: "#1856"
+      verification-track: execution
+      contributor: "PR #1857 (cpetig)"
+      gate: "re-run on current main first: #1857's CI base 2257da53 predates #1860's shared out-of-line software-bounds trap and its pad validator, and the default-on WCET rule then reaches every software-bounds guard"
+
   - id: RQ-92-AXIOMAUDIT
     type: system-req
     status: draft
