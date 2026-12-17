@@ -35,3 +35,15 @@ artifacts:
         `grep -n runs-on .github/workflows/target-record.yml` shows line 67
         carrying the fork-guard expression from PR #1814. The monthly scheduled
         regeneration and the cortex-m0plus code-level row are not built either.
+
+        RE-MEASURED AT RELEASE PREP, 2026-12-17T08:20Z, on main fc89f7d0:
+        PARTIAL, carried. `grep -n target-record .github/workflows/release.yml`
+        exits 1 with no output, so the done-when is still false and the
+        release workflow neither produces nor signs the record; the v0.92
+        release prep did not edit release.yml (owner-gated). target-record.yml
+        still runs on `push: tags: ["v*"]`, so a v0.92.0 tag produces the
+        record as that workflow's artifact, outside SHA256SUMS.txt and the
+        cosign bundle. Its line 67 still carries the PR #1814 fork guard. The
+        binary still states `targets: cortex-m4 and cortex-m7dp only (Bet B);
+        cortex-m0plus and rv32imc are not in this record`
+        (crates/synth-oracle/src/bin/target-record.rs:798).

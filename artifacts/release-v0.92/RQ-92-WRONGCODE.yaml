@@ -47,3 +47,16 @@ artifacts:
         wrong-output issues filed after the snapshot (#1826 opened 2026-12-05,
         #1830 opened 2026-12-08) are not rows, so the count does not yet
         describe the release. The census binary was not re-run for this record.
+
+        RE-MEASURED AT RELEASE PREP, 2026-12-17T08:20Z, on main fc89f7d0:
+        PARTIAL, carried. (1) oracle-kiln.yml line 482 (moved from 461) still
+        pins `WRONG-CODE CENSUS: 34 rows measured: 0 LIVE-WRONG, 30 FIXED, 4
+        NOW-DECLINES; 6 rows cited`. (2) `grep -cE "#1826|#1830"` over
+        docs/status/WRONG_CODE_CENSUS.md and
+        crates/synth-oracle/tests/wrong_code_census.rs still gives 0 and 0
+        (exit 1); both files last changed in 32311983. So the population is not
+        refreshed to the issues open at the tag, and the done-when's tag-time
+        re-run has not happened; the census binary was not re-run at prep
+        either. Both post-snapshot issues have their own v0.92 fixes outside the
+        census: #1830 (RQ-92-ISLANDGUARD, PR #1834) and #1826
+        (RQ-92-CLOSE1826, PR #1838).
