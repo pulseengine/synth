@@ -565,7 +565,7 @@ jobs:
             grep -qx "ORACLE proven-safe $t: a stale module_sha256 elides nothing (\.text identical, 0 attested); 5 unbounded accesses of the mutated module trap, kiln agrees" "$oracle_lines"
           done
           grep -qx 'ORACLE proven-safe rv32: probe carries 8 guard traps in 352 B, 3 in 252 B with 5 sites attested, 7 with each of 5 sites alone, 0 in 192 B with all 8 (= --safety-bounds none)' "$oracle_lines"
-          grep -qx 'ORACLE proven-safe aarch64: probe carries 8 guard traps in 316 B, 3 in 236 B with 5 sites attested, 7 with each of 5 sites alone, 0 in 188 B with all 8 (= --safety-bounds none)' "$oracle_lines"
+          grep -qx 'ORACLE proven-safe aarch64: probe carries 8 guard traps in 292 B, 3 in 212 B with 5 sites attested, 7 with each of 5 sites alone, 0 in 164 B with all 8 (= --safety-bounds none)' "$oracle_lines"
           grep -qx 'test a_wrongly_listed_site_is_caught ... ok' "$log"
           awk '/Running.*tests\/proven_safe_guard_elision_kiln_oracle\.rs/{f=1} f&&/^test result:/{print; exit}' "$log" | grep -qE '^test result: ok\. 5 passed; 0 failed'
           # Refs #1826 (tests/aarch64_memory_4gib_1826_oracle.rs): a 65536-page
@@ -611,3 +611,27 @@ jobs:
           grep -qx 'test an_r10_below_the_declared_size_escapes_the_floor_form_only ... ok' "$log"
           awk '/Running.*tests\/arm_bounds_guard_oracle\.rs/{f=1} f&&/^test result:/{print; exit}' "$log" | grep -qE '^test result: ok\. 8 passed; 0 failed'
           test "$(grep -cE '^test result: ok\. 8 passed; 0 failed' "$itlog")" = 2
+          # RQ-92-A64REGLOCAL (tests/aarch64_reg_locals_kiln_oracle.rs): integer
+          # locals in register homes on AArch64. 73 steps over a call-free module
+          # (loop counters, a written parameter, values read before a write of
+          # the same local, 20 locals over both register pools and slots, early
+          # returns, 64-bit homes, float locals beside integer ones, the
+          # destination rewrite after each producer) and 15 over a module whose
+          # homes live across calls and recursion agree with kiln, x19-x29 and
+          # d8-d15 checked preserved; the same 73 agree with
+          # SYNTH_A64_FRAME_LOCALS set. The loop functions carry no frame
+          # traffic (red before the change). A trapping exit: 4 traps with 9
+          # locals in x19-x27 agree with kiln (memory compared), and the `brk`
+          # sits after a home write with no restore before it, as the embedder
+          # doc says (the embedder restores x19-x27 and SP). Potency: a dropped
+          # callee-saved restore and a dropped save are each caught. Its result
+          # line is the only one this awk reads.
+          grep -qx 'ORACLE aarch64-kiln reg-locals: 73 steps agree across 14 probes, register homes' "$oracle_lines"
+          grep -qx 'ORACLE aarch64-kiln reg-locals: 15 steps agree across 4 probes, homes across calls' "$oracle_lines"
+          grep -qx 'ORACLE aarch64-kiln reg-locals: 73 steps agree, frame-slot lever' "$oracle_lines"
+          grep -qx 'ORACLE aarch64-kiln reg-locals: 4 trapping exits agree with kiln, memory compared, no restore on the trap path' "$oracle_lines"
+          grep -qx 'test register_homes_carry_the_loop_locals ... ok' "$log"
+          grep -qx 'test a_dropped_restore_is_caught ... ok' "$log"
+          grep -qx 'test a_home_lost_across_a_call_is_caught ... ok' "$log"
+          grep -qx 'test a_trapping_exit_restores_nothing ... ok' "$log"
+          awk '/Running.*tests\/aarch64_reg_locals_kiln_oracle\.rs/{f=1} f&&/^test result:/{print; exit}' "$log" | grep -qE '^test result: ok\. 7 passed; 0 failed'
