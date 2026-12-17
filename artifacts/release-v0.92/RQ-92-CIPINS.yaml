@@ -3,7 +3,7 @@ artifacts:
     type: system-req
     release: v0.92
     status: implemented
-    title: "Every CI input is pinned: lockfiles, action SHAs, toolchains, wasm-tools"
+    title: "CI lockfiles, action SHAs, Rust toolchains and wasm-tools are pinned"
     description: >
       CI shall build from committed, checked lockfiles (root and fuzz Cargo.lock, MODULE.bazel.lock under `--lockfile_mode=error`) and pinned tool sources, as checked by the lockfiles.yml steps `python3 scripts/lockfile_check.py freshness`, `audit` and `bazel`.
     tags:

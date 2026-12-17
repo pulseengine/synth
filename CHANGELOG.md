@@ -31,11 +31,11 @@ before decode on every backend (#1207); `--target rv32i` refuses M-extension low
 | i64 call arguments on Thumb-2 | `ORACLE i64-call-args-1785` lines pinned in oracle-kiln.yml (hosted: 400 steps, 4 legs x 10 signatures); every oracle module refused with #929 on the base | RQ-92-I64ARGS |
 | A four-argument forwarding `call_indirect` compiles | `call_indirect_forward4_1798.rs`: 0 passed, 2 failed on 32311983; 36 + 12 steps agree with kiln on the branch | RQ-92-CALLIND4ARG |
 | `memory.copy` / `memory.fill` move four bytes per iteration | copy768 in 973 instructions (1.267 per byte), fill768 in 784 (1.021 per byte); 137,544 calls agree with a memmove/memset model | RQ-92-BULKWORD |
-| The software bounds guard takes no branch in bounds | `arm_bounds_guard_oracle.rs`: 1,674 calls agree with kiln, 1,402 of them traps; ordeal proves trap <=> addr+offset+width > size for both forms | RQ-92-GUARDSHAPE |
+| On the ARM `--relocatable` direct selector the software bounds guard takes no branch in bounds (the self-contained and optimized paths keep one taken branch per in-bounds access, was two) | `arm_bounds_guard_oracle.rs`: 1,674 calls agree with kiln, 1,402 of them traps; ordeal proves trap <=> addr+offset+width > size for both forms | RQ-92-GUARDSHAPE |
 | No literal island inside a positional branch's span | `ORACLE island-1830: 2085 calls agree across 3 legs, 297 UDF traps` | RQ-92-ISLANDGUARD |
 | i64 div/rem take one UDIV when both high words are zero | `ORACLE i64-udiv-fastpath: 6875 cases agree across 5 legs` | RQ-92-UDIVFAST |
 | AArch64 integer locals live in registers | `aarch64_reg_locals_kiln_oracle.rs`: 5 of 7 tests fail on the base binary and 7 of 7 pass; 73 steps across 14 probes agree with kiln | RQ-92-A64REGLOCAL |
-| Wrong code fixed since v0.91.0 | each row executed against kiln by the wrong-code census or its own oracle, re-run on e9b4b726 | RQ-92-CLOSE1789, -CLOSE1762, -CLOSE1763, -CLOSE1826, -CLOSE1761 |
+| Wrong code fixed since v0.91.0 | each row executed against kiln by the wrong-code census or its own oracle (#1826: against spec-derived expected values on unicorn, no kiln run), re-run on e9b4b726, the v0.92 planning branch head before it was squashed into 32311983 (not reachable from main) | RQ-92-CLOSE1789, -CLOSE1762, -CLOSE1763, -CLOSE1826, -CLOSE1761 |
 | Invalid modules are refused | `ORACLE invalid-1207 curated: 273 refusals of 273`; valid twins: 0 refused as invalid | RQ-92-CLOSE1207 |
 
 Where a record says its evidence is the merged PR's green CI and was not re-run for the
@@ -51,17 +51,27 @@ model (zero wait states, branch refill P = 2) and, separately, a flash model (5 
 128-bit lines, sequential prefetch, a 64-line ART branch cache). Figures are per reading
 over 1,000 readings of the boot benchmark, measured 2026-12-17. The candidate's code is
 2be978bd: fc89f7d0 adds only a planning file, and a build of this release prep (`synth
-0.92.0`) compiles the module to objects byte-identical to the measured ones, in both modes. `.text` for synth is the object's section; for wasm2c and native it is the
-linked contribution after `--gc-sections`, and wasm2c's includes its runtime glue.
+0.92.0`) compiles the module to objects byte-identical to the measured ones, in both modes.
+`.text` for synth is the object's section; for wasm2c and native it is the linked
+contribution after `--gc-sections`, and wasm2c's includes its runtime glue. **wasm2c compiled
+a rewritten module:** wabt 1.0.36 has no custom page sizes, so the harness rewrites `(memory
+27232 27232 (pagesize 0x1))` to `(memory 1 1)` before wasm2c and the runtime then sets the
+memory's byte size to 27,232, which is cpetig's documented method; the sha256 above is the
+input of the synth rows only. Neither cycle model represents code placement (flash line
+alignment of hot code); the flash model's line and branch-cache effects are an approximation.
 
-| Configuration | Bounds mode | OOB trap preservation | Instr. | M4 model cycles | Flash-model cycles | Taken cond. branches | `.text` B | = native (2,021) |
-|---|---|---|---|---|---|---|---|---|
-| synth v0.91.0, `software` or `none` | | | refused: exit 1 (#929 on `func_25`, then #1102) | | | | | |
-| synth 32311983 (release start), `software` | every memory-0 access checked against R10 | traps (UDF) | 15,930 | 25,756 | 26,741 | 2,753 | 19,494 | yes |
-| **synth v0.92.0 candidate, `software`** | every memory-0 access checked against R10; the floor form relies on the written R10 >= declared size obligation | traps (UDF); checked by `arm_bounds_guard_oracle` against kiln, not by this benchmark, which makes no out-of-bounds access | **13,684** | **18,608** | **24,905** | 526 | **17,354** | yes |
-| synth v0.92.0 candidate, `none` | none | none: an OOB access reads or writes `R11 + addr` | 10,325 | 15,249 | 16,524 | 526 | 14,166 | yes |
-| wasm2c 1.0.36 + clang 22 `-Os`, `WASM_RT_MEMCHECK_BOUNDS_CHECK=1` | software check against the memory's 27,232-byte size | unverified | 12,332 | 18,524 | 19,646 | 523 | 13,734 | yes |
-| native Rust (stable 1.96.1), reference | not wasm | not applicable | 5,261 | 8,462 | 9,287 | 407 | 7,060 | reference |
+One compliance difference favours synth in this table and is not priced out of it: wasm2c
+runs with its call-depth check on, and synth emits no stack-exhaustion trap at all.
+Spec-category conformance was **not measured** for any configuration in this table.
+
+| Configuration | Bounds mode | OOB trap preservation | Stack-exhaustion trap | Instr. | M4 model cycles | Flash-model cycles | Taken cond. branches | `.text` B | = native (2,021) |
+|---|---|---|---|---|---|---|---|---|---|
+| synth v0.91.0, `software` or `none` | | | | refused: exit 1 (#929 on `func_25`, then #1102) | | | | | |
+| synth 32311983 (v0.92 planning commit), `software` | every memory-0 access checked against R10 | traps (UDF) | none | 15,930 | 25,756 | 26,741 | 2,753 | 19,494 | yes |
+| **synth v0.92.0 candidate, `software`** | every memory-0 access checked against R10; the floor form relies on the written R10 >= declared size obligation | traps (UDF); checked by `arm_bounds_guard_oracle` against kiln, not by this benchmark, which makes no out-of-bounds access | none: synth emits no call-depth or stack-exhaustion check | **13,684** | **18,608** | **24,905** | 526 | **17,354** | yes |
+| synth v0.92.0 candidate, `none` | none | none: an OOB access reads or writes `R11 + addr` | none | 10,325 | 15,249 | 16,524 | 526 | 14,166 | yes |
+| wasm2c 1.0.36 + clang 22 `-Os`, `WASM_RT_MEMCHECK_BOUNDS_CHECK=1` | software check against the memory's 27,232-byte size | unverified | on: wasm2c's conforming call-depth counter (`WASM_RT_STACK_DEPTH_COUNT`, the default with no signal handler), 51 `FUNC_PROLOGUE` sites; its cost is in wasm2c's figures | 12,332 | 18,524 | 19,646 | 523 | 13,734 | yes |
+| native Rust (stable 1.96.1), reference | not wasm | not applicable | not applicable | 5,261 | 8,462 | 9,287 | 407 | 7,060 | reference |
 
 - The `none` objects at 32311983 and at the candidate are byte-identical, so the whole
   change under `software` is the bounds guard: 25,756 to 18,608 model cycles (-28%) and
@@ -71,16 +81,26 @@ linked contribution after `--gc-sections`, and wasm2c's includes its runtime glu
 - On the flash model the same change is 26,741 to 24,905 (-7%). The guard's win is mostly
   taken branches, and the flash model's branch cache absorbs most of their cost.
 - The stretch target in RQ-92-PERFBENCH, synth `software` below wasm2c, is **not met**:
-  18,608 against 18,524 on the model (wasm2c's published figure was 18,513).
+  18,608 against 18,524 on the model. The 18,513 in RQ-92-PERFBENCH's done-when is our own
+  planning-log model figure at c840aef4, not an upstream one; the cpetig/wasm-embedded README
+  at 81704be reports wasm2c at 30,846 cycles per reading on silicon, for that c840aef4 build.
 - These are model figures. Christof's own silicon numbers at c840aef4 were 1.5 to 1.7 times
   the model, and the cpetig/wasm-embedded README reports bounds checks costing about 2% on
   silicon; we have not reproduced either. Silicon runs and model calibration are v0.93
   work (RQ-93-SILICONBENCH, RQ-93-MODELCALIB). The instrument is not yet in this repository
   (RQ-93-BENCHVENDOR).
 - The figures describe one module that synth accepts. Acceptance across a corpus is the
-  ladder in `docs/status/ACCEPTANCE_LADDER.md`, last measured 2026-10-16 at 897dbf69 (synth
-  0.87.0) and **not re-run for v0.92**: the corpus was not mounted (RQ-91-CORPUS, carried).
-  Cite the ladder with its date and its component-decline note, not a rate copied from here.
+  ladder in `docs/status/ACCEPTANCE_LADDER.md`, **re-measured for this release** on
+  2026-12-17 at 930ee0fa (synth 0.92.0) over the 243-module corpus (manifest 243/243 OK;
+  the corpus now sits at `$WORK/kept-from-work-scrub/corpora/wasm-243`). Per backend, the
+  rungs default / +embedder-ack / +allow-skipped (partial objects, not accepts) / NEVER are
+  arm 21 / +44 / +0 / 178, riscv 59 / +0 / +2 / 182 and aarch64 64 / +0 / +2 / 177. All 112
+  components now decline (#1191). **ARM fell from 99 accepted at v0.88 to 65.** 56 core
+  modules decline with an A32 branch-resolution refusal (#1639, `encode_operand2`
+  non-rotated immediate) on the ladder's A32 rung, not Cortex-M Thumb-2. 4 of the 56 were
+  sampled and the v0.91.0 binary already refuses each of them the same way, so this
+  predates v0.92. The ladder's own page carries the full table and the attribution limits;
+  cite it with its date and commit.
 
 ### WCET, reported apart from throughput
 
@@ -127,12 +147,14 @@ linked contribution after `--gc-sections`, and wasm2c's includes its runtime glu
 
 #### Performance (line-perf)
 
-- **The ARM software bounds guard** (PR #1860): `ADDS R12,addr,#k; BCS trap; CMP R12,size;
-  BHI trap`, with no taken branch in bounds, or a shorter `SUB`/`CMP`/`BHI` form on an ARM
-  `--relocatable` object whose embedder meets the written floor R10 >= memory 0's declared
-  size (`embedder_r10_min_bytes` in the safety manifest, checked by `synth verify-embedder`).
-  On the direct selector every guard branches to one `UDF` per function. The self-contained
-  path keeps the full form with an inline trap.
+- **The ARM software bounds guard** (PR #1860). On the `--relocatable` direct selector the
+  guard takes no branch in bounds: `ADDS R12,addr,#k; BCS trap; CMP R12,size; BHI trap`, or
+  a shorter `SUB`/`CMP`/`BHI` form when the embedder meets the written floor R10 >= memory 0's
+  declared size (`embedder_r10_min_bytes` in the safety manifest, checked by `synth
+  verify-embedder`), and every guard branches to one `UDF` per function. The self-contained
+  `--cortex-m` image and the optimized path (`--target cortex-m4` without `--relocatable`)
+  keep an inline trap, `ADDS; BCS; CMP; BLS skip; UDF`: one taken branch on every in-bounds
+  access, where there were two. The benchmark below uses `--relocatable`.
 - **i64.div_u / i64.rem_u take one UDIV when both high words are zero** on Thumb-2 (PR #1836).
 - **AArch64 integer locals live in registers** (PR #1862): a loop-depth-weighted cost model,
   no search. A count-up loop's body goes from 6 `[sp]` loads/stores to 0.
@@ -169,7 +191,8 @@ linked contribution after `--gc-sections`, and wasm2c's includes its runtime glu
   (PR #1827, #1811).
 - **ARMv6-M (Cortex-M0/M0+):** the i32 core, structured control flow and direct calls are
   lowered, and `verify-embedder --target cortex-m0` refuses an ARMv7-M boot shim; support
-  level 2 (#1301; PRs #1788, #1790). The v0.91 records that called the i32 core delivered
+  level 2 (#1301; PRs #1788, #1790). ARMv6-M stays experimental and compiles to
+  `--relocatable` objects only; a self-contained compile is refused. The v0.91 records that called the i32 core delivered
   are corrected: the code first ships here (PR #1858).
 - **x86-64:** `-b x86_64` compiles i32/i64 integer leaf functions, frames, division with trap
   guards and structured control flow into an ELF64 `ET_REL` (PR #1800); block params,
@@ -194,8 +217,10 @@ linked contribution after `--gc-sections`, and wasm2c's includes its runtime glu
 - **A Thumb-2 function whose literal window closes inside a positional branch's span with no
   earlier island site** (PR #1834).
 
-None of these was counted over the tracked corpus in its PR, and the acceptance ladder was
-not re-run, so how many real-world modules newly refuse is not measured.
+None of these was counted over the tracked corpus in its PR. The re-measured acceptance
+ladder (above) shows the invalid-module refusal on the real-world corpus: 2 core modules
+per backend are now refused before decode (`unexpected end-of-file`). The other refusals were not
+separated out on the ladder.
 
 #### Closed here as bookkeeping, shipped earlier, not claimed
 
@@ -207,11 +232,14 @@ release (PRs #1820, #1821).
 
 #### Gates, CI and records (line-process)
 
-- Every CI input is pinned: every committed `Cargo.lock` checked and audited, Bazel with
-  `--lockfile_mode=error`, third-party actions at full commit SHAs, the Rust toolchain at an
-  explicit version on every step, wasm-tools from varve instead of apt's wabt, and grouped
-  monthly Dependabot (PRs #1777, #1779, #1794, #1795, #1797, #1852). Every CI wasmtime oracle
-  install names wasmtime 50.0.1 (PR #1861).
+- Lockfiles, Bazel, third-party actions, the Rust toolchain and wasm-tools are pinned: every
+  committed `Cargo.lock` checked and audited, Bazel with `--lockfile_mode=error`, third-party
+  actions at full commit SHAs, the Rust toolchain at an explicit version on every step,
+  wasm-tools from varve instead of apt's wabt, and grouped monthly Dependabot (PRs #1777, #1779, #1794, #1795, #1797, #1852). Every CI wasmtime oracle
+  install names wasmtime 50.0.1 (PR #1861). Not every CI input is pinned: `unicorn`,
+  `pyelftools`, `capstone` and other pip packages, the apt packages (llvm, clang, qemu,
+  binutils-arm-none-eabi and others) and three `cargo install`s (kani-verifier, cross,
+  cargo-cyclonedx) carry no version.
 - ci.yml's comment narratives move to `docs/ci/` (495,626 to 248,567 bytes, PR #1816) and 17
   template oracle jobs run from one data file (250,040 to 234,882 bytes, PR #1818);
   `oracle-wiring-check` has a Rust port checked equivalent to the Python (PR #1817). Committed scratch files are
@@ -225,8 +253,9 @@ release (PRs #1820, #1821).
   requirements, PR #1822); CLAUDE.md holds the binding rules under a size ceiling (PR #1837);
   every `SYNTH_*` lever is documented and gated (PR #1840); docs snippets are tested and
   their blocks marked (PRs #1820, #1845).
-- The executable wrong-code census reaches main (PR #1801): 0 LIVE-WRONG over its
-  34-row snapshot (RQ-92-WRONGCODE, partial).
+- The executable wrong-code census reaches main (PR #1801): its snapshot has 40 wrong-code
+  rows, of which it executes 34 (0 LIVE-WRONG, 30 FIXED, 4 NOW-DECLINES) and cites 6
+  without executing them (RQ-92-WRONGCODE, partial).
 - Private host names, volume paths and a LAN address are removed from tracked files (PRs
   #1782, #1810).
 - The target-record job carries the fail-closed fork guard (PR #1814).
@@ -249,6 +278,11 @@ cosign verify-blob --bundle SHA256SUMS.txt.cosign.bundle --certificate-identity 
 
 ### Known limitations
 
+- **ARM acceptance on the ladder's A32 rung fell from 99 to 65 modules** between v0.88 and
+  this measurement; 56 core modules decline on #1639 (`encode_operand2`), a refusal the
+  v0.91.0 binary already makes on the 4 sampled. Not attributed further. RQ-91-CORPUS (#1643)
+  is still `proposed`: its done-when also asks which modules v0.90 and v0.91 newly refuse,
+  and this measurement does not answer that.
 - **No silicon run of v0.92.** The benchmark is a model; the flash model moved 7% where the
   zero-wait-state model moved 28%. RQ-93-SILICONBENCH and RQ-93-MODELCALIB are the v0.93
   follow-ups, and the instrument is not yet in this repository (RQ-93-BENCHVENDOR).
@@ -266,8 +300,9 @@ cosign verify-blob --bundle SHA256SUMS.txt.cosign.bundle --certificate-identity 
 - **#1846:** 16 of the 28 named loops still decline.
 - **#1811:** two memories on AArch64 and the x86-64 plans are not delivered.
 - **#1726:** `--local-export` is refused on RV32.
-- **ARMv6-M:** gale's whole wdg-thin module was compiled once locally, not by a CI oracle;
-  moved to v0.93 (RQ-92-WDGTHIN).
+- **ARMv6-M:** gale's wdg-thin module was compiled once locally with its table, element and
+  data sections stripped, not by a CI oracle; the whole module is moved to v0.93
+  (RQ-92-WDGTHIN). ARMv6-M is EXPERIMENTAL and accepts `--relocatable` objects only.
 - **The per-target record is not a signed release asset** (RQ-92-TARGETRECORD, partial):
   release.yml does not run `target-record`.
 - **The wrong-code census population is not refreshed** to the issues open at the tag
@@ -279,8 +314,7 @@ cosign verify-blob --bundle SHA256SUMS.txt.cosign.bundle --certificate-identity 
   change.
 - **Carried from v0.91, still `proposed` and not re-measured at this prep:** self-contained
   cortex-r5 images drop data segments and global initialisers (RQ-91-R5DATAINIT, #1640),
-  the shared image builder (RQ-91-IMAGEBUILDER, #1645), the corpus re-run (RQ-91-CORPUS,
-  #1643) and the ci-pool tripwire (RQ-91-TRIPWIREEXPR, RQ-91-TRIPWIREPROT, #1636).
+  the shared image builder (RQ-91-IMAGEBUILDER, #1645) and the ci-pool tripwire (RQ-91-TRIPWIREEXPR, RQ-91-TRIPWIREPROT, #1636).
 
 ### Compliance envelope
 
@@ -309,7 +343,8 @@ This release is wrong if any of these holds on the v0.92.0 tag:
   `multimem_island_guard_1830_oracle` or `aarch64_reg_locals_kiln_oracle`, or a pinned
   `ORACLE` line in oracle-kiln.yml does not match.
 - An in-bounds access traps, or an out-of-bounds one does not, under `--safety-bounds
-  software` on ARM.
+  software` on ARM, with R10 meeting the safety manifest's `embedder_r10_min_bytes` on a
+  `--relocatable` object.
 - A fixture of `crates/synth-cli/tests/invalid_module_refused_1207.rs` compiles on any
   backend.
 - `issue_closure_check.py` at the tag closes an issue that no implemented
