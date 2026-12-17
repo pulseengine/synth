@@ -99,7 +99,9 @@ Spec-category conformance was **not measured** for any configuration in this tab
   modules decline with an A32 branch-resolution refusal (#1639, `encode_operand2`
   non-rotated immediate) on the ladder's A32 rung, not Cortex-M Thumb-2. 4 of the 56 were
   sampled and the v0.91.0 binary already refuses each of them the same way, so this
-  predates v0.92. The ladder's own page carries the full table and the attribution limits;
+  predates v0.92. The same arm command run with the v0.91.0 binary (06291e03) gives 21 /
+  +41 → 62 / +0 / 181 NEVER: no module v0.91.0 accepts is refused by 0.92.0, and 0.92.0
+  newly accepts 3, so the arm drop since v0.88 predates v0.92. The ladder's own page carries the full table and the attribution limits;
   cite it with its date and commit.
 
 ### WCET, reported apart from throughput
