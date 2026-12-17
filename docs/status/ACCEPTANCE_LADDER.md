@@ -1,6 +1,18 @@
-# Acceptance ladder — re-measured at v0.88
+# Acceptance ladder — re-measured at v0.92
 
-**Re-measured 2026-10-16** on synth at `897dbf69` (`synth --version` = `synth 0.87.0`,
+**Re-measured 2026-12-17** on synth at `930ee0fa` (the v0.92 release-prep commit; a debug
+`cargo build -p synth-cli` printing `synth 0.92.0`, matching the workspace version), over
+the same **243-module reachable corpus** (131 core + 112 components, unique by sha256).
+**THE CORPUS MOVED:** `$WORK/corpora/wasm-243` no longer resolves; since a work-volume
+scrub the corpus sits at `$WORK/kept-from-work-scrub/corpora/wasm-243`. Its integrity was
+re-verified in the same session from `modules/`: `cd
+$WORK/kept-from-work-scrub/corpora/wasm-243/modules && shasum -a 256 -c
+../MANIFEST.sha256` printed **243 `: OK` lines** (the positive control) and 0 others. The
+command is the one under "Reproducing", unchanged except for the corpus path, once per
+backend. The v0.92 cold review (F1) found the corpus present while the v0.92 notes said
+it was not mounted; this measurement replaces that claim.
+
+**Previous measurement, kept for the delta below:** re-measured 2026-10-16 on synth at `897dbf69` (`synth --version` = `synth 0.87.0`,
 matching the workspace version), over the **243-module reachable corpus** (131 core
 + 112 components, unique by sha256). **Every rung on every backend is identical to
 the v0.63 measurement** (2026-09-06, `e3a09ac2`): delta 0 everywhere. Corpus
@@ -9,6 +21,10 @@ integrity was re-verified in the same session, with the paths relative to
 shasum -a 256 -c ../MANIFEST.sha256` exited 0 with **243 `: OK` lines** (the
 positive control) and 0 failures. Raw outputs: RQ-88-LADDER10.
 
+> **MEASURED at v0.92 (2026-12-17):** every one of the 112 components now declines
+> on every backend, at module level, as the note below expected. The note is kept
+> as the record of when the change landed.
+>
 > **COMPONENT INPUTS NOW DECLINE — RE-MEASUREMENT PENDING (noted 2026-11-08,
 > RQ-91-COMPEXPORTS, #1191).** As of this change, every component-encoded input
 > (binary layer 1, or component text) is refused at MODULE LEVEL, on every
@@ -43,11 +59,40 @@ Produced by `scripts/repro/partial_census_1017.py --ladder`. Rungs are reported
 
 ## The ladder
 
+At v0.92 (2026-12-17, `930ee0fa`, synth 0.92.0), over all 243 modules:
+
+| backend | default | +embedder-ack | +allow-skipped | +no-optimize | NEVER |
+|---------|---------|---------------|----------------|--------------|-------|
+| **arm** | 21 (8.6 %) | **+44 → 65 (26.7 %)** | +0 | +0 | 178 |
+| **riscv** | 59 (24.3 %) | +0 | +2 | +0 | 182 |
+| **aarch64** | 64 (26.3 %) | +0 | +2 | +0 | 177 |
+
+The core stratum alone (131 modules): arm 21 / +44 → 65 / +0 / +0 / 66 NEVER; riscv
+59 / +0 / +2 / +0 / 70; aarch64 64 / +0 / +2 / +0 / 65. The component stratum (112):
+0 accepted on every backend, 112 NEVER (component input refused, #1191).
+
+Previous measurement (v0.88: 2026-10-16, `897dbf69`, synth 0.87.0; identical to v0.63):
+
 | backend | default | +embedder-ack | +allow-skipped | +no-optimize | NEVER |
 |---------|---------|---------------|----------------|--------------|-------|
 | **arm** | 27 (11.1 %) | **+72 → 99 (40.7 %)** | +3 | +0 | 141 |
 | **riscv** | 50 (20.6 %) | +0 | +11 | +0 | 182 |
 | **aarch64** | 49 (20.2 %) | +0 | +1 | +0 | 193 |
+
+**ARM FELL from 99 to 65 accepted.** At v0.92 56 of the 66 core NEVER modules decline
+at module level with `A32 branch resolution (#1639): size probe failed: ...
+encode_operand2: immediate ... is not an ARM32 rotated immediate`. Remember that this
+ladder's `arm` rung compiles **A32**, not Cortex-M Thumb-2 (`-b arm` with no
+`--target`). The refusal is older than v0.92: 4 of the 56 were sampled, and each is
+refused the same way by the v0.91.0 binary (06291e03), by 32311983 and by 2be978bd. So
+it arrived between v0.88's measurement and v0.91.0. It was not attributed further and
+the other 52 were not sampled. The rest of the fall is not attributed either. The v0.88
+measurement did not split core from components. The last per-stratum figures, v0.62's,
+had 6 components accepted on arm and 5 each on riscv and aarch64, and all components now
+decline (#1191). By default accepts, riscv moves 50 to 59 and aarch64 49 to 64; their
+`+allow-skipped` rungs move 11 to 2 and 1 to 2. 2 core modules per backend are now refused as invalid
+(`unexpected end-of-file`): input validation (#1207, v0.92) now refuses these two
+corpus files before decode.
 
 - **default** — `--all-exports --relocatable`, no other flags. What a consumer
   gets with no knowledge of the embedder contract.
@@ -104,7 +149,25 @@ The clearest instance: **aarch64's `MemoryCopy` went 45 → 106 modules without
 anyone touching `MemoryCopy`.** Those modules were always blocked by it, hidden
 behind an earlier decline.
 
-## NEVER buckets — the real capability gaps
+## NEVER buckets at v0.92 (2026-12-17, `930ee0fa`)
+
+By primary blocker, over all 243 modules, as the instrument printed them (each table's
+rows sum to its NEVER count; the instrument asserts it):
+
+| arm (178) | riscv (182) | aarch64 (177) |
+|---|---|---|
+| 112 component input (#1191) | 112 component input (#1191) | 112 component input (#1191) |
+| 56 A32 branch resolution (#1639): `encode_operand2` non-rotated immediate | 48 `CallIndirect` unsupported in the RV32 skeleton | 54 value-stack too deep (GP temp regs exhausted) |
+| 6 `GI-FPU-002` scalar f64 | 13 `LocalGet` unsupported in the RV32 skeleton | 7 `br_table` exceeds the compare-chain threshold |
+| 2 invalid module (truncated file) | 4 `I32Clz` unsupported in the RV32 skeleton | 2 invalid module (truncated file) |
+| 1 A32 branch resolution (#1639): `LdrSym` literal pool | 2 invalid module (truncated file) | 1 multi-memory (#406) |
+| 1 no exported functions | 1 `br_table` exceeds the compare-chain threshold | 1 no exported functions |
+| | 1 multi-memory (#406) | |
+| | 1 no exported functions | |
+
+The sections below are the v0.63 / v0.88 measurement and are kept as history.
+
+## NEVER buckets — the real capability gaps (v0.63 / v0.88 measurement)
 
 Attributed from the MOST PERMISSIVE invocation, so a blocker surviving every
 flag is a genuine gap and not a missing acknowledgement.
@@ -158,6 +221,10 @@ prints is there so the next transcription can be checked against it.
 
 ### riscv (182)
 
+> **RE-MEASURED at v0.92 (2026-12-17):** neither the 62-module memory-offset row nor
+> the `Call` row appears among the v0.92 riscv NEVER buckets above. The note below is
+> kept as history.
+>
 > **NOT RE-MEASURED since v0.92's #1254 / #1724 (noted 2026-11-21).** RV32 now
 > LOWERS a memarg offset past the 12-bit immediate (the 62-module row below)
 > and a call inside a control frame with values beneath its arguments (part of
@@ -205,4 +272,6 @@ python3 scripts/repro/partial_census_1017.py \
 ```
 
 The corpus is not carried by CI (243 modules, 426 MB); the manifest pins it by
-sha256 so a re-run is checkable.
+sha256 so a re-run is checkable. `<corpus-root>` is
+`$WORK/kept-from-work-scrub/corpora/wasm-243` since the v0.92 measurement; the earlier
+`$WORK/corpora/wasm-243` no longer resolves.

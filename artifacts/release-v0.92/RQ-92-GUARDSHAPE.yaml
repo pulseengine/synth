@@ -3,7 +3,7 @@ artifacts:
     type: system-req
     release: v0.92
     status: implemented
-    title: "The ARM software bounds guard takes no branch in bounds and shares one trap per function"
+    title: "The ARM --relocatable software bounds guard takes no branch in bounds and shares one trap per function"
     description: >
       Under `--safety-bounds software` on an ARM `--relocatable` object, each linear-memory guard shall take no branch for an in-bounds access, branch to one shared `UDF` per function, and trap exactly when `addr + offset + width > R10`, as checked by `cargo test -p synth-oracle --features exec --test arm_bounds_guard_oracle`.
     tags:
@@ -33,8 +33,11 @@ artifacts:
         The floor is a written embedder obligation: R10 >= memory 0's
         declared initial size, `embedder_r10_min_bytes` in the safety
         manifest, stated in docs/embedder-abi-relocatable-arm.md, checked by
-        `synth verify-embedder --safety-manifest`. The self-contained path
-        keeps the full form with an inline trap; memory k and the bulk-memory
+        `synth verify-embedder --safety-manifest`. The no-taken-branch form is
+        the `--relocatable` direct selector's: the self-contained `--cortex-m`
+        image and the optimized path keep an inline trap, `ADDS; BCS; CMP; BLS
+        skip; UDF`, one taken branch per in-bounds access (was two; v0.92 cold
+        review F2); memory k and the bulk-memory
         pre-checks are unchanged in shape. #242 is the codegen epic and stays
         open.
       verified-by: >

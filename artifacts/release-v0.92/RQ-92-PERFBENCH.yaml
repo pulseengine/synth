@@ -2,7 +2,7 @@ artifacts:
   - id: RQ-92-PERFBENCH
     type: system-req
     release: v0.92
-    status: proposed
+    status: implemented
     title: "cpetig's Cortex-M4F benchmark is measured at the release candidate with every merged perf lane, beside a compliance column"
     description: >
       At the v0.92 release candidate, the cpetig/wasm-embedded wohl monitors benchmark shall be compiled with the candidate's `synth compile --target cortex-m4f --relocatable --all-exports --embedder-data-init --embedder-global-init --safety-bounds software` and measured per reading in Cortex-M4 model cycles, with results equal to native Rust, and published in a table that gives each engine's bounds mode and trap-preservation status.
@@ -20,6 +20,7 @@ artifacts:
       issue: "#242"
       verification-track: manual
       effect: confidence
+      issue-scope: outlives
       done-when: >
         manual:2027-01-31 a table measured on the v0.92 release candidate
         binary with every merged perf lane stacked gives, per reading of the
@@ -34,24 +35,77 @@ artifacts:
         model flash wait states or code placement. STRETCH, not blocking:
         synth with `--safety-bounds software` below wasm2c's 18,513 model
         cycles; the number reached is reported either way.
+      landed: >
+        v0.92 PERFBENCH - #242 - DELIVERED at release prep, 2026-12-17: the
+        table is measured on the release candidate's code with every merged
+        perf lane stacked (PR #1836 udiv fast path, PR #1859 word bulk loops,
+        PR #1860 guard reshape; PR #1862 is AArch64-only and PRs #1850/#1851
+        act only under --proven-safe, which the benchmark does not use) and
+        is published in the v0.92.0 CHANGELOG
+        section with a bounds-mode and trap-preservation column. The candidate
+        is main fc89f7d0 plus the release prep; fc89f7d0 differs from 2be978bd
+        only in artifacts/planning-v0.93-draft.yaml; the measured binary is a
+        debug `cargo build -p synth-cli` of 2be978bd. A debug build of the
+        release-prep tree itself (`synth 0.92.0`) compiles the module under
+        `software` and under `none` to objects byte-identical (cmp) to the
+        measured 2be978bd objects. STRETCH NOT MET:
+        synth `software` is 18,608 model cycles against wasm2c's 18,524 here
+        (18,513 is our own planning-log model figure at c840aef4, not an
+        upstream one; the cpetig/wasm-embedded README at 81704be reports wasm2c
+        at 30,846 silicon cycles per reading for that build). #242 is the
+        codegen epic and stays open.
       verified-by: >
-        PENDING. Starting point, measured at planning on e9b4b726 (0.91.0 debug build,
-        so #1836 included, no other perf lane): the same module, flags and
-        instrument give 15,930.1 instructions and 25,756.3 model cycles per
-        reading, results equal to native. The stretch target (below 18,513
-        under `software`) is not met on this tree.
+        DELIVERED, measured 2026-12-17 with the persisted harness, which
+        reproduced the 32311983 figures recorded in RQ-92-GUARDSHAPE exactly. Module sha256
+        d673be3b8a876761ec5b1d65bec80dc53276e6cd12c8fba27f47c1192975c9dc
+        from cpetig/wasm-embedded 81704be (wohl 03770de4, relay 42942f61).
+        Command: `synth compile monitors.wasm --target cortex-m4f
+        --relocatable --all-exports --embedder-data-init
+        --embedder-global-init --safety-bounds MODE`, linked with glue.S,
+        wasm2c's object and the native Rust archive into one ELF, run by
+        harness/run.py (unicorn 2.1.4 + capstone) over the 1000-reading boot
+        benchmark, priced per reading with a Cortex-M4 TRM cycle model (zero
+        wait states, P = 2) and separately a flash model (5 wait states,
+        128-bit lines, prefetch, 64-line ART). Results per reading,
+        instructions / M4 model cycles / flash-model cycles / taken
+        conditional branches / `.text` B / results equal to native Rust over
+        2,021 calls: synth 2be978bd `software` 13,684 / 18,608 / 24,905 / 526
+        / 17,354 / yes; synth 2be978bd `none` 10,325 / 15,249 / 16,524 / 526
+        / 14,166 / yes; wasm2c 1.0.36 + clang 22 `-Os` with
+        WASM_RT_MEMCHECK_BOUNDS_CHECK=1 12,332 / 18,524 / 19,646 / 523 /
+        13,734 (linked, after --gc-sections, runtime glue included) / yes;
+        native Rust (stable 1.96.1) 5,261 / 8,462 / 9,287 / 407 / 7,060
+        (linked) / reference. Before: synth 32311983 `software` 15,930 /
+        25,756 / 26,741 / 2,753 / 19,494 / yes; v0.91.0 (06291e03) refuses
+        the module, exit 1 (`func_25` declined under #929, a 64-bit call
+        argument, then #1102 refuses the object). The `none` objects at
+        32311983 and 2be978bd are byte-identical. Compliance column: synth
+        `software` checks every memory-0 access against R10 and traps (UDF),
+        the floor form under the written R10 >= declared-size obligation; its
+        trap behaviour is checked by arm_bounds_guard_oracle
+        (RQ-92-GUARDSHAPE), not by this benchmark, which makes no
+        out-of-bounds access. synth `none` has no check and no trap. wasm2c
+        checks against the memory's 27,232-byte size; its trap preservation is
+        unverified. wasm2c runs with its conforming call-depth counter on
+        (WASM_RT_STACK_DEPTH_COUNT, 51 FUNC_PROLOGUE sites in mon.c); synth emits
+        no stack-exhaustion trap, a difference in synth's favour that the table
+        states and does not price out. Spec-category conformance was not
+        measured for any row. wasm2c compiled a rewritten module: wabt 1.0.36
+        has no custom page sizes, so mk.sh rewrites `(memory 27232 27232
+        (pagesize 0x1))` to `(memory 1 1)` and rt.c sets the byte size to
+        27,232; the sha256 above is the synth rows' input. Native is not wasm.
+        INSTRUMENT LIMITS: a model, not
+        silicon; the zero-wait-state column does not model flash wait states or
+        code placement, and the flash model is an approximation with no bus
+        contention or interrupts. Christof's silicon figures at c840aef4 were
+        1.5 to 1.7 times the model; no silicon run of v0.92 exists
+        (RQ-93-SILICONBENCH, RQ-93-MODELCALIB). The harness lives in a session
+        scratch directory and is not committed (RQ-93-BENCHVENDOR).
 
-        PLAN, not landed. Inputs, from PR #1836's body and the measurement log:
-        cpetig/wasm-embedded 81704be, wohl 03770de4, relay 42942f61, rustc
-        nightly-2026-11-25, meld 0.76.0, wac 0.12.0; MVP module sha256
-        d673be3b8a876761ec5b1d65bec80dc53276e6cd12c8fba27f47c1192975c9dc;
-        1000-reading boot benchmark, `base_cc` 3000. Instrument: a unicorn
-        2.1.4 + capstone 5 runner priced with a Cortex-M4 TRM cycle model
-        (`harness/run.py`, `mk.sh`, `glue.S`, `link.ld`). RISK: that
-        instrument and the module live only in a session scratch directory,
-        not in this repository; the measurement is reproducible at the
-        candidate only if they are committed or otherwise preserved first.
-        References from that log at c840aef4: native 8,103 model cycles,
-        wasm2c 18,513, synth `software` 28,563, synth `none` 18,056. `issue:`
-        names the codegen epic #242; no `issue-scope` is declared (R12), and
-        a claiming flip must add `issue-scope: outlives`.
+        Starting point at planning, kept for the record: e9b4b726 (the v0.92
+        planning branch head before it was squashed into 32311983; not
+        reachable from main; 0.91.0
+        debug build, #1836 included) gave 15,930.1 instructions and 25,756.3
+        model cycles per reading. Planning-log references at c840aef4: native
+        8,103 (nightly-2026-11-25), wasm2c 18,513, synth `software` 28,563,
+        synth `none` 18,056.

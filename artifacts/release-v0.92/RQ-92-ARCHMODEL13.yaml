@@ -29,3 +29,20 @@ artifacts:
         architecture boundary (the --embedder-protects AArch64 bounds contract
         and meld's async-edge section on the ARM object) and whether an AADL
         model of it exists.
+      verified-by: >
+        DEFERRED, filed and not performed, carried. RE-MEASURED AT RELEASE
+        PREP, 2026-12-17T08:18Z, on main fc89f7d0: `python3.14
+        scripts/recurring_na_filing_check.py` (RIVET set to the varve-pinned
+        rivet 0.43.3) exits 0 with failures 0 and prints `steps-1-2 filing
+        VISIBLE: RQ-92-ARCHMODEL13 (#1136, status proposed) scoped to v0.92`.
+        It passes BECAUSE this record exists, so it says the not-applicable is
+        visible, not that the step was done. What v0.92 changed at an
+        architecture boundary: the AArch64 bounds contract `--embedder-protects`
+        (PR #1827, RQ-92-EMBEDPROT; the embedder's page protection of the
+        8 GiB + 6 B window above x28 is the trap) and meld's
+        `pulseengine:async-edges` payload carried on the ARM relocatable object
+        with link-time edge pointers (PR #1825, RQ-92-P3ASYNC). No AADL model
+        of either exists: `git ls-files | grep -ci aadl` gives 0, so this
+        repository holds no AADL file at all, and no derived WIT was produced.
+        spar#445 is OPEN, updated 2026-12-05T14:02:54Z. #1136 is OPEN, updated
+        2026-09-22T21:53:10Z.
