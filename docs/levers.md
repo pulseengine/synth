@@ -64,6 +64,7 @@ changes its behaviour, can change the compiled output.
 
 | Lever | Class | Emitted bytes |
 |---|---|---|
+| `SYNTH_A64_FRAME_LOCALS` | default-on optimisation opt-out | yes |
 | `SYNTH_ABI_CONTRACT_AUDIT` | debug / statistics output | no |
 | `SYNTH_ALIAS_DEBUG` | debug / statistics output | no |
 | `SYNTH_BASE_CSE` | default-on optimisation opt-out | yes |
@@ -114,6 +115,19 @@ Each is a byte-changing switch: a build with one set is a different build, and
 the SBOM records it. "Byte-changing" is a statement about the output, not about
 whether the result is still correct; the correctness evidence for each pass is
 in the documents the entry cites, not on this page.
+
+### `SYNTH_A64_FRAME_LOCALS`
+
+- **Read by:** `synth-backend-aarch64`, `backend::module_ctx` (`FRAME_LOCALS_ENV`).
+- **Grammar:** presence (`var_os(..).is_none()` selects register homes); any
+  value, including `0`, disables.
+- **Unset:** AArch64 integer locals live in callee-saved register homes
+  (RQ-92-A64REGLOCAL).
+- **Effect:** with it set every local stays in a frame slot, and the object is
+  byte-identical to the one emitted before register homes existed.
+- **Emitted bytes:** yes (AArch64 only).
+- **Also documented:** `artifacts/release-v0.92/RQ-92-A64REGLOCAL.yaml`;
+  `docs/embedder-abi-relocatable-aarch64.md`.
 
 ### `SYNTH_NO_LOCAL_PROMOTE`
 
