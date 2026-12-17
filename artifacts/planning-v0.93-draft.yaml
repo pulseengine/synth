@@ -178,6 +178,78 @@ artifacts:
       verification-track: execution
       partner: "gale: reconcile the two cited driver sets (15 thin, 11 cross-compiled) first"
 
+  # Added 2026-12-17 after reading cpetig/wasm-embedded at 81704be (owner: "we have
+  # many boards where we can run this and possibly should"). Christof measures on an
+  # STM32F429 (DWT cycles, 1000 readings); at synth c840aef4 their silicon figures
+  # were 1.5-1.7x our zero-wait-state model for every engine, and their README reports
+  # bounds checks costing about 2% on silicon where the model says about 58%. These
+  # records make the benchmark ours and put it on our own boards.
+  - id: RQ-93-BENCHVENDOR
+    type: system-req
+    status: draft
+    title: "Christof's monitors benchmark, its inputs and the cycle-model harness are committed with pinned digests"
+    description: >
+      The repository shall carry the wohl monitors module (sha256 d673be3b...), the 1000-reading input set and the unicorn Cortex-M4 cycle-model harness under a pinned path, so that one command reproduces the release benchmark from a clean checkout and RQ-93-PERFRATCHET can pin its figure.
+    tags: [perf, cpetig, benchmark, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: must
+      verification-track: execution
+      partner: "cpetig: confirm the licence of wasm-embedded (no LICENSE file at 81704be; member crates say Apache-2.0, the root and crates/difftest say nothing) before anything is vendored"
+      blocks: RQ-93-PERFRATCHET
+
+  - id: RQ-93-SILICONBENCH
+    type: system-req
+    status: draft
+    title: "The monitors benchmark runs on our own silicon for every embedded architecture synth ships"
+    description: >
+      Each release shall run the monitors benchmark on at least one board per embedded target class (Cortex-M4F, Cortex-M7, RV32IMAC, and Cortex-M0+ where the module fits), reading the core's cycle counter over the 1000 readings, with every run bound to the sha256 of the image the tagged synth built and its results checked equal to native, and shall publish synth, native and wasm2c cycles side by side with the bounds-check mode of each.
+    tags: [north-star-o1, hardware, perf, cpetig, line-hardware, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: performance
+      priority: must
+      verification-track: execution
+      candidate-boards: "STM32F407 (same M4F family as Christof's F429), nRF52840 or STM32G474 (M4F), STM32H743 or RT1176 (M7), ESP32-C3 (RV32), NUCLEO-G031K8 (M0+); the set is the owner's to choose"
+      process: "advisory for one release beside the model figure before any silicon number gates a merge (release-planning: prove a process change, then run it beside the old one)"
+
+  - id: RQ-93-MODELCALIB
+    type: system-req
+    status: draft
+    title: "The cycle model is checked against silicon, and a model gain is published only with its silicon figure"
+    description: >
+      For the monitors benchmark the release record shall give model cycles and silicon cycles for synth --safety-bounds software and none on the same board and image digests, state the silicon-to-model ratio, and the release notes shall not publish a model speed-up whose silicon delta has not been measured.
+    tags: [perf, hardware, honesty, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: must
+      verification-track: execution
+      evidence-to-settle: "cpetig README (795336b, 2026-12-07): bounds checks off saves about 2% on silicon; our model at c840aef4: software 28,563 vs none 18,056; our flash model moved 7% under RQ-92-GUARDSHAPE where the zero-wait model moved 28%"
+
+  - id: RQ-93-WAMRREF
+    type: system-req
+    status: draft
+    title: "The release benchmark carries WAMR AoT as a reference row with a compliance column"
+    description: >
+      The monitors benchmark table shall include WAMR AoT (pinned version, XIP and SRAM where the board allows) beside native and wasm2c, with each engine's bounds-check mode and trap-preservation status, or "unverified" where it is not established.
+    tags: [perf, benchmark, compliance, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: process
+      priority: should
+      verification-track: execution
+      reference: "cpetig README at 81704be: WAMR AoT 18,992 (SRAM) / 27,728 (XIP) vs synth 43,978 cycles per reading on STM32F429 at synth c840aef4"
+
   # ------------------------------------------------------------------ line-verify
   - id: RQ-92-AXIOMAUDIT
     type: system-req
