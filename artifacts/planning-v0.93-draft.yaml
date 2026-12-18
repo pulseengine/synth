@@ -477,3 +477,18 @@ artifacts:
       issue: "#1726"
       verification-track: execution
       residual-of: "#1823 delivered ARM Thumb-2 / A32 and AArch64; RV32 was left out"
+
+  - id: RQ-93-NPACALLIND
+    type: system-req
+    status: draft
+    title: "ARM --relocatable --native-pointer-abi refuses call_indirect until the funcref table has a native placement"
+    description: >
+      On the ARM backend (Thumb-2 and A32), when both `--relocatable` and `--native-pointer-abi` are set, a function whose emitted stream contains a `call_indirect` dispatch shall be refused with a diagnostic naming RQ-93-NPACALLIND, because under this ABI the funcref table has no native placement yet; without `--native-pointer-abi` the relocatable dispatch and the self-contained path are unchanged, verified by crates/synth-cli/tests/npa_call_indirect_refused.rs.
+    tags: [relocatable, native-pointer-abi, call-indirect, line-closeset, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution

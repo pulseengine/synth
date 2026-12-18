@@ -512,6 +512,8 @@ enum Commands {
         /// statics as a base-independent `.data` section (`__synth_wasm_data`,
         /// MOVW/MOVT-relocated), so a `linmem base = 0` native-pointer trampoline
         /// addresses host pointers and statics correctly in one function.
+        /// On ARM `--relocatable`, a function containing `call_indirect` is not
+        /// supported with this flag yet and is refused (RQ-93-NPACALLIND).
         #[arg(long)]
         native_pointer_abi: bool,
 
