@@ -504,9 +504,11 @@ status_fields:
       - file: scripts/repro/false_reject_1229_differential.py
         name: KNOWN
         issue: 1229
-      - file: scripts/repro/ra003_join_1230_differential.py
-        name: KNOWN
-        issue: 1230
+      # ra003_join_1230_differential.py's KNOWN left this population in
+      # v0.93 (#1230 closed at the v0.92 tail): all four rows are pinned at
+      # 0, regression guards for fixes shipped in v0.66 (PR #1249) and v0.89
+      # (PR #1583), so none observes a live divergence. The oracle stays
+      # CI-wired and still reds if a count moves off 0.
       - file: scripts/repro/aarch64_operand_class_1231_differential.py
         name: KNOWN
         issue: 1231
@@ -4520,9 +4522,26 @@ claims:
         # pins (2 / 1 / 1 refusals) measure 0 and are deleted.
         # #1207: 126 -> 87, the 39 cells of the invalid-accept table are
         # refused by the validator and the table is empty.
-        value: 87
+        # #1230 (v0.93): 87 -> 83, ra003_join_1230_differential.py's KNOWN leaves
+        # the population; its four rows are pinned at 0 (fixes shipped in v0.66
+        # and v0.89) and #1230 closed at the v0.92 tail.
+        value: 83
         baseline: 27
         waivers:
+          - to: 83
+            reason: >-
+              Refs #1230: 87 -> 83. Not a growth waiver: four entries leave
+              the population because none observes a divergence any more.
+              ra003_join_1230_differential.py's KNOWN pins br.wast/R4,
+              br_table.wast/R4, br_if.wast/R5 and labels.wast/R4 all at 0:
+              the two call-containing joins were fixed in v0.66 (PR #1249)
+              and the three call-free ones in v0.89 (PR #1583, RQ-89-BRVALUE,
+              executed against wasmtime by brvalue_operand_1215_differential
+              .py). #1230 was closed at the v0.92 tail (RQ-92-CLOSE1230), and
+              the stale-pin gate then refused four zero-count pins charged to
+              a closed issue. The oracle stays CI-wired and its table is kept,
+              so a count moving off 0 still reds. An entry is still required
+              because 83 remains above the baseline of 27.
           - to: 87
             reason: >-
               Refs #1207: 126 -> 87. Not a growth waiver: 39 entries CLOSED BY
@@ -4812,7 +4831,8 @@ claims:
         # one case per entry (that table carries no `cases_at`).
         # #1207: 162 -> 123, the 39 closed invalid-accept cells at one case
         # per entry (that table carries no `cases_at`).
-        value: 123
+        # #1230 (v0.93): 123 -> 119, the same four zero rows.
+        value: 119
       # THE POPULATION TRIPWIRE. Every top-level KNOWN*/PINNED* dict LITERAL
       # under scripts/repro is either one of the six tables in the
       # population (RQ-66-WATCHED, v0.66, added the two `KNOWN` tables in
