@@ -15,7 +15,15 @@ manifest-version = 1
 [toolchain]
 realm   = "covalent"
 channel = "rolling"
-layer   = "2026.12.3"
+layer   = "2026.12.5"
+#
+# v0.93: covalent 2026.12.3 -> 2026.12.5 for RUSTSEC-2026-0691/0692/0693
+# (wasmtime <= 51.0.1). 2026.12.5 composes the same pulseengine 2026.11.50
+# (rivet, synth and the other pulseengine tools are byte-identical) and
+# pulseengine-wasm 2026.12.6, which carries wasmtime 51.0.2; wasm-tools stays
+# 1.264.0. The digest is what `varve install` of this layer reported (varve
+# 0.48.3, aarch64-apple-darwin), and it equals the digest the realm's signed
+# index names for 2026.12.5 (covalent-layers#165).
 #
 # v0.92: pulseengine 2026.11.50 -> covalent 2026.12.3 (owner decision
 # wat2wasm-source, 2026-12-11). Third-party wasm tools come through the
@@ -49,4 +57,4 @@ layer   = "2026.12.3"
 # and 2026.10.10 returns "source has no layer". A first probe that searched
 # DOWNWARD from a guessed ceiling of 2026.10.3 stopped at the first success and
 # would have pinned six layers short.
-digest  = "sha256:764f054a95b00444e1a76ecebad7da5bedd82da7a95b92248e2026ac91948fa8"
+digest  = "sha256:c132d2edadac835f12e8d718f854085b324e169a009e1dda3c003eb8a1a6c455"
