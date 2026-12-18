@@ -432,6 +432,15 @@ def self_test() -> int:
     issues = sorted(charged)
     ok = 0
 
+    # The population must hold at least one issue carrying a pin, or both legs
+    # are vacuous: nothing to close, so "refuse" is never exercised. ONE issue
+    # is enough: the pass leg runs it OPEN and the refuse leg runs it CLOSED.
+    # (The floor was 2 until #1230 closed at the v0.92 tail and left #1229 as
+    # the only charged issue; checked before `next()`, which raises on none.)
+    if not any(charged[i] for i in issues):
+        print(f"  FAIL  population is {len(issues)} issue(s) with pins — both legs vacuous")
+        return 1
+
     all_open = {i: {"number": i, "state": "OPEN", "title": "t"} for i in issues}
     victim = next(i for i in issues if charged[i])
     one_closed = dict(all_open)
@@ -448,10 +457,6 @@ def self_test() -> int:
         print(f"  {status}  {label} (rc={got}, want {want})")
         ok += got == want
 
-    # The population itself must be non-trivial, or both legs are vacuous.
-    if len(issues) < 2:
-        print(f"  FAIL  population is {len(issues)} issue(s) — both legs vacuous")
-        return 1
     print(f"  ok  population: {len(issues)} issues, {total} pins")
     return 0 if ok == 2 else 1
 
