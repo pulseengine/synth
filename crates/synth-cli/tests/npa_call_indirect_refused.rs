@@ -76,13 +76,17 @@ fn func_bytes(obj: &[u8], name: &str) -> Option<Vec<u8>> {
 fn has_blx(bytes: &[u8], thumb: bool) -> bool {
     if thumb {
         bytes
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .any(|h| h & 0xFF87 == 0x4780)
     } else {
         bytes
-            .chunks_exact(4)
-            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c))
             .any(|w| w & 0x0FFF_FFF0 == 0x012F_FF30)
     }
 }
