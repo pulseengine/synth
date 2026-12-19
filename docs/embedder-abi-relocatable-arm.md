@@ -1025,23 +1025,22 @@ static range that carries no relocation is a compiler defect, refused as
   only.
 - **One stack pointer (RQ-93-MULTISP).** The mode converts exactly one
   stack-pointer global, a mutable i32 global that starts inside memory 0. If
-  several exist, the highest start value decides. Among equal start values it is
-  one the code uses as a stack pointer: it starts at a multiple of 16, a function
-  lowers it by a multiple of 16, and it addresses memory 0.
+  several exist, it is the one with the highest start value, and the last one
+  among equals. synth does not check that the code uses it.
   A module is refused (`npa-second-stack-pointer`) when its code names another
   mutable i32 global that starts inside memory 0, or may use a constant that
   lies inside memory 0 as a memory-0 address. The rule is strict: a plain
   counter that starts inside memory 0 beside a stack pointer is refused too
   (start it at 0 and set only values below the stack pointer's start in code),
-  and so are a constant used only as an index and a stack pointer that starts
-  below another, unused one. v0.92.0 compiled such modules
+  and so are a constant used only as an index and a stack pointer that is
+  not the converted one because another, unused one was chosen. v0.92.0 compiled such modules
   without an error, and accesses through the other global went to the plain
   wasm address instead of `__synth_wasm_data` plus it.
   Not caught, so avoid them: a global that starts at 0 or outside memory 0 and
   gets a memory-0 address in code, by an offset or by setting it; a memory-0
   address in a global that is passed to the host, which receives the plain wasm
-  address. A module whose only such variable is a plain counter has it converted
-  as if it were the stack pointer.
+  address. A counter or an index that is itself the one chosen is converted as if
+  it were the stack pointer.
 - **R2 (no data, no stack pointer: run-time values are native).** In a module
   with no memory-0 data segment and no stack-pointer global, there is no
   static region: a run-time value that reaches an address is a native pointer,

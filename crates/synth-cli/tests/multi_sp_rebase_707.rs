@@ -74,7 +74,7 @@ fn global_slots(bytes: &[u8]) -> Vec<i32> {
         .collect()
 }
 
-/// Three globals start at 4096, only the second is named by code: all three
+/// Three globals start at 4096, only the third is named by code: all three
 /// slots move to the budget and the reservation shrinks.
 #[test]
 fn all_aliased_sp_globals_rebase_707() {
@@ -211,74 +211,32 @@ fn modules_with_one_stack_pointer_still_compile() {
     try_compile(&constant, &[NPA], "multisp_constant").expect("a constant used as a number");
 }
 
-/// Three stack pointers with the same start, one used in the usual way (lowered
-/// by a frame and raised again): whatever its position, that is the one
-/// converted. The object must equal the one of a module where the unused globals
-/// are constants no code names.
+/// Three stack pointers, one used: the highest start value is converted, the
+/// last one among equals, and a module that uses another one is refused.
 // rivet: verifies RQ-93-MULTISP
 #[test]
-fn the_stack_pointer_the_code_uses_is_converted() {
-    let wat = |decls: [&str; 3], used: usize| {
-        let globals: String = (0..3)
-            .map(|i| format!("(global $g{i} {})", decls[i]))
-            .collect();
-        format!(
-            "(module (memory (export \"memory\") 1) {globals}
-               (func (export \"f\") (param i32) (result i32) (local $s i32)
-                 (global.set $g{used}
-                   (local.tee $s (i32.sub (global.get $g{used}) (i32.const 16))))
-                 (i32.store (local.get $s) (local.get 0))
-                 (global.set $g{used} (i32.add (local.get $s) (i32.const 16)))
-                 (i32.load (local.get $s))))"
-        )
-    };
-    let object = |wat: &str, extra: &[&str]| {
-        let src = artifact_guard::unique_artifact("multisp_used", "wat");
-        std::fs::write(&src, wat).unwrap();
-        let out = artifact_guard::unique_artifact("multisp_used", "o");
-        let mut cmd = Command::new(synth());
-        cmd.arg("compile").arg(&src);
-        cmd.args([
-            "--target",
-            "cortex-m3",
-            "--all-exports",
-            "--relocatable",
-            NPA,
-        ]);
-        cmd.args(extra).arg("-o").arg(&out);
-        artifact_guard::compile_bytes_or_panic(&mut cmd, &out, "multisp_used")
-    };
-    // With different starts the highest decides: a lower one that is used is refused.
-    let vars = ["4096", "12288", "8192"].map(|s| format!("(mut i32) (i32.const {s})"));
-    let decls = [0, 1, 2].map(|i| vars[i].as_str());
-    object(&wat(decls, 1), &[]);
-    for lower in [0, 2] {
-        let err = try_compile(&wat(decls, lower), &[NPA], "multisp_lower").expect_err("lower");
-        assert!(err.contains("(global 1 here)"), "{err}");
-    }
-    let starts = ["4096"; 3];
-    for used in 0..3 {
-        let vars = starts.map(|s| format!("(mut i32) (i32.const {s})"));
-        let mut only_one = starts.map(|s| format!("i32 (i32.const {s})"));
-        only_one[used] = vars[used].clone();
-        for extra in [&[][..], &["--shadow-stack-size", "512"][..]] {
-            let several = object(&wat([0, 1, 2].map(|i| vars[i].as_str()), used), extra);
-            let single = object(&wat([0, 1, 2].map(|i| only_one[i].as_str()), used), extra);
-            // --shadow-stack-size lowers the start of every mutable global that
-            // shares it, so the two unused ones hold 0x200 instead of 0x1000.
-            assert_eq!(several.len(), single.len());
-            let differ: Vec<_> = several
-                .iter()
-                .zip(&single)
-                .filter(|(a, b)| a != b)
-                .map(|(a, b)| (*a, *b))
+fn a_used_stack_pointer_that_is_not_the_converted_one_is_refused() {
+    for (starts, converted) in [([4096; 3], 2), ([4096, 12288, 8192], 1)] {
+        for used in 0..3 {
+            let globals: String = (0..3)
+                .map(|i| format!("(global $g{i} (mut i32) (i32.const {}))", starts[i]))
                 .collect();
-            let lowered = if extra.is_empty() { 0 } else { 2 };
-            assert_eq!(
-                differ,
-                vec![(0x02, 0x10); lowered],
-                "global {used} used, {extra:?}"
+            let wat = format!(
+                "(module (memory (export \"memory\") 1) {globals}
+                   (func (export \"f\") (param i32) (result i32) (local $s i32)
+                     (global.set $g{used}
+                       (local.tee $s (i32.sub (global.get $g{used}) (i32.const 16))))
+                     (i32.store (local.get $s) (local.get 0))
+                     (global.set $g{used} (i32.add (local.get $s) (i32.const 16)))
+                     (i32.load (local.get $s))))"
             );
+            let result = try_compile(&wat, &[NPA], "multisp_used");
+            if used == converted {
+                result.expect("the converted one");
+            } else {
+                let err = result.expect_err("another one");
+                assert!(err.contains(&format!("(global {converted} here)")), "{err}");
+            }
         }
     }
 }
@@ -308,20 +266,26 @@ fn a_counter_is_not_converted_in_place_of_an_unused_stack_pointer() {
             -16,
             "(i32.load offset=8192 (global.get $n))",
         ),
+        (
+            "the same with the stack pointer's start",
+            4096,
+            -16,
+            "(i32.load offset=8192 (global.get $n))",
+        ),
         ("higher start", 8000, 1, get),
     ] {
         let wat = format!(
             "(module (memory 1) (data (i32.const 8192) \"abcdefghijklmnop\")
-               (global $sp (mut i32) (i32.const 4096))
                (global $n (mut i32) (i32.const {start}))
+               (global $sp (mut i32) (i32.const 4096))
                (func (export \"f\") (result i32)
                  (global.set $n (i32.add (global.get $n) (i32.const {step})))
                  {result}))"
         );
-        if start < 4096 {
+        if start <= 4096 {
             let err = try_compile(&wat, &[NPA], "multisp_unused_sp").expect_err(what);
             assert!(err.contains("npa-second-stack-pointer"), "{what}: {err}");
-            assert!(err.contains("(global 0 here)"), "{what}: {err}");
+            assert!(err.contains("(global 1 here)"), "{what}: {err}");
         } else {
             // The highest start value: v0.92.0 converted it too (documented).
             try_compile(&wat, &[NPA], "multisp_highest").expect(what);

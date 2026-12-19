@@ -5,7 +5,7 @@ artifacts:
     status: implemented
     title: "--native-pointer-abi refuses a module with a second global that starts with a memory-0 address"
     description: >
-      `synth compile --relocatable --native-pointer-abi` shall refuse a module, writing no object, when a compiled function names an i32 global other than the converted stack pointer that is mutable and starts inside memory 0, or that may be used as a memory-0 address without starting at 0 or outside memory 0; a global that provably addresses only a memory k > 0 is exempt. The converted global shall be the one with the highest start value, and among equal start values one the code uses as a stack pointer (it starts 16-aligned, is lowered by a multiple of 16 and addresses memory 0). A start value given as a constant expression shall be evaluated whole. The refusal shall hold with and without `--shadow-stack-size`.
+      `synth compile --relocatable --native-pointer-abi` shall refuse a module, writing no object, when a compiled function names an i32 global other than the converted stack pointer that is mutable and starts inside memory 0, or that may be used as a memory-0 address without starting at 0 or outside memory 0; a global that provably addresses only a memory k > 0 is exempt. The converted global shall be the one with the highest start value, and the last one among equals. A start value given as a constant expression shall be evaluated whole. The refusal shall hold with and without `--shadow-stack-size`.
     tags: [native-pointer, soundness, line-verify]
     links:
       - type: derives-from

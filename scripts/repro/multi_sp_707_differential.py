@@ -7,7 +7,7 @@ old stack top, and the code still reaches the reservation.
 The reservation `__synth_wasm_data` is linked at a NONZERO address and nothing is
 mapped near address 0, so an access that uses a plain wasm address faults. (Until
 v0.92.0 this script mapped memory at 0, which hid exactly that.) The three
-exports each do a stack roundtrip through $sp1 on a fresh instance: the value
+exports each do a stack roundtrip through $sp2 on a fresh instance: the value
 must come back, the frame must lie inside the reservation, and all three slots
 must hold the budget B afterwards.
 

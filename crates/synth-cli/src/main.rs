@@ -4332,13 +4332,13 @@ fn npa_multi_memory_plan(
 /// RQ-91-IMPGLOBAL: the returned index is the FULL wasm global index
 /// (`num_imported_globals` + the defined index) — the space every
 /// `global.get`/`global.set` names and the selector compares against.
-/// RQ-93-MULTISP: the highest start value decides. Among equal ones a candidate
-/// the code uses as a stack pointer (`used`) wins.
+/// RQ-93-MULTISP: the highest start value decides, the last one among equals.
+/// Whether the code uses the pick is not guessed: an index into 16-byte records
+/// looks like a stack pointer. `refuse_second_address_global` refuses the rest.
 fn identify_stack_pointer_global(
     globals: &[WasmGlobal],
     num_imported_globals: u32,
     linmem_bytes: u32,
-    used: impl Fn(u32, i32) -> bool,
 ) -> Option<(u32, i32)> {
     globals
         .iter()
@@ -4350,7 +4350,7 @@ fn identify_stack_pointer_global(
             _ => None,
         })
         .filter(|&(_, v)| v > 0 && (v as u32) <= linmem_bytes)
-        .max_by_key(|&(i, v)| (v, used(i, v)))
+        .max_by_key(|&(_, v)| v)
 }
 
 /// RQ-93-MULTISP: `--native-pointer-abi` converts ONE stack-pointer global to a
@@ -6285,7 +6285,6 @@ fn compile_all_exports(
                 &module.globals,
                 module.imported_global_slot_bytes.len() as u32,
                 linmem_bytes,
-                |g, v| matches!(&npa_prov, Some(Ok(p)) if p.is_used_stack_pointer(g, v)),
             ),
         };
         // #643: per-global slot widths (4 = i32/f32, 8 = i64/f64, 16 = v128),
@@ -15272,11 +15271,11 @@ mod tests {
         assert_eq!(global_slot_widths(&[4, 8], &globals), vec![4, 8, 4, 8]);
         assert_eq!(global_slot_widths(&[], &globals), vec![4, 8]);
         assert_eq!(
-            identify_stack_pointer_global(&globals, 2, 65536, |_, _| false),
+            identify_stack_pointer_global(&globals, 2, 65536),
             Some((2, 42))
         );
         assert_eq!(
-            identify_stack_pointer_global(&globals, 0, 65536, |_, _| false),
+            identify_stack_pointer_global(&globals, 0, 65536),
             Some((0, 42))
         );
     }

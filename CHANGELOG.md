@@ -20,9 +20,8 @@ affected by the first fault. The second never changed the generated code.
   right in this respect, apart from the cases under "Known limitations". If it is refused
   with `npa-second-stack-pointer`, do not use the old object.
 - **You size a stack from `--emit-stack-depth`:** read the figure again with 0.92.1.
-- **Your module has a global or an element offset with a computed start value:** rebuild with
-  0.92.1. Compilers rarely write such values; `wasm-tools print` shows them as `i32.add` in a
-  `global` line.
+- **Your module has a global with a computed start value:** rebuild with 0.92.1. Compilers
+  rarely write such values; `wasm-tools print` shows more than one constant in the `global` line.
 
 ### Evidence
 
@@ -42,8 +41,6 @@ All figures come from emulation, not from hardware.
   (`npa-second-stack-pointer`). Before, accesses through that global went to the plain wasm
   address instead of `__synth_wasm_data` plus it. This includes modules that compiled since
   #707. (RQ-93-MULTISP)
-- If several stack pointers have the same highest start value, synth converts one the code
-  uses. Before, it was always the last one. (RQ-93-MULTISP)
 - On relocatable ARM, `call_indirect` is refused with `--native-pointer-abi`, because the
   function table has no native placement yet. It works without that option. A call that no
   export can reach does not matter, because synth does not compile it. (RQ-93-NPACALLIND, #1868)
@@ -58,17 +55,20 @@ All figures come from emulation, not from hardware.
 #### All modes
 
 - A global's start value given as a constant expression, such as `1000 + 24`, is evaluated
-  whole. Before, only its first constant was used. The same holds for global start values and
-  data offsets when synth places the arena for `__cabi_arena_realloc`. (RQ-93-MULTISP)
+  whole. Before, only its first operator was used. The same holds for the global start values
+  synth reads to place the arena for `__cabi_arena_realloc`. A module that needs this arena and
+  has a computed data offset is refused. (RQ-93-MULTISP)
 
 ### Known limitations
 
 - The refusal is strict. A plain counter that starts inside memory 0 is refused too when the
   module also has a stack pointer. Start the counter at 0 and set only values below the
-  stack pointer's start in code. A stack pointer that starts below another, unused one is
-  refused as well.
-- A module whose only such variable is a counter has the counter converted as if it were the
+  stack pointer's start in code. A used stack pointer is refused as well if another, unused
+  one starts higher, or starts at the same value and is declared later.
+- A counter or index that has the highest start value itself is converted as if it were the
   stack pointer, as before.
+- A data segment whose offset is computed or reads a global is still placed wrong or left out
+  without an error, as before. Use a single constant as the offset.
 - Not caught: a global that starts at 0 or outside memory 0 and gets a memory address in
   code, and a memory address in a global that is passed to the host. See
   `docs/embedder-abi-relocatable-arm.md`.

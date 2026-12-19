@@ -48,7 +48,7 @@
 use crate::wasm_decoder::{GlobalInit, eval_const_expr};
 use anyhow::{Context, Result, bail};
 use wasm_encoder::{BlockType, Function, MemArg, MemArgTarget, ValType};
-use wasmparser::{Parser, Payload};
+use wasmparser::{Operator, Parser, Payload};
 
 /// The core-module field name of the embedder arena import (#418). The kebab
 /// `cabi-arena-realloc` is component-surface only and never reaches synth.
@@ -196,11 +196,11 @@ fn scan(wasm: &[u8]) -> Result<Scan> {
                         if memory_index != 0 {
                             continue; // multi-memory declines self-contained anyway
                         }
-                        let offset = eval_const_expr(offset_expr.get_operators_reader(), |i| {
-                            globals.get(i as usize).copied().flatten()
-                        });
-                        match offset {
-                            Some(GlobalInit::I32(value)) => {
+                        // Only a lone `i32.const`: the decoder places a segment
+                        // by its first operator, so a computed offset is refused.
+                        let mut ops = offset_expr.get_operators_reader();
+                        match (ops.read(), ops.read()) {
+                            (Ok(Operator::I32Const { value }), Ok(Operator::End)) => {
                                 let end = (value as u32).saturating_add(seg.data.len() as u32);
                                 s.data_end = s.data_end.max(end);
                             }
@@ -468,7 +468,8 @@ pub fn bind_cabi_arena_realloc(wasm: &[u8]) -> Result<ArenaBind> {
         .filter(|&v| v <= arena_end)
         .max()
         .unwrap_or(0);
-    let arena_base = s.data_end.max(global_top).max(16).next_multiple_of(16);
+    let arena_base = s.data_end.max(global_top).max(16);
+    let arena_base = arena_base.checked_next_multiple_of(16).unwrap_or(u32::MAX);
     if arena_base >= arena_end {
         bail!(
             "#418: cannot bind env::{ARENA_IMPORT_FIELD}: the static layout \
@@ -842,42 +843,61 @@ mod tests {
 
     // rivet: verifies RQ-93-MULTISP
     #[test]
-    fn computed_globals_and_data_offsets_raise_the_arena_floor() {
-        // $top reads $base; the data offset is a sum. Reading only the first
-        // operator put the arena at 16 or 4096, inside the static data.
-        for (globals, data, floor) in [
-            (
-                "(global $base i32 (i32.const 4096))
-                 (global $top i32 (i32.add (global.get $base) (i32.const 8192)))",
-                "",
-                12288,
-            ),
-            (
-                "(global $base i32 (i32.const 4096))
-                 (global $top i32 (i32.add (i32.const 8192) (global.get $base)))",
-                "",
-                12288,
-            ),
-            (
-                "",
-                "(data (i32.add (i32.const 64) (i32.const 1024)) \"wxyz\")",
-                1104,
-            ),
+    fn computed_globals_raise_the_arena_floor() {
+        // $top reads $base. Reading only the first operator put the arena at 16
+        // or 4096, inside the static data.
+        for (top, floor) in [
+            ("(i32.add (global.get $base) (i32.const 8192))", 12288),
+            ("(i32.add (i32.const 8192) (global.get $base))", 12288),
         ] {
-            let wasm = wat::parse_str(format!(
-                r#"(module
-                     (import "env" "__cabi_arena_realloc"
-                       (func $arena (param i32 i32 i32 i32) (result i32)))
-                     (memory 1) {globals} {data}
-                     (func (export "f") (result i32)
-                       i32.const 0 i32.const 0 i32.const 8 i32.const 4 call $arena))"#
+            let ArenaBind::Bound(b) = bind_with(&format!(
+                "(global $base i32 (i32.const 4096)) (global $top i32 {top})"
             ))
-            .unwrap();
-            let ArenaBind::Bound(b) = bind_cabi_arena_realloc(&wasm).unwrap() else {
+            .unwrap() else {
                 panic!("expected Bound");
             };
-            assert_eq!(b.arena_base, floor, "{globals}{data}");
+            assert_eq!(b.arena_base, floor, "{top}");
         }
+    }
+
+    /// The decoder places a data segment by the first operator of its offset, so
+    /// binding the arena must refuse every other form, as v0.92.0 did for a
+    /// global. An offset of -1 is past every arena.
+    // rivet: verifies RQ-93-MULTISP
+    #[test]
+    fn computed_data_offsets_are_refused() {
+        for (offset, why) in [
+            ("(global.get $b)", "non-constant offset"),
+            (
+                "(i32.add (global.get $b) (i32.const 8))",
+                "non-constant offset",
+            ),
+            (
+                "(i32.add (i32.const 64) (i32.const 1024))",
+                "non-constant offset",
+            ),
+            ("(i32.const -1)", "no arena region left"),
+        ] {
+            let err = bind_with(&format!(
+                "(global $b i32 (i32.const 4096)) (data {offset} \"wxyz\")"
+            ))
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains(why), "{offset}: {err}");
+        }
+    }
+
+    fn bind_with(fields: &str) -> Result<ArenaBind> {
+        let wasm = wat::parse_str(format!(
+            r#"(module
+                 (import "env" "__cabi_arena_realloc"
+                   (func $arena (param i32 i32 i32 i32) (result i32)))
+                 (memory 1) {fields}
+                 (func (export "f") (result i32)
+                   i32.const 0 i32.const 0 i32.const 8 i32.const 4 call $arena))"#
+        ))
+        .unwrap();
+        bind_cabi_arena_realloc(&wasm)
     }
 
     #[test]
