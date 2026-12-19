@@ -20,9 +20,9 @@ affected by the first fault. The second never changed the generated code.
   right in this respect, apart from the cases under "Known limitations". If it is refused
   with `npa-second-stack-pointer`, do not use the old object.
 - **You size a stack from `--emit-stack-depth`:** read the figure again with 0.92.1.
-- **Your module has a global with a computed start value:** rebuild with 0.92.1. Compilers
-  rarely write such values; `wasm-tools print` shows more than a single constant as the start
-  value in the `global` line.
+- **A global in your module starts with anything but a single constant:** rebuild with 0.92.1.
+  Compilers rarely write such values; the `global` lines in `wasm-tools print` show them. If it
+  is refused with `npa-computed-global`, do not use the old object.
 
 ### Evidence
 

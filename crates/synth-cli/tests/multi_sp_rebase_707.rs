@@ -311,6 +311,29 @@ fn a_computed_start_value_of_a_variable_is_refused() {
             assert!(err.contains("global 1 "), "{start}: {err}");
         }
     }
+    // Calling an import makes the output relocatable without `--relocatable`.
+    let start = "(i32.add (i32.const 0) (i32.const 8192))";
+    let wat = format!(
+        "(module (import \"e\" \"h\" (func $h)) (memory 1) (global $c (mut i32) {start})
+           {f} (func (export \"g\") (call $h)))"
+    );
+    let src = artifact_guard::unique_artifact("multisp_auto_reloc", "wat");
+    let out = artifact_guard::unique_artifact("multisp_auto_reloc", "o");
+    std::fs::write(&src, wat).unwrap();
+    for image in [&[][..], &["--cortex-m"]] {
+        let run = Command::new(synth())
+            .arg("compile")
+            .arg(&src)
+            .args(["--target", "cortex-m3", "--all-exports", NPA])
+            .args(image)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .expect("synth runs");
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains("npa-computed-global"), "{image:?}: {err}");
+        assert!(!run.status.success() && !out.exists(), "{image:?}");
+    }
     // A constant global may be computed: synth never converts it.
     let wat = format!(
         "(module (memory 1) (global $sp (mut i32) (i32.const 4096))

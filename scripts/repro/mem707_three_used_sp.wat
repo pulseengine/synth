@@ -1,7 +1,7 @@
 (module
   ;; #707: like mem707_multi_sp.wat, but the code uses all three stack pointers.
-  ;; `--native-pointer-abi` refuses it (RQ-93-MULTISP). Compiled by v0.92.0 or
-  ;; earlier, it faults in multi_sp_707_differential.py.
+  ;; `--native-pointer-abi` refuses it (RQ-93-MULTISP). Compiled by v0.92.0,
+  ;; it faults in multi_sp_707_differential.py.
   (memory (export "memory") 1)
   (global $sp0 (mut i32) (i32.const 4096))
   (global $sp1 (mut i32) (i32.const 4096))

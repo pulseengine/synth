@@ -6032,19 +6032,6 @@ fn compile_all_exports(
             wasm_bytes
         };
 
-        if native_pointer_abi
-            && relocatable
-            && backend.name() == "arm"
-            && let Some(g) = synth_core::wasm_decoder::computed_mutable_i32_global(&wasm_bytes)?
-        {
-            anyhow::bail!(
-                "npa-computed-global: --native-pointer-abi refused. The start value of global {g} \
-                 is computed or read from another global. This mode needs the stack pointer's \
-                 start value as a single constant. No object is written. Give global {g} a \
-                 single `i32.const` start value, or compile without --native-pointer-abi."
-            );
-        }
-
         let module = decode_wasm_module(&wasm_bytes).context("Failed to decode WASM module")?;
         // From here on this module is compiled as what it will be emitted as
         // (the #418 arena bind above has already removed a bound import).
@@ -6086,6 +6073,19 @@ fn compile_all_exports(
             &host_link_roots,
         );
         let relocatable = relocatable || import_call_host_link;
+
+        if native_pointer_abi
+            && relocatable
+            && backend.name() == "arm"
+            && let Some(g) = synth_core::wasm_decoder::computed_mutable_i32_global(&wasm_bytes)?
+        {
+            anyhow::bail!(
+                "npa-computed-global: --native-pointer-abi refused. The start value of global {g} \
+                 is computed or read from another global. This mode needs the stack pointer's \
+                 start value as a single constant. No object is written. Give global {g} a \
+                 single `i32.const` start value, or compile without --native-pointer-abi."
+            );
+        }
         // P3-BUILTINS I4 (#1786): every import and export the section names
         // must be this module's, and only a relocatable object carries it.
         if let Some((_, edges)) = &async_edges_section {
