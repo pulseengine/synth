@@ -4332,8 +4332,8 @@ fn npa_multi_memory_plan(
 /// RQ-91-IMPGLOBAL: the returned index is the FULL wasm global index
 /// (`num_imported_globals` + the defined index) — the space every
 /// `global.get`/`global.set` names and the selector compares against.
-/// RQ-93-MULTISP: a candidate the code uses as a stack pointer (`used`) wins;
-/// otherwise the highest start value decides.
+/// RQ-93-MULTISP: the highest start value decides. Among equal ones a candidate
+/// the code uses as a stack pointer (`used`) wins.
 fn identify_stack_pointer_global(
     globals: &[WasmGlobal],
     num_imported_globals: u32,
@@ -4350,7 +4350,7 @@ fn identify_stack_pointer_global(
             _ => None,
         })
         .filter(|&(_, v)| v > 0 && (v as u32) <= linmem_bytes)
-        .max_by_key(|&(i, v)| (used(i, v), v))
+        .max_by_key(|&(i, v)| (v, used(i, v)))
 }
 
 /// RQ-93-MULTISP: `--native-pointer-abi` converts ONE stack-pointer global to a
@@ -4396,8 +4396,8 @@ fn refuse_second_address_global<'a>(
              native pointer (global {pick} here); accesses through global {index} would go to \
              the plain wasm address, near address 0. No object is written. If global {index} \
              never holds an address, start it at 0 and set only values below {top} in code. \
-             Otherwise compile without --native-pointer-abi, or use a module whose code uses \
-             one stack pointer."
+             Otherwise compile without --native-pointer-abi, or use a module with only one \
+             stack pointer."
         );
     }
     Ok(())

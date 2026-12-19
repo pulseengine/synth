@@ -462,8 +462,9 @@ impl Provenance {
 
     /// Whether the code uses global `g`, which starts at `init`, as memory 0's
     /// stack pointer: it starts 16-aligned, some function lowers it by a
-    /// multiple of 16, and it may be a memory-0 address. A counter that fails
-    /// this is never converted in place of the highest start value.
+    /// multiple of 16, and it may be a memory-0 address. An index into 16-byte
+    /// records looks the same, so this only breaks a tie between EQUAL start
+    /// values; it never replaces the highest one.
     pub fn is_used_stack_pointer(&self, g: u32, init: i32) -> bool {
         init % 16 == 0 && self.lowered.contains(&g) && self.global(g).memory0()
     }
@@ -1298,7 +1299,7 @@ pub fn plan(
         }
     }
     // The identify_stack_pointer_global rule (mutable, i32 init in
-    // (0, memory-0 bytes], one the code names first, then the largest init),
+    // (0, memory-0 bytes], the largest init; among equal ones one the code uses),
     // restricted to globals whose value never reaches a memory-k address.
     let mut candidates: Vec<(u32, i32)> = Vec::new();
     for gl in globals.iter().filter(|g| g.mutable) {
@@ -1327,7 +1328,7 @@ pub fn plan(
     }
     out.stack_pointer_global = candidates
         .into_iter()
-        .max_by_key(|&(i, v)| (prov.is_used_stack_pointer(i, v), v));
+        .max_by_key(|&(i, v)| (v, prov.is_used_stack_pointer(i, v)));
     let Some((sp_idx, sp_init)) = out.stack_pointer_global else {
         // No stack-pointer rewrite: rule (1) never fires, and the #1568
         // local plan relocates only locals read exclusively as MEMORY-0

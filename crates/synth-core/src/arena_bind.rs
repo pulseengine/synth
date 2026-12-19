@@ -45,6 +45,7 @@
 //! copied byte-for-byte; only import (dropped), function/code (one entry
 //! prepended) and global (one entry appended) change.
 
+use crate::wasm_decoder::{GlobalInit, eval_const_expr};
 use anyhow::{Context, Result, bail};
 use wasm_encoder::{BlockType, Function, MemArg, MemArgTarget, ValType};
 use wasmparser::{Parser, Payload};
@@ -93,6 +94,8 @@ struct Scan {
     data_end: u32,
     /// A data segment whose offset synth cannot evaluate statically.
     non_const_data_offset: bool,
+    /// An i32 global whose start value synth cannot evaluate statically.
+    unknown_global_init: bool,
     /// Max i32-const global init (any mutability) — the `__stack_pointer` /
     /// `__heap_base` / `__data_end` class, filtered to `<= linmem` later.
     global_inits: Vec<u32>,
@@ -110,10 +113,14 @@ fn scan(wasm: &[u8]) -> Result<Scan> {
         defined_globals: 0,
         data_end: 0,
         non_const_data_offset: false,
+        unknown_global_init: false,
         global_inits: Vec::new(),
         has_function_section: false,
         has_code_section: false,
     };
+    // Values of the defined globals. Binding requires that nothing but the arena
+    // function is imported, so a global index is a defined-global index.
+    let mut globals: Vec<Option<GlobalInit>> = Vec::new();
     let mut func_types: Vec<bool> = Vec::new(); // per type index: is (i32×4)->i32
     for payload in Parser::new(0).parse_all(wasm) {
         match payload.context("parse wasm (#418 arena-bind scan)")? {
@@ -163,15 +170,19 @@ fn scan(wasm: &[u8]) -> Result<Scan> {
                     s.defined_globals += 1;
                     // i32 constant inits mark the static layout (SP top,
                     // __heap_base/__data_end) — mirror the used-extent rule.
-                    if let Some(crate::wasm_decoder::GlobalInit::I32(value)) =
-                        crate::wasm_decoder::eval_const_expr(
-                            global.init_expr.get_operators_reader(),
-                            |_| None,
-                        )
-                        && value > 0
-                    {
-                        s.global_inits.push(value as u32);
+                    let init = eval_const_expr(global.init_expr.get_operators_reader(), |i| {
+                        globals.get(i as usize).copied().flatten()
+                    });
+                    match init {
+                        Some(GlobalInit::I32(value)) if value > 0 => {
+                            s.global_inits.push(value as u32);
+                        }
+                        None if global.ty.content_type == wasmparser::ValType::I32 => {
+                            s.unknown_global_init = true;
+                        }
+                        _ => {}
                     }
+                    globals.push(init);
                 }
             }
             Payload::DataSection(reader) => {
@@ -185,9 +196,11 @@ fn scan(wasm: &[u8]) -> Result<Scan> {
                         if memory_index != 0 {
                             continue; // multi-memory declines self-contained anyway
                         }
-                        let mut ops = offset_expr.get_operators_reader();
-                        match ops.read() {
-                            Ok(wasmparser::Operator::I32Const { value }) => {
+                        let offset = eval_const_expr(offset_expr.get_operators_reader(), |i| {
+                            globals.get(i as usize).copied().flatten()
+                        });
+                        match offset {
+                            Some(GlobalInit::I32(value)) => {
                                 let end = (value as u32).saturating_add(seg.data.len() as u32);
                                 s.data_end = s.data_end.max(end);
                             }
@@ -425,6 +438,13 @@ pub fn bind_cabi_arena_realloc(wasm: &[u8]) -> Result<ArenaBind> {
             "#418: cannot bind env::{ARENA_IMPORT_FIELD}: a data segment has \
              a non-constant offset, so the static-data extent (the arena \
              floor) cannot be derived soundly"
+        );
+    }
+    if s.unknown_global_init {
+        bail!(
+            "#418: cannot bind env::{ARENA_IMPORT_FIELD}: an i32 global has a \
+             start value synth cannot evaluate, so the static-data extent (the \
+             arena floor) cannot be derived soundly"
         );
     }
     if !s.has_function_section || !s.has_code_section {
@@ -818,6 +838,46 @@ mod tests {
         .unwrap();
         let err = bind_cabi_arena_realloc(&wasm).unwrap_err().to_string();
         assert!(err.contains("no arena region left"), "{err}");
+    }
+
+    // rivet: verifies RQ-93-MULTISP
+    #[test]
+    fn computed_globals_and_data_offsets_raise_the_arena_floor() {
+        // $top reads $base; the data offset is a sum. Reading only the first
+        // operator put the arena at 16 or 4096, inside the static data.
+        for (globals, data, floor) in [
+            (
+                "(global $base i32 (i32.const 4096))
+                 (global $top i32 (i32.add (global.get $base) (i32.const 8192)))",
+                "",
+                12288,
+            ),
+            (
+                "(global $base i32 (i32.const 4096))
+                 (global $top i32 (i32.add (i32.const 8192) (global.get $base)))",
+                "",
+                12288,
+            ),
+            (
+                "",
+                "(data (i32.add (i32.const 64) (i32.const 1024)) \"wxyz\")",
+                1104,
+            ),
+        ] {
+            let wasm = wat::parse_str(format!(
+                r#"(module
+                     (import "env" "__cabi_arena_realloc"
+                       (func $arena (param i32 i32 i32 i32) (result i32)))
+                     (memory 1) {globals} {data}
+                     (func (export "f") (result i32)
+                       i32.const 0 i32.const 0 i32.const 8 i32.const 4 call $arena))"#
+            ))
+            .unwrap();
+            let ArenaBind::Bound(b) = bind_cabi_arena_realloc(&wasm).unwrap() else {
+                panic!("expected Bound");
+            };
+            assert_eq!(b.arena_base, floor, "{globals}{data}");
+        }
     }
 
     #[test]

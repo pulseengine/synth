@@ -211,9 +211,10 @@ fn modules_with_one_stack_pointer_still_compile() {
     try_compile(&constant, &[NPA], "multisp_constant").expect("a constant used as a number");
 }
 
-/// Three stack pointers, one used in the usual way (lowered by a frame and
-/// raised again): whatever its position and start value, that is the one converted. The object must equal the one of a module where the
-/// unused globals are constants no code names.
+/// Three stack pointers with the same start, one used in the usual way (lowered
+/// by a frame and raised again): whatever its position, that is the one
+/// converted. The object must equal the one of a module where the unused globals
+/// are constants no code names.
 // rivet: verifies RQ-93-MULTISP
 #[test]
 fn the_stack_pointer_the_code_uses_is_converted() {
@@ -247,7 +248,15 @@ fn the_stack_pointer_the_code_uses_is_converted() {
         cmd.args(extra).arg("-o").arg(&out);
         artifact_guard::compile_bytes_or_panic(&mut cmd, &out, "multisp_used")
     };
-    let starts = ["4096", "8192", "12288"];
+    // With different starts the highest decides: a lower one that is used is refused.
+    let vars = ["4096", "12288", "8192"].map(|s| format!("(mut i32) (i32.const {s})"));
+    let decls = [0, 1, 2].map(|i| vars[i].as_str());
+    object(&wat(decls, 1), &[]);
+    for lower in [0, 2] {
+        let err = try_compile(&wat(decls, lower), &[NPA], "multisp_lower").expect_err("lower");
+        assert!(err.contains("(global 1 here)"), "{err}");
+    }
+    let starts = ["4096"; 3];
     for used in 0..3 {
         let vars = starts.map(|s| format!("(mut i32) (i32.const {s})"));
         let mut only_one = starts.map(|s| format!("i32 (i32.const {s})"));
@@ -255,7 +264,21 @@ fn the_stack_pointer_the_code_uses_is_converted() {
         for extra in [&[][..], &["--shadow-stack-size", "512"][..]] {
             let several = object(&wat([0, 1, 2].map(|i| vars[i].as_str()), used), extra);
             let single = object(&wat([0, 1, 2].map(|i| only_one[i].as_str()), used), extra);
-            assert!(several == single, "global {used} used, {extra:?}");
+            // --shadow-stack-size lowers the start of every mutable global that
+            // shares it, so the two unused ones hold 0x200 instead of 0x1000.
+            assert_eq!(several.len(), single.len());
+            let differ: Vec<_> = several
+                .iter()
+                .zip(&single)
+                .filter(|(a, b)| a != b)
+                .map(|(a, b)| (*a, *b))
+                .collect();
+            let lowered = if extra.is_empty() { 0 } else { 2 };
+            assert_eq!(
+                differ,
+                vec![(0x02, 0x10); lowered],
+                "global {used} used, {extra:?}"
+            );
         }
     }
 }
@@ -279,6 +302,12 @@ fn a_counter_is_not_converted_in_place_of_an_unused_stack_pointer() {
             "(i32.load offset=8192 (global.get $n))",
         ),
         ("aligned steps, no memory", 64, -16, get),
+        (
+            "index of 16-byte records",
+            64,
+            -16,
+            "(i32.load offset=8192 (global.get $n))",
+        ),
         ("higher start", 8000, 1, get),
     ] {
         let wat = format!(
