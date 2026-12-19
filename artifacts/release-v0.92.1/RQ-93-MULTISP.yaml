@@ -1,0 +1,34 @@
+artifacts:
+  - id: RQ-93-MULTISP
+    type: system-req
+    release: v0.92.1
+    status: implemented
+    title: "--native-pointer-abi refuses a module with a second global that starts with a memory-0 address"
+    description: >
+      `synth compile --relocatable --native-pointer-abi` shall refuse a module, writing no object, when a compiled function names an i32 global other than the converted stack pointer that is mutable and starts inside memory 0, or that may be used as a memory-0 address without starting at 0 or outside memory 0; a global that provably addresses only a memory k > 0 is exempt. The converted global shall be one the code uses as a stack pointer (it starts 16-aligned, is lowered by a multiple of 16 and addresses memory 0) when there is one, and otherwise the one with the highest start value. A start value given as a constant expression shall be evaluated whole. The refusal shall hold with and without `--shadow-stack-size`.
+    tags: [native-pointer, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#707"
+      issue-scope: outlives
+      why: "up to 0.92.0 only one global gets the `__synth_wasm_data` base; accesses through every other one went to the plain wasm address, with exit 0. The #707 differential mapped memory at address 0 and so could not see it"
+      done-when: >
+        manual:2027-03-31 a module whose code uses two stack pointers is refused
+        in every declaration order, and the differential fails on v0.92.0 with
+        address 0 unmapped.
+      landed: "the pull request whose subject names RQ-93-MULTISP; first ships in v0.92.1."
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-cli/tests/multi_sp_rebase_707.rs covers the refusal, the
+        choice of the converted global and a computed start value.
+        scripts/repro/multi_sp_707_differential.py links the reservation at a
+        nonzero address and leaves address 0 unmapped: it passes on the fix and
+        faults on v0.92.0. Start values are evaluated whole
+        (a_computed_global_start_value_is_evaluated_whole in
+        crates/synth-core/src/wasm_decoder.rs).
