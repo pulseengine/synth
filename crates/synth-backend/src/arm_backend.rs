@@ -221,7 +221,7 @@ impl Backend for ArmBackend {
         // the call graph. `wcet` here is the SINGLE-FUNCTION view (unresolved direct
         // calls decline `call`) — a valid standalone answer, overwritten by the
         // composed result when the driver runs the second pass.
-        let wcet_intermediate = final_instrs.as_ref().map(|instrs| {
+        let wcet_intermediate = final_instrs.as_ref().map(|(instrs, traps)| {
             let hints = config
                 .wcet_hints
                 .as_ref()
@@ -233,6 +233,7 @@ impl Backend for ArmBackend {
                 crate::wcet::wcet_core_key(&config.target),
                 hints,
                 self_label.as_deref(),
+                traps,
             )
         });
         // The SINGLE-FUNCTION standalone view (unresolved direct calls decline
@@ -246,8 +247,8 @@ impl Backend for ArmBackend {
         // a data-dependent loop is WCET-unbounded and stack-bounded.
         let stack_frame = final_instrs
             .as_ref()
-            .map(|instrs| crate::stack_depth::analyze_function(name, instrs));
-        let wcet = final_instrs.map(|instrs| {
+            .map(|(instrs, _)| crate::stack_depth::analyze_function(name, instrs));
+        let wcet = final_instrs.map(|(instrs, traps)| {
             let hints = config
                 .wcet_hints
                 .as_ref()
@@ -257,6 +258,7 @@ impl Backend for ArmBackend {
                 &instrs,
                 crate::wcet::wcet_core_key(&config.target),
                 hints,
+                &traps,
             )
         });
 
@@ -476,7 +478,9 @@ type CompileArmOutput = (
     // #778: the SOUND static WCET result over the final Thumb-2 stream, computed
     // by `compile_function` (which knows the function name); `None` for the A32
     // path. Purely additive metadata — does not touch `code`.
-    Option<Vec<synth_synthesis::ArmInstruction>>,
+    // #1856: plus the indices of its conditional branches whose target, in
+    // the EMITTED bytes, is a `UDF` (see `trap_branch_indices`).
+    Option<(Vec<synth_synthesis::ArmInstruction>, Vec<usize>)>,
     // #1831: the `[start, end)` byte ranges of `code` that are literal-pool
     // DATA (the pooled words), for the AAELF mapping symbols. Additive
     // metadata, recorded as the pool is written — does not touch `code`.
@@ -2254,9 +2258,26 @@ fn compile_wasm_to_arm(
     // offsets the stream actually gets are the same numbers by construction.
     validate_oob_trap_pad(&arm_instrs)?;
     let (arm_instrs, planned_islands) = if use_thumb2 {
+        // PROTOTYPE (#1856): opt-in out-of-line traps, ARMv7-M only (ARMv6-M's
+        // 16-bit B<c> reaches +-256 B, so a far trap would need a branch
+        // island the lowering does not have). When the pass rewrites the
+        // stream, every numeric branch is now a label branch whose estimator
+        // landing it already checked, so the #1206 check has nothing left.
+        let mut estimator_resolved = estimator_resolved.get();
+        let arm_instrs = if !armv6m && std::env::var_os("SYNTH_OUTLINE_TRAPS").is_some() {
+            match outline_trap_guards(&arm_instrs, estimator_resolved, &encoder)? {
+                Some(rewritten) => {
+                    estimator_resolved = false;
+                    rewritten
+                }
+                None => arm_instrs,
+            }
+        } else {
+            arm_instrs
+        };
         resolve_and_gate_thumb2_branches(
             arm_instrs,
-            estimator_resolved.get(),
+            estimator_resolved,
             &encoder,
             !islands_disabled,
         )?
@@ -2328,6 +2349,10 @@ fn compile_wasm_to_arm(
     // from the same decision that placed the bytes, not from a re-read of
     // them. Additive: it does not touch `code`.
     let mut data_ranges: Vec<std::ops::Range<u32>> = Vec::new();
+    // #1856: the final byte offset of every instruction that reaches the
+    // line-map push below (after any island before it), for
+    // `trap_branch_indices`.
+    let mut instr_offsets: Vec<Option<u32>> = vec![None; arm_instrs.len()];
 
     for (instr_index, instr) in arm_instrs.iter().enumerate() {
         // ORDER IS LOAD-BEARING, and getting it wrong was a SILENT MISCOMPILE.
@@ -2512,6 +2537,7 @@ fn compile_wasm_to_arm(
         // captured before the bytes are appended (and AFTER any island above,
         // so the recorded offset is where the instruction really lands).
         line_map.push((code.len() as u32, instr.source_line));
+        instr_offsets[instr_index] = Some(code.len() as u32);
         branch_map.push((code.len() as u32, classify_arm_branch(&instr.op)));
         nzcv_segments.push(crate::nzcv::Segment {
             start: code.len(),
@@ -2638,6 +2664,11 @@ fn compile_wasm_to_arm(
         }
     }
 
+    let final_instrs_for_wcet = final_instrs_for_wcet.map(|instrs| {
+        let traps = trap_branch_indices(&instrs, &instr_offsets, &code);
+        (instrs, traps)
+    });
+
     Ok((
         code,
         relocations,
@@ -2646,6 +2677,48 @@ fn compile_wasm_to_arm(
         final_instrs_for_wcet,
         data_ranges,
     ))
+}
+
+/// #1856: the conditional branches of a finished Thumb-2 function whose
+/// target is a `UDF`, read off the EMITTED code, for the WCET model's
+/// not-taken pricing (`wcet::trap_branch_pricing`).
+///
+/// A branch qualifies only when all of these hold on the final layout,
+/// literal islands included:
+/// * it is a `BCondOffset` with a recorded offset;
+/// * `offset + 4 + 2 * displacement` is the recorded offset of an instruction
+///   that is a `UDF` in the stream;
+/// * the halfword in `code` at that offset is a Thumb `UDF` (`0xDExx`).
+///
+/// Nothing here trusts the pass that moved the traps: a branch that does not
+/// meet every condition keeps the taken price.
+fn trap_branch_indices(
+    instrs: &[ArmInstruction],
+    offsets: &[Option<u32>],
+    code: &[u8],
+) -> Vec<usize> {
+    let udf_at: std::collections::HashSet<u32> = instrs
+        .iter()
+        .zip(offsets)
+        .filter_map(|(i, o)| match (&i.op, o) {
+            (ArmOp::Udf { .. }, Some(o)) => Some(*o),
+            _ => None,
+        })
+        .collect();
+    instrs
+        .iter()
+        .zip(offsets)
+        .enumerate()
+        .filter_map(|(k, (i, o))| {
+            let (ArmOp::BCondOffset { offset, .. }, Some(at)) = (&i.op, o) else {
+                return None;
+            };
+            let target = i64::from(*at) + 4 + 2 * i64::from(*offset);
+            let t = u32::try_from(target).ok()?;
+            let hw = code.get(t as usize..t as usize + 2)?;
+            (udf_at.contains(&t) && hw[1] == 0xDE).then_some(k)
+        })
+        .collect()
 }
 
 /// RQ-60-RACOST increment 2 (#242): every rewrite pass between a CHOSEN
@@ -3806,6 +3879,177 @@ fn resolve_and_gate_thumb2_branches(
     Ok((resolved, islands))
 }
 
+/// PROTOTYPE (#1856, opt-in via `SYNTH_OUTLINE_TRAPS`): move every inline
+/// trap out of the in-range path.
+///
+/// Every trap guard the producers emit is the positional pair
+/// `B<c> +0; UDF #imm`: the branch SKIPS the trap when the check passes, so
+/// the common, in-range path takes a branch (1 + P cycles on Cortex-M3/M4,
+/// which have no predictor) and the trap sits on the fall-through. This pass
+/// rewrites each pair to `B<!c> trap_k` and moves `UDF #imm` to the end of the
+/// function, one trap per guard (each keeps its own address and source line),
+/// so the in-range path falls through a not-taken branch.
+///
+/// Semantics are unchanged by construction: the pair executes `UDF` exactly
+/// when `!c` holds, and so does the rewrite; nothing else in the stream moves
+/// relative to its successors. To do that the pass first turns EVERY
+/// positional branch of the stream into a label branch, because removing the
+/// `UDF` from the middle would shift their baked byte displacements. Each
+/// target is resolved in the island-free layout the producer baked it in
+/// (and, for the optimized path, cross-checked against the size estimator it
+/// was resolved with, the #1206 check); the label fixed point then re-resolves
+/// everything against the final layout.
+///
+/// Fail-safe: when any positional branch does not resolve to exactly one
+/// instruction start, or when anything targets a `UDF` it would move, the
+/// stream is returned UNCHANGED (`None`), never partially rewritten.
+fn outline_trap_guards(
+    instrs: &[ArmInstruction],
+    estimator_resolved: bool,
+    encoder: &ArmEncoder,
+) -> Result<Option<Vec<ArmInstruction>>, String> {
+    let n = instrs.len();
+    let mut real = Vec::with_capacity(n + 1);
+    let mut est = Vec::with_capacity(n + 1);
+    let (mut p, mut q) = (0i64, 0i64);
+    for ins in instrs {
+        real.push(p);
+        est.push(q);
+        p += encoder
+            .encode(&ins.op)
+            .map_err(|e| format!("outline-traps size probe failed: {e}"))?
+            .len() as i64;
+        q += match &ins.op {
+            ArmOp::Label { .. } => 0,
+            op => synth_synthesis::estimate_arm_byte_size(op) as i64,
+        };
+    }
+    real.push(p);
+    est.push(q);
+
+    // Every positional branch -> the index of the instruction it lands on
+    // (`n` = the end of the function).
+    let mut target_of: Vec<Option<usize>> = vec![None; n];
+    let mut any_guard = false;
+    for (i, ins) in instrs.iter().enumerate() {
+        let offset = match &ins.op {
+            ArmOp::BOffset { offset } | ArmOp::BCondOffset { offset, .. } => *offset as i64,
+            _ => continue,
+        };
+        // Thumb branch semantics: target = branch_pc + 4 + 2*offset.
+        let real_target = real[i] + 4 + 2 * offset;
+        let est_target = est[i] + 4 + 2 * offset;
+        let landing: Vec<usize> = (0..=n)
+            .filter(|&j| real[j] == real_target && (!estimator_resolved || est[j] == est_target))
+            .collect();
+        // Several indices share a position only across zero-size labels;
+        // the first is the one a label placed before it must precede.
+        let Some(&j) = landing.first() else {
+            return Ok(None);
+        };
+        target_of[i] = Some(j);
+        if matches!(ins.op, ArmOp::BCondOffset { offset: 0, .. })
+            && j == i + 2
+            && matches!(instrs.get(i + 1).map(|x| &x.op), Some(ArmOp::Udf { .. }))
+        {
+            any_guard = true;
+        }
+    }
+    if !any_guard {
+        return Ok(None);
+    }
+
+    // Which `UDF`s move: those right after an offset-0 skip that lands past them.
+    let mut guard_at = vec![false; n];
+    for i in 0..n {
+        if let ArmOp::BCondOffset { offset: 0, .. } = instrs[i].op
+            && target_of[i] == Some(i + 2)
+            && matches!(instrs.get(i + 1).map(|x| &x.op), Some(ArmOp::Udf { .. }))
+        {
+            guard_at[i] = true;
+        }
+    }
+    // A branch landing ON a moved `UDF` would lose its target: refuse the pass.
+    for i in 0..n {
+        if let Some(j) = target_of[i]
+            && j > 0
+            && guard_at[j - 1]
+            && !guard_at[i]
+        {
+            return Ok(None);
+        }
+    }
+
+    let mut wanted = vec![false; n + 1];
+    for (i, t) in target_of.iter().enumerate() {
+        if let Some(j) = t
+            && !guard_at[i]
+        {
+            wanted[*j] = true;
+        }
+    }
+    let land = |j: usize| format!(".Lsynth_ot_{j}");
+    let trap = |i: usize| format!(".Lsynth_trap_{i}");
+    let line_at = |j: usize| instrs.get(j).or(instrs.last()).and_then(|x| x.source_line);
+
+    let mut out = Vec::with_capacity(n + 8);
+    let mut traps = Vec::new();
+    let mut i = 0;
+    while i < n {
+        if wanted[i] {
+            out.push(ArmInstruction {
+                op: ArmOp::Label { name: land(i) },
+                source_line: line_at(i),
+            });
+        }
+        let ins = &instrs[i];
+        if guard_at[i] {
+            let ArmOp::BCondOffset { cond, .. } = ins.op else {
+                unreachable!("guard_at marks only BCondOffset")
+            };
+            out.push(ArmInstruction {
+                op: ArmOp::Bcc {
+                    cond: cond.invert(),
+                    label: trap(i),
+                },
+                source_line: ins.source_line,
+            });
+            traps.push((trap(i), instrs[i + 1].clone()));
+            i += 2;
+            continue;
+        }
+        let op = match (&ins.op, target_of[i]) {
+            (ArmOp::BOffset { .. }, Some(j)) => ArmOp::B { label: land(j) },
+            (ArmOp::BCondOffset { cond, .. }, Some(j)) => ArmOp::Bcc {
+                cond: *cond,
+                label: land(j),
+            },
+            (op, _) => op.clone(),
+        };
+        out.push(ArmInstruction {
+            op,
+            source_line: ins.source_line,
+        });
+        i += 1;
+    }
+    if wanted[n] {
+        out.push(ArmInstruction {
+            op: ArmOp::Label { name: land(n) },
+            source_line: line_at(n),
+        });
+    }
+    // The out-of-line traps sit after the function's last instruction, which
+    // is a return or an unconditional branch, so nothing falls into them.
+    for (name, udf) in traps {
+        out.push(ArmInstruction {
+            op: ArmOp::Label { name },
+            source_line: udf.source_line,
+        });
+        out.push(udf);
+    }
+    Ok(Some(out))
+}
+
 /// #1206: the optimized path's numeric branches, as `ir_to_arm` sized them.
 ///
 /// `ir_to_arm` resolves every branch displacement by summing
@@ -4297,6 +4541,176 @@ mod tests {
     /// placement) put an island inside the span for some filler length, and
     /// SC-5 refuses that — so the gate still rejects a mid-span target and
     /// the fix is the placement, not a wider gate.
+    /// #1856 prototype: `outline_trap_guards` turns `B<c> +0; UDF` into
+    /// `B<!c> trap` with the `UDF` after the function, and every OTHER
+    /// positional branch still reaches the instruction it reached before.
+    /// Checked on the resolved stream's real byte positions, not on the ops.
+    /// #1856: `trap_branch_indices` reads the EMITTED layout. A branch
+    /// qualifies only when its target is a recorded `UDF` and the halfword
+    /// there is a Thumb `UDF` encoding.
+    #[test]
+    fn trap_branch_indices_reads_emitted_udf_1856() {
+        use synth_synthesis::Condition;
+        let ins = |op: ArmOp| ArmInstruction {
+            op,
+            source_line: None,
+        };
+        // 0: BEQ +0 (-> 4)   2: NOP   4: UDF #0   6: BNE -4 (-> 2, the NOP)
+        let instrs = vec![
+            ins(ArmOp::BCondOffset {
+                cond: Condition::EQ,
+                offset: 0,
+            }),
+            ins(ArmOp::Nop),
+            ins(ArmOp::Udf { imm: 0 }),
+            ins(ArmOp::BCondOffset {
+                cond: Condition::NE,
+                offset: -4,
+            }),
+        ];
+        let offsets = [Some(0), Some(2), Some(4), Some(6)];
+        let code = [0x00, 0xD0, 0x00, 0xBF, 0x00, 0xDE, 0xFC, 0xD1];
+        assert_eq!(trap_branch_indices(&instrs, &offsets, &code), vec![0]);
+        // Red: the recorded UDF offset holds something else (e.g. a literal
+        // island moved it): nothing qualifies.
+        let mut moved = code;
+        moved[5] = 0xBF;
+        assert!(trap_branch_indices(&instrs, &offsets, &moved).is_empty());
+        // Red: the halfword is a UDF encoding but no UDF was recorded there.
+        let shifted = [Some(0), Some(2), Some(6), Some(8)];
+        assert!(trap_branch_indices(&instrs, &shifted, &code).is_empty());
+    }
+
+    #[test]
+    fn outline_traps_keeps_every_landing_1856() {
+        use synth_synthesis::Condition;
+        let enc = ArmEncoder::new_thumb2();
+        let ins = |op: ArmOp| ArmInstruction {
+            op,
+            source_line: None,
+        };
+        let mov = |rd| {
+            ins(ArmOp::Mov {
+                rd,
+                op2: Operand2::Reg(Reg::R1),
+            })
+        };
+        let cmp = || {
+            ins(ArmOp::Cmp {
+                rn: Reg::R0,
+                op2: Operand2::Reg(Reg::R12),
+            })
+        };
+        // 0: loop head (marker R5)   1: cmp   2: B<HS> +0   3: UDF #0
+        // 4: wide marker (R6)        5: cmp   6: B<LS> +0   7: UDF #1
+        // 8: B<NE> back to 0 (positional)   9: BX LR
+        let mut s = vec![
+            mov(Reg::R5),
+            cmp(),
+            ins(ArmOp::BCondOffset {
+                cond: Condition::HS,
+                offset: 0,
+            }),
+            ins(ArmOp::Udf { imm: 0 }),
+            ins(ArmOp::Movw {
+                rd: Reg::R6,
+                imm16: 0x1234,
+            }),
+            cmp(),
+            ins(ArmOp::BCondOffset {
+                cond: Condition::LS,
+                offset: 0,
+            }),
+            ins(ArmOp::Udf { imm: 1 }),
+        ];
+        let sizes: Vec<i64> = s
+            .iter()
+            .map(|i| enc.encode(&i.op).unwrap().len() as i64)
+            .collect();
+        let at8: i64 = sizes.iter().sum();
+        // Back to instruction 0: 0 = at8 + 4 + 2*off.
+        s.push(ins(ArmOp::BCondOffset {
+            cond: Condition::NE,
+            offset: ((0 - at8 - 4) / 2) as i32,
+        }));
+        s.push(ins(ArmOp::Bx { rm: Reg::LR }));
+
+        let out = outline_trap_guards(&s, false, &enc)
+            .unwrap()
+            .expect("two guards to outline");
+        let (resolved, _) = resolve_and_gate_thumb2_branches(out, false, &enc, false).unwrap();
+        let (pos, _) = island_walk(&resolved, &enc, false, &[]).unwrap();
+        let land = |i: usize| match resolved[i].op {
+            ArmOp::BCondOffset { offset, .. } | ArmOp::BOffset { offset } => {
+                pos[i] as i64 + 4 + 2 * offset as i64
+            }
+            ref op => panic!("not a branch: {op:?}"),
+        };
+        let index_at = |p: i64| {
+            (0..resolved.len())
+                .find(|&j| pos[j] as i64 == p && !matches!(resolved[j].op, ArmOp::Label { .. }))
+                .expect("lands on an instruction start")
+        };
+        let conds: Vec<(usize, Condition)> = resolved
+            .iter()
+            .enumerate()
+            .filter_map(|(i, x)| match x.op {
+                ArmOp::BCondOffset { cond, .. } => Some((i, cond)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            conds.iter().map(|c| c.1).collect::<Vec<_>>(),
+            vec![Condition::LO, Condition::HI, Condition::NE],
+            "both guards inverted, the loop branch untouched"
+        );
+        // Each guard reaches its own UDF, and both UDFs sit after the BX.
+        let bx = resolved
+            .iter()
+            .position(|x| matches!(x.op, ArmOp::Bx { .. }))
+            .unwrap();
+        for (k, (i, _)) in conds[..2].iter().enumerate() {
+            let t = index_at(land(*i));
+            assert!(t > bx, "trap {k} is out of line");
+            assert_eq!(resolved[t].op, ArmOp::Udf { imm: k as u8 });
+        }
+        // No UDF remains between the loop head and the return.
+        assert!(
+            !resolved[..bx]
+                .iter()
+                .any(|x| matches!(x.op, ArmOp::Udf { .. }))
+        );
+        // The back-edge still reaches the R5 marker at the loop head.
+        let head = index_at(land(conds[2].0));
+        assert!(matches!(resolved[head].op, ArmOp::Mov { rd: Reg::R5, .. }));
+    }
+
+    /// #1856 prototype: a branch that lands ON a guard's `UDF` (here, a
+    /// second skip that jumps straight to it) would lose its target when the
+    /// `UDF` moves, so the pass leaves the function unchanged.
+    #[test]
+    fn outline_traps_refuses_a_branch_onto_a_trap_1856() {
+        use synth_synthesis::Condition;
+        let enc = ArmEncoder::new_thumb2();
+        let ins = |op: ArmOp| ArmInstruction {
+            op,
+            source_line: None,
+        };
+        let s = vec![
+            ins(ArmOp::BCondOffset {
+                cond: Condition::EQ,
+                offset: 0, // 0 + 4 = byte 4: over the next B<c>, onto the UDF
+            }),
+            ins(ArmOp::BCondOffset {
+                cond: Condition::HS,
+                offset: 0,
+            }),
+            ins(ArmOp::Udf { imm: 0 }),
+            ins(ArmOp::Bx { rm: Reg::LR }),
+        ];
+        assert!(outline_trap_guards(&s, false, &enc).unwrap().is_none());
+    }
+
     #[test]
     fn test_island_never_inside_positional_guard_span_1830() {
         use synth_synthesis::Condition;

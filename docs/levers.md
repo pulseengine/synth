@@ -84,6 +84,7 @@ changes its behaviour, can change the compiled output.
 | `SYNTH_NO_LOCAL_PROMOTE` | default-on optimisation opt-out | yes |
 | `SYNTH_NO_NZCV_VERIFY` | default-on check opt-out | no, except that it lets through a stream the check would have refused |
 | `SYNTH_NO_STACK_FWD` | default-on optimisation opt-out | yes |
+| `SYNTH_OUTLINE_TRAPS` | opt-in experimental | yes |
 | `SYNTH_NZCV_SELFTEST_PLANT` | test-only plant (debug builds) | no (makes the check refuse) |
 | `SYNTH_OBJDUMP` | tool path | no |
 | `SYNTH_ORDEAL_DEADLINE_MS` | verification budget | no, except through fact-spec admission |
@@ -152,6 +153,34 @@ in the documents the entry cites, not on this page.
   because pool placement is part of that fixed point.
 - **Emitted bytes:** yes (Thumb-2 only; the placement logic is Thumb-2).
 - **Also documented:** `CHANGELOG.md`.
+
+### `SYNTH_OUTLINE_TRAPS`
+
+- **Read by:** `synth-backend`, `arm_backend::compile_wasm_to_arm`;
+  `synth-backend-riscv`, `trap_layout::enabled` (both selection runs in
+  `backend.rs`).
+- **Grammar:** presence (`var_os(..).is_some()`).
+- **Unset:** every inline trap guard keeps its shape, so the in-range path
+  takes a branch (ARM `B<c> +0; UDF`, RV32 `b<c> Lok; ebreak`) or a jump
+  (RV32 bounds guard `bltu ..., Lt; j Lok; Lt: ebreak`).
+- **Effect:** PROTOTYPE (#1856). Each guard's trap moves after the
+  function's last instruction (one per guard), so the in-range path falls
+  through a not-taken branch.
+  - **ARM:** ARMv7-M Thumb-2 only. The pass first turns every positional
+    branch of the function into a label branch; if any does not resolve to
+    one instruction start, the function is left unchanged. ARMv6-M and A32
+    are not rewritten.
+  - **RV32:** the bounds guard also loses its `j`. A guard whose trap might
+    land beyond B-type reach (+4094 B) stays inline.
+  - **AArch64:** not rewritten.
+- **Emitted bytes:** yes (ARM Thumb-2 and RV32).
+- **WCET:** the ARM bound prices a conditional branch whose emitted target is
+  a `UDF` as not taken (1 cycle instead of 4), in a function that has a
+  return. This holds with or without the lever: it also covers a branch to an
+  inline wasm `unreachable`. With the lever set, every outlined guard
+  qualifies. The soundness argument is on `wcet::trap_branch_pricing`.
+- **Also documented:** `outline_trap_guards` in `arm_backend.rs`, and
+  `synth-backend-riscv/src/trap_layout.rs`.
 
 ### `SYNTH_NO_CMP_SELECT_FUSE`
 
