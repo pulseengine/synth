@@ -1,8 +1,9 @@
 # v0.92.1 patch release scope: COMMENTS ONLY, no statistics.
 #
-# WHY A PATCH. Two results that were wrong without an error: accesses under
-# --native-pointer-abi when the code uses more than one stack pointer, and
-# stack depths from --emit-stack-depth that were too small.
+# WHY A PATCH. Three results that were wrong without an error: accesses under
+# --native-pointer-abi when the code uses more than one stack pointer, stack
+# depths from --emit-stack-depth that were too small, and computed start values
+# of globals.
 #
 # WHAT IT IS NOT. It moves no compliance envelope, adds no lowering and closes
 # no issue. The lanes planned for v0.93 stay there.

@@ -21,13 +21,14 @@ affected by the first fault. The second never changed the generated code.
   with `npa-second-stack-pointer`, do not use the old object.
 - **You size a stack from `--emit-stack-depth`:** read the figure again with 0.92.1.
 - **Your module has a global with a computed start value:** rebuild with 0.92.1. Compilers
-  rarely write such values; `wasm-tools print` shows more than one constant in the `global` line.
+  rarely write such values; `wasm-tools print` shows more than a single constant as the start
+  value in the `global` line.
 
 ### Evidence
 
 | Claim | Evidence | Record |
 |---|---|---|
-| Only one stack pointer was converted | `scripts/repro/multi_sp_707_differential.py` with address 0 unmapped: 12 releases from 0.12.0 to 0.92.0 were run and all fault; the releases in between were not run | RQ-93-MULTISP |
+| Only one stack pointer was converted | `scripts/repro/mem707_three_used_sp.wat`, run by `multi_sp_707_differential.py` with address 0 unmapped: 12 releases from 0.12.0 to 0.92.0 were run and all fault; the releases in between were not run | RQ-93-MULTISP |
 | The stack figure was too small | `stack_depth_ops_1341_oracle.rs`: 0.92.0 fails on 125 of 379 exports, 0.92.1 on none (2,401 runs) | RQ-93-STACKPEAK |
 | A computed start value was read wrong | a global starting at `1000 + 24` was stored as 1000 by all 13 releases tested, from 0.11.40 to 0.92.0 | RQ-93-MULTISP |
 
@@ -41,6 +42,8 @@ All figures come from emulation, not from hardware.
   (`npa-second-stack-pointer`). Before, accesses through that global went to the plain wasm
   address instead of `__synth_wasm_data` plus it. This includes modules that compiled since
   #707. (RQ-93-MULTISP)
+- A module with a mutable i32 global whose start value is not a single constant is refused with
+  this option (`npa-computed-global`). (RQ-93-MULTISP)
 - On relocatable ARM, `call_indirect` is refused with `--native-pointer-abi`, because the
   function table has no native placement yet. It works without that option. A call that no
   export can reach does not matter, because synth does not compile it. (RQ-93-NPACALLIND, #1868)
@@ -66,7 +69,8 @@ All figures come from emulation, not from hardware.
   stack pointer's start in code. A used stack pointer is refused as well if another, unused
   one starts higher, or starts at the same value and is declared later.
 - A counter or index that has the highest start value itself is converted as if it were the
-  stack pointer, as before.
+  stack pointer, as before. A constant between that start value and the end of memory may
+  become an address even where the code means a number, as before.
 - A data segment whose offset is computed or reads a global is still placed wrong or left out
   without an error, as before. Use a single constant as the offset.
 - Not caught: a global that starts at 0 or outside memory 0 and gets a memory address in

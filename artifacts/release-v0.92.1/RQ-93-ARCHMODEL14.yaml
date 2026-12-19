@@ -21,6 +21,6 @@ artifacts:
         manual:2027-03-31 the architecture model step is filed or performed for
         v0.92.1, not waived again.
       verified-by: >
-        DEFERRED, filed and not performed. The patch adds two refusals and
+        DEFERRED, filed and not performed. The patch adds refusals and
         corrects a reported figure; it adds no interface. This repository holds
         no AADL model.

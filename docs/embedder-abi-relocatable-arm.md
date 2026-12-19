@@ -1033,14 +1033,18 @@ static range that carries no relocation is a compiler defect, refused as
   counter that starts inside memory 0 beside a stack pointer is refused too
   (start it at 0 and set only values below the stack pointer's start in code),
   and so are a constant used only as an index and a stack pointer that is
-  not the converted one because another, unused one was chosen. v0.92.0 compiled such modules
-  without an error, and accesses through the other global went to the plain
-  wasm address instead of `__synth_wasm_data` plus it.
+  not the converted one because another, unused one was chosen. v0.92.0 compiled
+  such modules without an error, and accesses through the other global went to the
+  plain wasm address instead of `__synth_wasm_data` plus it.
+  A module with a mutable i32 global whose start value is not a single
+  `i32.const` is refused too (`npa-computed-global`).
   Not caught, so avoid them: a global that starts at 0 or outside memory 0 and
   gets a memory-0 address in code, by an offset or by setting it; a memory-0
   address in a global that is passed to the host, which receives the plain wasm
   address. A counter or an index that is itself the one chosen is converted as if
-  it were the stack pointer.
+  it were the stack pointer. A constant between the chosen global's start value
+  and the end of memory 0 may become an address even where the code means a
+  number.
 - **R2 (no data, no stack pointer: run-time values are native).** In a module
   with no memory-0 data segment and no stack-pointer global, there is no
   static region: a run-time value that reaches an address is a native pointer,

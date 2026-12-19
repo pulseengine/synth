@@ -2406,6 +2406,41 @@ fn eval_extended_const_i32_offset(ops: wasmparser::OperatorsReader<'_>) -> Optio
     }
 }
 
+/// The first mutable i32 global, by full index, that does not start with a lone
+/// `i32.const` (RQ-93-MULTISP). `--native-pointer-abi` treats constants from the
+/// stack pointer's start value upward as addresses, so it refuses such a module
+/// rather than derive that limit from a computed value.
+pub fn computed_mutable_i32_global(wasm: &[u8]) -> Result<Option<u32>> {
+    use wasmparser::{Operator, Parser, Payload, TypeRef, ValType};
+    let mut index = 0;
+    for payload in Parser::new(0).parse_all(wasm) {
+        match payload.context("Failed to parse WASM payload")? {
+            Payload::ImportSection(reader) => {
+                for import in reader.into_imports() {
+                    let import = import.context("Failed to parse import")?;
+                    index += u32::from(matches!(import.ty, TypeRef::Global(_)));
+                }
+            }
+            Payload::GlobalSection(reader) => {
+                for global in reader {
+                    let global = global.context("Failed to parse global")?;
+                    let mut ops = global.init_expr.get_operators_reader();
+                    let lone = matches!(
+                        (ops.read(), ops.read()),
+                        (Ok(Operator::I32Const { .. }), Ok(Operator::End))
+                    );
+                    if global.ty.mutable && global.ty.content_type == ValType::I32 && !lone {
+                        return Ok(Some(index));
+                    }
+                    index += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
 /// Evaluate a WHOLE constant expression: integer constants, the extended-const
 /// add/sub/mul over them, and `global.get` of a global whose value `global`
 /// knows. `None` for anything else. Reading only the first operator gave

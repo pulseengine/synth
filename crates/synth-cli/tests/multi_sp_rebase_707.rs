@@ -150,10 +150,7 @@ const NPA: &str = "--native-pointer-abi";
 #[test]
 fn a_second_global_that_starts_with_an_address_is_refused() {
     // (the globals, the one the message must name)
-    let computed = "(mut i32) (i32.add (i32.const 0) (i32.const 8192))";
-    let cases: [(&str, &[&str], u32); 6] = [
-        // Read as 0 when only the first operator counts, and so let through.
-        ("a computed start value", &[SP, computed], 0),
+    let cases: [(&str, &[&str], u32); 5] = [
         // Equal starts: the LAST one is converted, so the first is named.
         ("equal", &[SP, SP], 0),
         ("different", &[SP, SP_HIGH], 0),
@@ -290,5 +287,47 @@ fn a_counter_is_not_converted_in_place_of_an_unused_stack_pointer() {
             // The highest start value: v0.92.0 converted it too (documented).
             try_compile(&wat, &[NPA], "multisp_highest").expect(what);
         }
+    }
+}
+
+/// Constants from the stack pointer's start value upward become addresses, so a
+/// computed start value must not set that limit: v0.92.0 misread it and returned
+/// 10000 here, evaluating it would return an address. Refused instead.
+// rivet: verifies RQ-93-MULTISP
+#[test]
+fn a_computed_start_value_of_a_variable_is_refused() {
+    let f = "(func (export \"f\") (result i32) (i32.const 10000))";
+    for start in [
+        "(i32.add (i32.const 0) (i32.const 8192))",
+        "(i32.sub (i32.const 9000) (i32.const 808))",
+        "(global.get $base)",
+    ] {
+        for memories in ["(memory 1)", "(memory 1) (memory 1)"] {
+            let globals =
+                format!("(global $base i32 (i32.const 8192)) (global $c (mut i32) {start})");
+            let wat = format!("(module {memories} {globals} {f})");
+            let err = try_compile(&wat, &[NPA], "multisp_computed").expect_err(start);
+            assert!(err.contains("npa-computed-global"), "{start}: {err}");
+            assert!(err.contains("global 1 "), "{start}: {err}");
+        }
+    }
+    // A constant global may be computed: synth never converts it.
+    let wat = format!(
+        "(module (memory 1) (global $sp (mut i32) (i32.const 4096))
+           (global $k i32 (i32.add (i32.const 70000) (i32.const 8))) {f})"
+    );
+    try_compile(&wat, &[NPA], "multisp_computed_constant").expect("constant global");
+}
+
+/// The module of #707 whose three stack pointers are all used. v0.92.0 compiles
+/// it to code that faults in `multi_sp_707_differential.py`.
+// rivet: verifies RQ-93-MULTISP
+#[test]
+fn the_module_with_three_used_stack_pointers_is_refused() {
+    let wat =
+        std::fs::read_to_string(fixture().with_file_name("mem707_three_used_sp.wat")).unwrap();
+    for extra in [&[NPA][..], &[NPA, "--shadow-stack-size", "512"]] {
+        let err = try_compile(&wat, extra, "mem707_three_used").expect_err("refused");
+        assert!(err.contains("npa-second-stack-pointer"), "{err}");
     }
 }
