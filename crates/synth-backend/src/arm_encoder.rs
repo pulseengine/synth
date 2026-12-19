@@ -21,6 +21,11 @@ pub struct ArmEncoder {
 }
 
 impl ArmEncoder {
+    /// Whether [`Self::encode`] produces Thumb code.
+    pub(crate) fn is_thumb(&self) -> bool {
+        self.thumb_mode
+    }
+
     /// Create a new ARM encoder in ARM32 mode
     pub fn new_arm32() -> Self {
         Self {
