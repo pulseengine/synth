@@ -4332,10 +4332,13 @@ fn npa_multi_memory_plan(
 /// RQ-91-IMPGLOBAL: the returned index is the FULL wasm global index
 /// (`num_imported_globals` + the defined index) — the space every
 /// `global.get`/`global.set` names and the selector compares against.
+/// RQ-93-MULTISP: a candidate the code uses as a stack pointer (`used`) wins;
+/// otherwise the highest start value decides.
 fn identify_stack_pointer_global(
     globals: &[WasmGlobal],
     num_imported_globals: u32,
     linmem_bytes: u32,
+    used: impl Fn(u32, i32) -> bool,
 ) -> Option<(u32, i32)> {
     globals
         .iter()
@@ -4347,7 +4350,57 @@ fn identify_stack_pointer_global(
             _ => None,
         })
         .filter(|&(_, v)| v > 0 && (v as u32) <= linmem_bytes)
-        .max_by_key(|&(_, v)| v)
+        .max_by_key(|&(i, v)| (used(i, v), v))
+}
+
+/// RQ-93-MULTISP: `--native-pointer-abi` converts ONE stack-pointer global to a
+/// native pointer and back. Refuse a module with another global that starts with
+/// a memory-0 address: its accesses would land near address 0.
+fn refuse_second_address_global<'a>(
+    prov: &synth_core::npa_multi_memory::Provenance,
+    globals: &[WasmGlobal],
+    num_imported_globals: u32,
+    stack_pointer: Option<(u32, i32)>,
+    memory0_bytes: u32,
+    func_ops: impl Iterator<Item = &'a [WasmOp]>,
+) -> Result<()> {
+    use synth_core::npa_multi_memory::{NpaGlobal, second_address_global};
+    let shapes: Vec<NpaGlobal> = globals
+        .iter()
+        .map(|g| NpaGlobal {
+            index: num_imported_globals + g.index,
+            mutable: g.mutable,
+            init_i32: match g.init {
+                Some(GlobalInit::I32(v)) => Some(v),
+                _ => None,
+            },
+        })
+        .collect();
+    let picked = stack_pointer.map(|(i, _)| i);
+    if let Some((index, why)) =
+        second_address_global(prov, &shapes, picked, memory0_bytes, func_ops)
+    {
+        let Some((pick, top)) = stack_pointer else {
+            anyhow::bail!(
+                "npa-second-stack-pointer: --native-pointer-abi refused. Global {index} is \
+                 {why}, so it may be a memory address, but synth found no stack pointer to \
+                 convert to a native pointer (it looks for one only when the module declares \
+                 its own memory 0). Accesses through global {index} would go to the plain wasm \
+                 address, near address 0. No object is written. Compile without \
+                 --native-pointer-abi."
+            );
+        };
+        anyhow::bail!(
+            "npa-second-stack-pointer: --native-pointer-abi refused. Global {index} is {why}, \
+             so it may be a memory address. This mode converts only one stack pointer to a \
+             native pointer (global {pick} here); accesses through global {index} would go to \
+             the plain wasm address, near address 0. No object is written. If global {index} \
+             never holds an address, start it at 0 and set only values below {top} in code. \
+             Otherwise compile without --native-pointer-abi, or use a module whose code uses \
+             one stack pointer."
+        );
+    }
+    Ok(())
 }
 
 /// RQ-91-IMPGLOBAL: per-global slot widths (#643) indexed by global index —
@@ -6232,6 +6285,7 @@ fn compile_all_exports(
                 &module.globals,
                 module.imported_global_slot_bytes.len() as u32,
                 linmem_bytes,
+                |g, v| matches!(&npa_prov, Some(Ok(p)) if p.is_used_stack_pointer(g, v)),
             ),
         };
         // #643: per-global slot widths (4 = i32/f32, 8 = i64/f64, 16 = v128),
@@ -7030,6 +7084,14 @@ fn compile_all_exports(
             .filter(|f| f.unsupported.is_none())
             .map(|f| (f.index, f.ops.as_slice()))
             .collect();
+        refuse_second_address_global(
+            prov,
+            &all_globals,
+            num_imported_globals,
+            config.stack_pointer_global,
+            memory0_decl.as_ref().map_or(0, |m| m.initial_bytes()),
+            func_ops.values().copied(),
+        )?;
         npa_m0_plan = prov
             .memory0_plan(&synth_core::npa_multi_memory::Memory0Inputs {
                 func_ops: &func_ops,
@@ -9092,8 +9154,7 @@ struct NativeGlobalsLayout {
     /// MUTABLE i32 global whose init == sp_init (the same predicate
     /// `identify_stack_pointer_global` selects on, kept here because `globals`
     /// above threw the mutability flag away). A single-SP module has one entry;
-    /// a `meld fuse --memory shared` multi-provider node has one per fused
-    /// component, all aliasing the one reservation. Computed from the decoded
+    /// more only when no code names the others (RQ-93-MULTISP). Computed from the decoded
     /// globals so an IMMUTABLE constant that merely coincides with sp_init is
     /// NEVER re-based.
     sp_alias_indices: Vec<u32>,
@@ -9928,13 +9989,10 @@ fn build_relocatable_elf(
             // Re-base the shadow-stack global slot(s): every MUTABLE global whose
             // init == sp_init (`ng.sp_alias_indices`, the same predicate
             // `identify_stack_pointer_global` selects on — an immutable constant
-            // that merely coincides with sp_init is never touched). #707: a
-            // multi-provider meld-fused shared-memory node (`meld fuse --memory
-            // shared`) carries one `__stack_pointer` global PER fused component,
-            // all initialized to the same sp_init — they alias the ONE shadow-stack
-            // reservation, so re-basing the whole equivalence class to the shrunk
-            // top `budget` is correct (they point into the same stack). A single-SP
-            // module (the common case) has exactly one member, so this is
+            // that merely coincides with sp_init is never touched). #707: several
+            // globals can start at sp_init; a module whose code names more than one
+            // was refused earlier (RQ-93-MULTISP), and the unnamed slots move too.
+            // A single-SP module (the common case) has exactly one member, so this is
             // byte-identical to the pre-#707 behaviour there. Only an EMPTY set is a
             // real failure (no mutable global carries the SP init) — refuse honestly.
             if ng.sp_alias_indices.is_empty() {
@@ -9946,8 +10004,7 @@ fn build_relocatable_elf(
             if ng.sp_alias_indices.len() > 1 {
                 info!(
                     "Native-pointer shadow-stack shrink (#707): re-basing {} aliased \
-                     __stack_pointer globals (all init == sp_init {sp}) to budget {budget} — a \
-                     multi-provider shared-memory fused node shares one reservation.",
+                     __stack_pointer globals (all init == sp_init {sp}) to budget {budget}.",
                     ng.sp_alias_indices.len(),
                 );
             }
@@ -15215,11 +15272,11 @@ mod tests {
         assert_eq!(global_slot_widths(&[4, 8], &globals), vec![4, 8, 4, 8]);
         assert_eq!(global_slot_widths(&[], &globals), vec![4, 8]);
         assert_eq!(
-            identify_stack_pointer_global(&globals, 2, 65536),
+            identify_stack_pointer_global(&globals, 2, 65536, |_, _| false),
             Some((2, 42))
         );
         assert_eq!(
-            identify_stack_pointer_global(&globals, 0, 65536),
+            identify_stack_pointer_global(&globals, 0, 65536, |_, _| false),
             Some((0, 42))
         );
     }

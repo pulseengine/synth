@@ -1,22 +1,15 @@
 #!/usr/bin/env python3
 # ci-status: wired
 # ci-checks: emulations >= 13
-"""#707 multi-provider shared-memory fused node: N `__stack_pointer` globals all
-init == sp_init, co-rebased by `--shadow-stack-size`.
+"""#707: `--shadow-stack-size` moves every stack-pointer slot that starts at the
+old stack top, and the code still reaches the reservation.
 
-A `meld fuse --memory shared` node keeps each fused component's own
-`__stack_pointer` global, so the module carries N mutable i32 globals ALL
-initialized to the same stack top. `--shadow-stack-size B` used to REFUSE (could
-not pick a unique SP global); #707 re-bases the whole equivalence class to B
-(they alias the one shared reservation).
-
-This differential validates the co-rebase is runtime-correct: each of the three
-exports f0/f1/f2 does an independent shadow-stack roundtrip through its OWN SP
-global (sp0/sp1/sp2). After the shrink every SP slot inits to B, each roundtrip
-must (a) return its input v (the store landed at the re-based frame and read
-back) and (b) restore its own SP slot to B on return. Run each export on a fresh
-instance — exactly wasmtime's per-call semantics — so the three aliasing stacks
-never overlap in time.
+The reservation `__synth_wasm_data` is linked at a NONZERO address and nothing is
+mapped near address 0, so an access that uses a plain wasm address faults. (Until
+v0.92.0 this script mapped memory at 0, which hid exactly that.) The three
+exports each do a stack roundtrip through $sp1 on a fresh instance: the value
+must come back, the frame must lie inside the reservation, and all three slots
+must hold the budget B afterwards.
 
 Compile (co-rebased):
   synth compile scripts/repro/mem707_multi_sp.wat -o /tmp/mem707.o \
@@ -29,7 +22,7 @@ import struct
 import sys
 
 from elftools.elf.elffile import ELFFile
-from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB
+from unicorn import Uc, UcError, UC_ARCH_ARM, UC_MODE_THUMB
 from unicorn.arm_const import (
     UC_ARM_REG_R0,
     UC_ARM_REG_R11,
@@ -43,9 +36,9 @@ ELF = sys.argv[1] if len(sys.argv) > 1 else "/tmp/mem707.o"
 EXP_SP = int(sys.argv[2]) if len(sys.argv) > 2 else 512
 ABS32 = 2
 
-# Native-pointer derefs are absolute (R11 = 0). Map a LOW page at 0 to cover the
-# shadow-stack reservation [0, B) the frames live in, plus the usual code/data.
-LOW, CODE, DATA = 0x0, 0x10000, 0x40000
+# Native-pointer derefs are absolute (R11 = 0). The reservation (.bss) gets its
+# own region; address 0 and everything below CODE stay UNMAPPED on purpose.
+CODE, DATA, BSS = 0x10000, 0x40000, 0x80000
 MAPSZ = 0x10000
 
 e = ELFFile(open(ELF, "rb"))
@@ -63,12 +56,12 @@ for r in e.get_section_by_name(".rel.text").iter_relocations():
         continue
     sym = symtab.get_symbol(r["r_info_sym"])
     shndx = sym["st_shndx"]
-    base = DATA if secname_by_idx.get(shndx) == ".data" else CODE
+    base = {".data": DATA, ".bss": BSS, ".text": CODE}[secname_by_idx[shndx]]
     (add,) = struct.unpack_from("<I", text, r["r_offset"])
     struct.pack_into("<I", text, r["r_offset"], (base + sym["st_value"] + add) & 0xFFFFFFFF)
 
 mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
-for base in (LOW, CODE, DATA):
+for base in (CODE, DATA, BSS):
     mu.mem_map(base, MAPSZ)
 mu.mem_write(CODE, bytes(text))
 
@@ -76,34 +69,46 @@ RET = CODE + 0xFFF0
 mu.mem_write(RET, b"\x00\xbf\x00\xbf")
 
 GLOBALS = DATA + syms["__synth_globals"]
+RESERVED = e.get_section_by_name(".bss")["sh_size"]
 ok = True
-for fn, slot in (("f0", 0), ("f1", 1), ("f2", 2)):
+for fn in ("f0", "f1", "f2"):
     entry = CODE + syms[fn]
     for v in (7, -123456, 0x7FFFFFFF, 0):
-        # Fresh instance per call: re-init the .data global slots + zero the LOW
+        # Fresh instance per call: re-init the .data global slots + zero the
         # reservation, exactly as wasmtime instantiates fresh each invocation.
         mu.mem_write(DATA, bytes(data))
-        mu.mem_write(LOW, b"\x00" * MAPSZ)
+        mu.mem_write(BSS, b"\x00" * MAPSZ)
         mu.reg_write(UC_ARM_REG_R0, v & 0xFFFFFFFF)
         mu.reg_write(UC_ARM_REG_R11, 0)  # native deref base = 0
         mu.reg_write(UC_ARM_REG_SP, DATA + 0x8000)  # a real machine SP pad
         mu.reg_write(UC_ARM_REG_LR, RET | 1)
-        mu.emu_start(entry | 1, RET, timeout=5_000_000)
+        fault = ""
+        try:
+            mu.emu_start(entry | 1, RET, timeout=5_000_000)
+        except UcError as err:
+            fault = f" FAULT {err}"
         got = mu.reg_read(UC_ARM_REG_R0)
         exp = v & 0xFFFFFFFF
-        sp_slot = struct.unpack("<i", mu.mem_read(GLOBALS + slot * 4, 4))[0]
-        ok_run = got == exp and sp_slot == EXP_SP
+        slots = struct.unpack("<3i", mu.mem_read(GLOBALS, 12))
+        frame = struct.unpack("<I", mu.mem_read(BSS + EXP_SP - 16, 4))[0]
+        ok_run = (
+            not fault
+            and got == exp
+            and frame == exp
+            and EXP_SP <= RESERVED
+            and slots == (EXP_SP,) * 3
+        )
         ok &= ok_run
         print(
-            f"{fn}({v}) = {got:#x} (expect {exp:#x}), sp{slot} slot after = "
-            f"{sp_slot} (expect {EXP_SP})  {'OK' if ok_run else 'MISMATCH'}"
+            f"{fn}({v}) = {got:#x} (expect {exp:#x}), slots after = "
+            f"{slots} (expect {EXP_SP}){fault}  {'OK' if ok_run else 'MISMATCH'}"
         )
 
 # The immutable `$konst` (slot 3) coincides with sp_init but is NOT a stack
 # pointer — the shrink must leave it at its original 4096, and getk() must
 # still return 4096 (re-basing it would corrupt a program constant).
 mu.mem_write(DATA, bytes(data))
-mu.mem_write(LOW, b"\x00" * MAPSZ)
+mu.mem_write(BSS, b"\x00" * MAPSZ)
 mu.reg_write(UC_ARM_REG_R11, 0)
 mu.reg_write(UC_ARM_REG_SP, DATA + 0x8000)
 mu.reg_write(UC_ARM_REG_LR, RET | 1)

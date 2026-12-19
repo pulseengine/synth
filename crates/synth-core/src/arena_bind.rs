@@ -161,10 +161,13 @@ fn scan(wasm: &[u8]) -> Result<Scan> {
                 for global in reader {
                     let global = global.context("parse global (#418)")?;
                     s.defined_globals += 1;
-                    // i32.const inits mark the static layout (SP top,
+                    // i32 constant inits mark the static layout (SP top,
                     // __heap_base/__data_end) — mirror the used-extent rule.
-                    let mut ops = global.init_expr.get_operators_reader();
-                    if let Ok(wasmparser::Operator::I32Const { value }) = ops.read()
+                    if let Some(crate::wasm_decoder::GlobalInit::I32(value)) =
+                        crate::wasm_decoder::eval_const_expr(
+                            global.init_expr.get_operators_reader(),
+                            |_| None,
+                        )
                         && value > 0
                     {
                         s.global_inits.push(value as u32);

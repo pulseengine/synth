@@ -268,6 +268,23 @@ artifacts:
       why: "0.91.0 indexed the nop-free decoded stream with a raw pc, so a later same-width access could lose its guard (fixed by #1850); neither 0.91.0 nor 0.92.0 reads `op`, so the key is checked by width alone"
       partner: "loom: nop-function exclusion kept in v1 lists; schema v2 choice is loom's owner card 20261217T131442-897c94"
 
+  - id: RQ-93-MULTISP
+    type: system-req
+    status: draft
+    title: "--native-pointer-abi refuses a module with a second global that starts with a memory-0 address"
+    description: >
+      `synth compile --relocatable --native-pointer-abi` shall refuse a module, writing no object, when a compiled function names an i32 global other than the converted stack pointer that is mutable and starts inside memory 0, or that may be used as a memory-0 address without starting at 0 or outside memory 0; a global that provably addresses only a memory k > 0 is exempt. The converted stack pointer shall be one the code names when there is one, whatever the order and start values of the others. A start value given as a constant expression shall be evaluated whole. The refusal shall hold with and without `--shadow-stack-size`.
+    tags: [native-pointer, soundness, line-verify, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      why: "up to 0.92.0 only one global gets the `__synth_wasm_data` base; accesses through every other one went to the plain wasm address, with exit 0. The #707 differential mapped memory at address 0 and so could not see it"
+
   - id: RQ-93-STACKPEAK
     type: system-req
     status: draft

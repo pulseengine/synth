@@ -1023,6 +1023,24 @@ static range that carries no relocation is a compiler defect, refused as
   an index, or keeping the walked object in one segment that also covers its
   end, keeps it compiling. Memory k is not split, so the rule is memory 0's
   only.
+- **One stack pointer (RQ-93-MULTISP).** The mode converts exactly one
+  stack-pointer global, a mutable i32 global that starts inside memory 0. If
+  several exist, it is one the code uses as a stack pointer: it starts at a
+  multiple of 16, a function lowers it by a multiple of 16, and it addresses
+  memory 0. Among equals, and if none qualifies, the highest start value decides.
+  A module is refused (`npa-second-stack-pointer`) when its code names another
+  mutable i32 global that starts inside memory 0, or may use a constant that
+  lies inside memory 0 as a memory-0 address. The rule is strict: a plain
+  counter that starts inside memory 0 beside a stack pointer is refused too
+  (start it at 0 and set only values below the stack pointer's start in code),
+  and so is a constant used only as an index. v0.92.0 compiled such modules
+  without an error, and accesses through the other global went to the plain
+  wasm address instead of `__synth_wasm_data` plus it.
+  Not caught, so avoid them: a global that starts at 0 or outside memory 0 and
+  gets a memory-0 address in code, by an offset or by setting it; a memory-0
+  address in a global that is passed to the host, which receives the plain wasm
+  address. A module whose only such variable is a plain counter has it converted
+  as if it were the stack pointer.
 - **R2 (no data, no stack pointer: run-time values are native).** In a module
   with no memory-0 data segment and no stack-pointer global, there is no
   static region: a run-time value that reaches an address is a native pointer,

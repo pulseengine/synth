@@ -329,6 +329,8 @@ impl Graph {
 /// The analysis result.
 pub struct Provenance {
     graph: Graph,
+    /// Globals some function lowers by a multiple of 16, as a prologue does.
+    lowered: std::collections::HashSet<u32>,
 }
 
 /// Where a value may be dereferenced.
@@ -416,7 +418,11 @@ impl Provenance {
             g.m0.realloc_old_ptr.extend(add);
         }
         g.propagate();
-        Ok(Provenance { graph: g })
+        let lowered = m.funcs.iter().flat_map(|f| lowered_globals(f.ops));
+        Ok(Provenance {
+            graph: g,
+            lowered: lowered.collect(),
+        })
     }
 
     /// Reach of the `i32.const` at `(func, op)`, with its value.
@@ -452,6 +458,14 @@ impl Provenance {
             .iter()
             .map(|(w, n)| (w.clone(), Reach(self.graph.taint[*n])))
             .collect()
+    }
+
+    /// Whether the code uses global `g`, which starts at `init`, as memory 0's
+    /// stack pointer: it starts 16-aligned, some function lowers it by a
+    /// multiple of 16, and it may be a memory-0 address. A counter that fails
+    /// this is never converted in place of the highest start value.
+    pub fn is_used_stack_pointer(&self, g: u32, init: i32) -> bool {
+        init % 16 == 0 && self.lowered.contains(&g) && self.global(g).memory0()
     }
 
     /// Reach of global `g` (no node ⇒ never read or written ⇒ no reach).
@@ -1126,12 +1140,126 @@ fn walk(
     Ok(())
 }
 
+/// The globals `ops` sets to their own value minus a multiple of 16, in
+/// straight-line code. Any operation this does not follow forgets everything.
+fn lowered_globals(ops: &[WasmOp]) -> std::collections::HashSet<u32> {
+    #[derive(Clone, Copy)]
+    enum V {
+        Const(i32),
+        Global(u32, i32),
+    }
+    let mut out = std::collections::HashSet::new();
+    let mut stack: Vec<Option<V>> = Vec::new();
+    let mut locals: HashMap<u32, V> = HashMap::new();
+    let store = |locals: &mut HashMap<u32, V>, l: u32, v: Option<V>| match v {
+        Some(v) => locals.insert(l, v),
+        None => locals.remove(&l),
+    };
+    for op in ops {
+        match op {
+            WasmOp::I32Const(c) => stack.push(Some(V::Const(*c))),
+            WasmOp::GlobalGet(g) => stack.push(Some(V::Global(*g, 0))),
+            WasmOp::LocalGet(l) => stack.push(locals.get(l).copied()),
+            WasmOp::LocalSet(l) => {
+                let v = stack.pop().flatten();
+                store(&mut locals, *l, v);
+            }
+            WasmOp::LocalTee(l) => {
+                let v = stack.last().copied().flatten();
+                store(&mut locals, *l, v);
+            }
+            WasmOp::I32Add | WasmOp::I32Sub => {
+                let (b, a) = (stack.pop().flatten(), stack.pop().flatten());
+                stack.push(match (a, b) {
+                    (Some(V::Global(g, d)), Some(V::Const(c))) => {
+                        let c = if matches!(op, WasmOp::I32Sub) {
+                            c.wrapping_neg()
+                        } else {
+                            c
+                        };
+                        Some(V::Global(g, d.wrapping_add(c)))
+                    }
+                    _ => None,
+                });
+            }
+            WasmOp::GlobalSet(g) => {
+                if let Some(V::Global(from, d)) = stack.pop().flatten()
+                    && from == *g
+                    && d < 0
+                    && d % 16 == 0
+                {
+                    out.insert(*g);
+                }
+                stack.clear();
+                locals.clear();
+            }
+            _ => {
+                stack.clear();
+                locals.clear();
+            }
+        }
+    }
+    out
+}
+
 /// A module global as the stack-pointer pick sees it.
 pub struct NpaGlobal {
     pub index: u32,
     pub mutable: bool,
     /// `Some(v)` for an `i32.const v` initializer.
     pub init_i32: Option<i32>,
+}
+
+/// Under `--native-pointer-abi` exactly one global is converted between a wasm
+/// address and a native pointer: the stack pointer `picked`. Any OTHER global
+/// that starts out holding a memory-0 address would be dereferenced as that
+/// plain number, near address 0 instead of at `__synth_wasm_data`. Returns the
+/// first such global a compiled function names, with why it counts.
+///
+/// Fails closed. A mutable i32 global that starts inside memory 0 has the shape
+/// of a stack pointer, so it counts unless its value provably only addresses a
+/// memory k > 0. A constant, or a global whose start value is not a plain
+/// constant, counts when it may be used as a memory-0 address.
+pub fn second_address_global<'a>(
+    prov: &Provenance,
+    globals: &[NpaGlobal],
+    picked: Option<u32>,
+    memory0_bytes: u32,
+    func_ops: impl Iterator<Item = &'a [WasmOp]>,
+) -> Option<(u32, String)> {
+    let named: std::collections::HashSet<u32> = func_ops
+        .flatten()
+        .filter_map(|op| match op {
+            WasmOp::GlobalGet(i) | WasmOp::GlobalSet(i) => Some(*i),
+            _ => None,
+        })
+        .collect();
+    globals
+        .iter()
+        .filter(|g| Some(g.index) != picked && named.contains(&g.index))
+        .find_map(|g| {
+            let reach = prov.global(g.index);
+            let only_memory_k = !reach.memory0() && !reach.memories_k().is_empty();
+            match g.init_i32 {
+                // 0 is "no address yet"; a value outside memory 0 is native.
+                Some(v) if v <= 0 || v as u32 > memory0_bytes => None,
+                Some(_) if only_memory_k => None,
+                Some(v) if g.mutable => Some((
+                    g.index,
+                    format!("a variable that starts at {v}, inside memory 0"),
+                )),
+                Some(v) if reach.memory0() => Some((
+                    g.index,
+                    format!("a constant {v} that may be used as an address in memory 0"),
+                )),
+                None if reach.memory0() => Some((
+                    g.index,
+                    "used as an address in memory 0, with a start value synth does not know"
+                        .to_string(),
+                )),
+                _ => None,
+            }
+        })
 }
 
 /// The per-memory layering decision for one module.
@@ -1170,8 +1298,8 @@ pub fn plan(
         }
     }
     // The identify_stack_pointer_global rule (mutable, i32 init in
-    // (0, memory-0 bytes], largest init wins), restricted to globals whose
-    // value never reaches a memory-k address.
+    // (0, memory-0 bytes], one the code names first, then the largest init),
+    // restricted to globals whose value never reaches a memory-k address.
     let mut candidates: Vec<(u32, i32)> = Vec::new();
     for gl in globals.iter().filter(|g| g.mutable) {
         let Some(v) = gl.init_i32 else { continue };
@@ -1197,7 +1325,9 @@ pub fn plan(
             out.excluded_stack_pointers.push((gl.index, v, k));
         }
     }
-    out.stack_pointer_global = candidates.into_iter().max_by_key(|&(_, v)| v);
+    out.stack_pointer_global = candidates
+        .into_iter()
+        .max_by_key(|&(i, v)| (prov.is_used_stack_pointer(i, v), v));
     let Some((sp_idx, sp_init)) = out.stack_pointer_global else {
         // No stack-pointer rewrite: rule (1) never fires, and the #1568
         // local plan relocates only locals read exclusively as MEMORY-0
@@ -2947,6 +3077,60 @@ mod tests {
         let (c, r) = p.const_at(0, 1).unwrap();
         assert_eq!(c, 0x2000);
         assert_eq!(r.memories_k(), vec![1]);
+    }
+
+    // rivet: verifies RQ-93-MULTISP
+    #[test]
+    fn only_a_global_lowered_by_multiples_of_16_is_a_used_stack_pointer() {
+        let prologue = [
+            GlobalGet(1),
+            I32Const(16),
+            I32Sub,
+            LocalTee(0),
+            GlobalSet(1),
+            LocalGet(0),
+            LD.clone(),
+            End,
+        ];
+        // The same through locals, as an unoptimised build writes it.
+        let unoptimised = [
+            GlobalGet(1),
+            LocalSet(0),
+            I32Const(-32),
+            LocalSet(1),
+            LocalGet(0),
+            LocalGet(1),
+            I32Add,
+            LocalSet(2),
+            LocalGet(2),
+            GlobalSet(1),
+            End,
+        ];
+        let up = [GlobalGet(1), I32Const(16), I32Add, GlobalSet(1), End];
+        let by_one = [GlobalGet(1), I32Const(1), I32Sub, GlobalSet(1), End];
+        let other = [GlobalGet(0), I32Const(16), I32Sub, GlobalSet(1), End];
+        let branch = [GlobalGet(1), I32Const(16), I32Sub, Nop, GlobalSet(1), End];
+        assert!(lowered_globals(&prologue).contains(&1));
+        assert!(lowered_globals(&unoptimised).contains(&1));
+        for ops in [&up[..], &by_one, &other, &branch] {
+            assert!(lowered_globals(ops).is_empty(), "{ops:?}");
+        }
+        let m = module(
+            vec![NpaFunc {
+                index: 0,
+                ops: &prologue,
+                block_arity: &[],
+                param_count: 0,
+                result_count: 1,
+                exported: false,
+            }],
+            &[0],
+            &[1],
+        );
+        let p = Provenance::analyze(&m).unwrap();
+        assert!(p.is_used_stack_pointer(1, 4096));
+        assert!(!p.is_used_stack_pointer(1, 4097), "not 16-aligned");
+        assert!(!p.is_used_stack_pointer(0, 4096), "never lowered");
     }
 
     #[test]
