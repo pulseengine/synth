@@ -408,6 +408,9 @@ start function at instantiation.
   dispatch table, and synth does not detect that on this path. (The
   self-contained path DECLINES this very collision, #717; the host-linked
   path inherits it as the embedder's layout responsibility.)
+  `call_indirect` is not supported with `--native-pointer-abi` on this path
+  yet: under that ABI the funcref table has no native placement, so a
+  function containing one is refused (RQ-93-NPACALLIND).
 - **Extra linear memories (k > 0):** addressed via their own
   `__synth_wasm_data_<k>` region symbol, which the linker/embedder places —
   R10/R11 are memory-0-only (`main.rs:3617-3627`, VCR-MEM-002 #406). A

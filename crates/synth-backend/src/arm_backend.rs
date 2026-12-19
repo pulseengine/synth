@@ -3124,6 +3124,21 @@ fn finish_allocated_stream(
         };
         let hi = u64::from(config.linear_memory_bytes).max(data_end);
         npa_stream_validate(&arm_instrs, u64::from(lo), hi)?;
+        // RQ-93-NPACALLIND: `call_indirect` is not supported with
+        // `--native-pointer-abi` on the host-linked path yet. Checked on the
+        // emitted stream, so it covers both selectors and both ISAs.
+        if let Some(i) = arm_instrs
+            .iter()
+            .position(|ins| matches!(ins.op, ArmOp::CallIndirect { .. }))
+        {
+            return Err(format!(
+                "call_indirect is not supported with --native-pointer-abi on the \
+                 host-linked (--relocatable) path yet: under this ABI the funcref \
+                 table has no native placement (RQ-93-NPACALLIND) — refusing the \
+                 function (instruction {i}, wasm op {:?})",
+                arm_instrs[i].source_line
+            ));
+        }
     }
 
     // VCR-RA-003 (epic #242): UNCONDITIONAL per-compilation register-allocation
