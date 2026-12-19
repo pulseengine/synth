@@ -194,13 +194,16 @@ jobs:
           python3 scripts/oracle_evidence.py "$ORACLE_EVIDENCE_JSONL" --min-oracles 1
 
   # Opens or updates the tracking issue when either macOS job is red or never
-  # ran. `always()` so it still runs when a needed job failed or was cancelled;
-  # a runner no-show reports as `cancelled`, so both results count. Every value
+  # ran. `always()` so it still runs when a needed job failed or was cancelled.
+  # Any result other than `success` counts: a hosted runner that never shows up
+  # can reach `needs.<job>.result` as `abandoned`, not `cancelled`
+  # (rules_rocq_rust run 49656502706). Neither needed job has an `if:`, so
+  # neither is skipped on purpose. Every value
   # reaches the script through `env:`, never as `${{ }}` inside `run:`.
   report:
     name: macOS red or no-show -> tracking issue
     needs: [aarch64-native-matrix, macho-host-link-native]
-    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    if: always() && (needs.aarch64-native-matrix.result != 'success' || needs.macho-host-link-native.result != 'success')
     # Hosted, not self-hosted: the self-hosted pool has no `gh`.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -252,6 +255,7 @@ jobs:
                 else
                   verdict="CANCELLED part-way ($steps steps listed)"
                 fi ;;
+              abandoned) verdict="NO-SHOW (abandoned: no runner picked it up)" ;;
               *) verdict="$3" ;;
             esac
             printf -- '- `%s` (%s): **%s**, steps run: %s\n' "$1" "$2" "$verdict" "$steps"
