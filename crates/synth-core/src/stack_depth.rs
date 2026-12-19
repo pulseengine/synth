@@ -3,8 +3,8 @@
 //!
 //! These live in synth-core for the same reason `WcetIntermediate` does —
 //! `CompiledFunction` carries one, and synth-core cannot depend on the
-//! backend. The ANALYSIS (which needs `ArmInstruction` and the tripwired
-//! `may_move_sp` enumeration) stays in `synth_backend::stack_depth`.
+//! backend. The ANALYSIS (which needs the encoder) stays in
+//! `synth_backend::stack_depth`.
 //!
 //! The composition rule is a MAX over the call tree, not a trip-weighted
 //! sum: a callee invoked 1000 times in a loop costs 1000x the cycles and

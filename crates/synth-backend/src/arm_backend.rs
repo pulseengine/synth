@@ -244,9 +244,9 @@ impl Backend for ArmBackend {
         // final stream. Unconditional and cheap (one linear walk); the CLI
         // decides whether to report it. It is NOT gated on the WCET decline —
         // a data-dependent loop is WCET-unbounded and stack-bounded.
-        let stack_frame = final_instrs
-            .as_ref()
-            .map(|instrs| crate::stack_depth::analyze_function(name, instrs));
+        let stack_frame = final_instrs.as_ref().map(|instrs| {
+            crate::stack_depth::analyze_function(name, instrs, &stream_encoder(config))
+        });
         let wcet = final_instrs.map(|instrs| {
             let hints = config
                 .wcet_hints
@@ -824,6 +824,16 @@ fn emit_literal_pool(
         code[hw2_off + 1] = hw2_bytes[1];
     }
     Ok(branch_len)
+}
+
+/// The encoder that writes this target's `.text`. The stack-depth walk reads
+/// the same encoder's bytes, so both take it from here.
+fn stream_encoder(config: &CompileConfig) -> ArmEncoder {
+    match config.target.isa {
+        IsaVariant::Thumb => ArmEncoder::new_armv6m(),
+        IsaVariant::Thumb2 => ArmEncoder::new_thumb2_with_fpu(config.target.fpu),
+        _ => ArmEncoder::new_arm32(),
+    }
 }
 
 fn compile_wasm_to_arm(
@@ -2225,13 +2235,7 @@ fn compile_wasm_to_arm(
     // Encode to binary — use Thumb-2 for Cortex-M targets
     let use_thumb2 = matches!(config.target.isa, IsaVariant::Thumb2 | IsaVariant::Thumb);
 
-    let encoder = if armv6m {
-        ArmEncoder::new_armv6m()
-    } else if use_thumb2 {
-        ArmEncoder::new_thumb2_with_fpu(config.target.fpu)
-    } else {
-        ArmEncoder::new_arm32()
-    };
+    let encoder = stream_encoder(config);
 
     // RQ-72-ISLANDS (#345): the documented opt-out. With islands disabled the
     // pool is emitted exactly where it always was — one block at the end — so

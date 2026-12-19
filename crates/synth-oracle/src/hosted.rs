@@ -199,6 +199,8 @@ struct Shared {
     frames: Vec<Frame>,
     /// Internal calls checked on return, over the image's lifetime.
     internal_returns: usize,
+    /// The lowest SP seen at an instruction of `.text` during this call.
+    low_sp: u64,
 }
 
 /// One internal call in progress: where it returns, SP at its entry, and the
@@ -216,6 +218,8 @@ pub struct HostedRun {
     pub outcome: EmuOutcome,
     /// Every host call the machine code made during this call, in order.
     pub calls: Vec<HostCall>,
+    /// Bytes below the entry SP the call reached, over its whole call tree.
+    pub peak_stack: u64,
 }
 
 /// A linked, mapped object. Linear memory persists across [`Hosted::call`]s.
@@ -658,6 +662,7 @@ impl Hosted {
                 };
                 let sp = rd(u, RegisterARM::SP as i32);
                 let mut s = sh.borrow_mut();
+                s.low_sp = s.low_sp.min(sp);
                 if let Some(f) = s.frames.pop_if(|f| f.ret == addr && f.sp == sp) {
                     s.internal_returns += 1;
                     let now = callee_saved(u);
@@ -845,16 +850,19 @@ impl Hosted {
         )?;
         *self.hit.borrow_mut() = None;
         self.shared.borrow_mut().frames.clear();
+        self.shared.borrow_mut().low_sp = STACK_TOP;
         let logged = self.shared.borrow().log.len();
 
         let entry = TEXT_BASE + sym.offset;
         let res = emu.emu_start(entry | 1, RETURN_ADDR, 0, self.budget);
         let pc_now = uc(emu.reg_read(RegisterARM::PC as i32), "read PC")? & !1;
         let calls = self.shared.borrow().log[logged..].to_vec();
+        let peak_stack = STACK_TOP - self.shared.borrow().low_sp;
         if let Some(reason) = self.shared.borrow_mut().failure.take() {
             return Ok(HostedRun {
                 outcome: EmuOutcome::Illegal { pc: pc_now, reason },
                 calls,
+                peak_stack,
             });
         }
 
@@ -906,7 +914,11 @@ impl Hosted {
                 )
             }
         };
-        Ok(HostedRun { outcome, calls })
+        Ok(HostedRun {
+            outcome,
+            calls,
+            peak_stack,
+        })
     }
 }
 

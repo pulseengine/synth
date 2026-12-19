@@ -285,6 +285,20 @@ stated, recorded and checked: `synth verify-embedder --safety-manifest`
   a callee invoked a thousand times in a loop costs its frame **once**, because
   frames are popped between calls.
 
+  **Objects built with v0.71.0 to v0.92.0: the number can be too small.** Those
+  versions counted the registers that an i64 division, remainder, rotate or
+  `popcnt` pushes and pops again as 0 bytes. Measured on v0.92.0 for Cortex-M3,
+  Cortex-M4F and Cortex-M7, the executed peak was above the reported number by
+  48 B (`i64.div_s`, `i64.rem_s`), 36 B (`i64.rem_u`), 32 B (`i64.div_u`), 28 B
+  (`i64.rotl`, `i64.rotr`) and 12 B (`i64.popcnt`). Recompile with a later
+  version and read the number again. They also declined every function with a
+  float operation (`unknown-sp-move`), which is now bounded.
+
+  **The number can be above the real peak.** It adds a callee's depth to the
+  deepest point of the caller, also when the caller is less deep at the call,
+  and it counts code that never runs. Interrupts are not in it; see "What you
+  must still add on top" below.
+
   **Do not compute this yourself from the object.** Summing every
   `sub sp, #N` — the obvious reading — is wrong in the dangerous direction:
   it misses the callee-saved push entirely, and misses every function whose
