@@ -254,6 +254,12 @@ BUCKETS = [
 # as `(memory 1 8)` and its one compiled export, `grow`, executed on the
 # pre-fix objects returns 0 (aarch64) and -1 (riscv) for `grow(0)`, where the
 # spec asserts 1 — memory 0 was sized as ZERO bytes.
+# RQ-93-MULTISP (v0.92.1): a global's start value is evaluated whole, not by its
+# first operator. array_copy.wast and array_fill.wast start a global with
+# `array.new`, whose first operand was read as the value; riscv and aarch64 now
+# refuse those two modules (all_declined -> module_decline). No object was
+# emitted for either file before. No other file moves on these two legs, and the
+# arm counts stay the same.
 PINS = {
     "arm": dict(ok=16, partial=27, all_declined=92, module_decline=103,
                 no_module=9, no_exports=9, parse_fail=1, panic=0,
@@ -265,7 +271,7 @@ PINS = {
     # validator's false positive (`SpillSlotAliased { slot: 0, .. }`, slot 0
     # being `$i1`'s frame home); it now compiles and is executed against kiln
     # in crates/synth-oracle/tests/rv32_local_home_redef_ra003.rs.
-    "riscv": dict(ok=10, partial=29, all_declined=94, module_decline=105,
+    "riscv": dict(ok=10, partial=29, all_declined=92, module_decline=107,
                   no_module=9, no_exports=9, parse_fail=1, panic=0,
                   other_error=0),
     # RQ-91-A64BELOW (#1740): aarch64 ok 21 -> 22, partial 20 -> 19 — EXACTLY
@@ -297,7 +303,7 @@ PINS = {
     # memory_fill.wast partial -> ok (bulk memory 0 -> 1) and
     # memory-multi.wast all_declined -> partial (its memory-0 functions use
     # memory.fill/memory.copy, which now lower). Nothing else moves.
-    "aarch64": dict(ok=25, partial=17, all_declined=77, module_decline=119,
+    "aarch64": dict(ok=25, partial=17, all_declined=75, module_decline=121,
                     no_module=9, no_exports=9, parse_fail=1, panic=0,
                     other_error=0),
     # RQ-89-CENSUSFLOAT (#1609): measured on 7e170d62. Against `arm`, EXACTLY
