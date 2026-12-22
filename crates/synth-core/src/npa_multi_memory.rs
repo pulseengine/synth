@@ -1134,6 +1134,58 @@ pub struct NpaGlobal {
     pub init_i32: Option<i32>,
 }
 
+/// Under `--native-pointer-abi` exactly one global is converted between a wasm
+/// address and a native pointer: the stack pointer `picked`. Any OTHER global
+/// that starts out holding a memory-0 address would be dereferenced as that
+/// plain number, near address 0 instead of at `__synth_wasm_data`. Returns the
+/// first such global a compiled function names, with why it counts.
+///
+/// Fails closed. A mutable i32 global that starts inside memory 0 has the shape
+/// of a stack pointer, so it counts unless its value provably only addresses a
+/// memory k > 0. A constant, or a global whose start value is not a plain
+/// constant, counts when it may be used as a memory-0 address.
+pub fn second_address_global<'a>(
+    prov: &Provenance,
+    globals: &[NpaGlobal],
+    picked: Option<u32>,
+    memory0_bytes: u32,
+    func_ops: impl Iterator<Item = &'a [WasmOp]>,
+) -> Option<(u32, String)> {
+    let named: std::collections::HashSet<u32> = func_ops
+        .flatten()
+        .filter_map(|op| match op {
+            WasmOp::GlobalGet(i) | WasmOp::GlobalSet(i) => Some(*i),
+            _ => None,
+        })
+        .collect();
+    globals
+        .iter()
+        .filter(|g| Some(g.index) != picked && named.contains(&g.index))
+        .find_map(|g| {
+            let reach = prov.global(g.index);
+            let only_memory_k = !reach.memory0() && !reach.memories_k().is_empty();
+            match g.init_i32 {
+                // 0 is "no address yet"; a value outside memory 0 is native.
+                Some(v) if v <= 0 || v as u32 > memory0_bytes => None,
+                Some(_) if only_memory_k => None,
+                Some(v) if g.mutable => Some((
+                    g.index,
+                    format!("a variable that starts at {v}, inside memory 0"),
+                )),
+                Some(v) if reach.memory0() => Some((
+                    g.index,
+                    format!("a constant {v} that may be used as an address in memory 0"),
+                )),
+                None if reach.memory0() => Some((
+                    g.index,
+                    "used as an address in memory 0, with a start value synth does not know"
+                        .to_string(),
+                )),
+                _ => None,
+            }
+        })
+}
+
 /// The per-memory layering decision for one module.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct NpaMultiMemoryPlan {
@@ -1170,8 +1222,8 @@ pub fn plan(
         }
     }
     // The identify_stack_pointer_global rule (mutable, i32 init in
-    // (0, memory-0 bytes], largest init wins), restricted to globals whose
-    // value never reaches a memory-k address.
+    // (0, memory-0 bytes], the largest init),
+    // restricted to globals whose value never reaches a memory-k address.
     let mut candidates: Vec<(u32, i32)> = Vec::new();
     for gl in globals.iter().filter(|g| g.mutable) {
         let Some(v) = gl.init_i32 else { continue };

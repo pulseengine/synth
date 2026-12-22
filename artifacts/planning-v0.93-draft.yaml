@@ -268,24 +268,6 @@ artifacts:
       why: "0.91.0 indexed the nop-free decoded stream with a raw pc, so a later same-width access could lose its guard (fixed by #1850); neither 0.91.0 nor 0.92.0 reads `op`, so the key is checked by width alone"
       partner: "loom: nop-function exclusion kept in v1 lists; schema v2 choice is loom's owner card 20261217T131442-897c94"
 
-  - id: RQ-93-STACKPEAK
-    type: system-req
-    status: draft
-    title: "--emit-stack-depth counts every push in the emitted bytes, and bounds functions with float operations"
-    description: >
-      `synth compile --emit-stack-depth` shall derive each function's own stack use from the bytes its encoder emits, counting registers an expansion pushes and pops again, resuming at the body's depth after a return in the middle of the function, and declining any instruction whose effect on SP it cannot decode; for each integer, memory and float operator that cortex-m3, cortex-m4f or cortex-m7dp has a lowering for, and each i32 operator of cortex-m0, the reported depth shall not be below the lowest SP observed in emulation.
-    tags: [stack-depth, embedder, soundness, line-verify, draft-v0.93]
-    links:
-      - type: derives-from
-        target: BR-001
-    fields:
-      req-type: functional
-      priority: must
-      verification-track: execution
-      effect: behaviour
-      issue: "#1341"
-      why: "v0.71.0 to v0.92.0 asked the WCET model's may_move_sp, which answers false for a net-zero expansion and true for every float op: on 0.92.0 i64 div, rem, rotl, rotr and popcnt used 12 to 48 bytes more than reported, and no function with a float operation had a bound"
-
   - id: RQ-93-OUTLINETRAPS
     type: system-req
     status: draft
@@ -496,17 +478,3 @@ artifacts:
       verification-track: execution
       residual-of: "#1823 delivered ARM Thumb-2 / A32 and AArch64; RV32 was left out"
 
-  - id: RQ-93-NPACALLIND
-    type: system-req
-    status: draft
-    title: "ARM --relocatable --native-pointer-abi refuses call_indirect until the funcref table has a native placement"
-    description: >
-      On the ARM backend (Thumb-2 and A32), when both `--relocatable` and `--native-pointer-abi` are set, a function whose emitted stream contains a `call_indirect` dispatch shall be refused with a diagnostic naming RQ-93-NPACALLIND, because under this ABI the funcref table has no native placement yet; without `--native-pointer-abi` the relocatable dispatch and the self-contained path are unchanged, verified by crates/synth-cli/tests/npa_call_indirect_refused.rs.
-    tags: [relocatable, native-pointer-abi, call-indirect, line-closeset, draft-v0.93]
-    links:
-      - type: derives-from
-        target: BR-001
-    fields:
-      req-type: functional
-      priority: must
-      verification-track: execution

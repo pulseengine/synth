@@ -45,9 +45,10 @@
 //! copied byte-for-byte; only import (dropped), function/code (one entry
 //! prepended) and global (one entry appended) change.
 
+use crate::wasm_decoder::{GlobalInit, eval_const_expr};
 use anyhow::{Context, Result, bail};
 use wasm_encoder::{BlockType, Function, MemArg, MemArgTarget, ValType};
-use wasmparser::{Parser, Payload};
+use wasmparser::{Operator, Parser, Payload};
 
 /// The core-module field name of the embedder arena import (#418). The kebab
 /// `cabi-arena-realloc` is component-surface only and never reaches synth.
@@ -93,6 +94,8 @@ struct Scan {
     data_end: u32,
     /// A data segment whose offset synth cannot evaluate statically.
     non_const_data_offset: bool,
+    /// An i32 global whose start value synth cannot evaluate statically.
+    unknown_global_init: bool,
     /// Max i32-const global init (any mutability) — the `__stack_pointer` /
     /// `__heap_base` / `__data_end` class, filtered to `<= linmem` later.
     global_inits: Vec<u32>,
@@ -110,10 +113,14 @@ fn scan(wasm: &[u8]) -> Result<Scan> {
         defined_globals: 0,
         data_end: 0,
         non_const_data_offset: false,
+        unknown_global_init: false,
         global_inits: Vec::new(),
         has_function_section: false,
         has_code_section: false,
     };
+    // Values of the defined globals. Binding requires that nothing but the arena
+    // function is imported, so a global index is a defined-global index.
+    let mut globals: Vec<Option<GlobalInit>> = Vec::new();
     let mut func_types: Vec<bool> = Vec::new(); // per type index: is (i32×4)->i32
     for payload in Parser::new(0).parse_all(wasm) {
         match payload.context("parse wasm (#418 arena-bind scan)")? {
@@ -161,14 +168,21 @@ fn scan(wasm: &[u8]) -> Result<Scan> {
                 for global in reader {
                     let global = global.context("parse global (#418)")?;
                     s.defined_globals += 1;
-                    // i32.const inits mark the static layout (SP top,
+                    // i32 constant inits mark the static layout (SP top,
                     // __heap_base/__data_end) — mirror the used-extent rule.
-                    let mut ops = global.init_expr.get_operators_reader();
-                    if let Ok(wasmparser::Operator::I32Const { value }) = ops.read()
-                        && value > 0
-                    {
-                        s.global_inits.push(value as u32);
+                    let init = eval_const_expr(global.init_expr.get_operators_reader(), |i| {
+                        globals.get(i as usize).copied().flatten()
+                    });
+                    match init {
+                        Some(GlobalInit::I32(value)) if value > 0 => {
+                            s.global_inits.push(value as u32);
+                        }
+                        None if global.ty.content_type == wasmparser::ValType::I32 => {
+                            s.unknown_global_init = true;
+                        }
+                        _ => {}
                     }
+                    globals.push(init);
                 }
             }
             Payload::DataSection(reader) => {
@@ -182,9 +196,11 @@ fn scan(wasm: &[u8]) -> Result<Scan> {
                         if memory_index != 0 {
                             continue; // multi-memory declines self-contained anyway
                         }
+                        // Only a lone `i32.const`: the decoder places a segment
+                        // by its first operator, so a computed offset is refused.
                         let mut ops = offset_expr.get_operators_reader();
-                        match ops.read() {
-                            Ok(wasmparser::Operator::I32Const { value }) => {
+                        match (ops.read(), ops.read()) {
+                            (Ok(Operator::I32Const { value }), Ok(Operator::End)) => {
                                 let end = (value as u32).saturating_add(seg.data.len() as u32);
                                 s.data_end = s.data_end.max(end);
                             }
@@ -424,6 +440,13 @@ pub fn bind_cabi_arena_realloc(wasm: &[u8]) -> Result<ArenaBind> {
              floor) cannot be derived soundly"
         );
     }
+    if s.unknown_global_init {
+        bail!(
+            "#418: cannot bind env::{ARENA_IMPORT_FIELD}: an i32 global has a \
+             start value synth cannot evaluate, so the static-data extent (the \
+             arena floor) cannot be derived soundly"
+        );
+    }
     if !s.has_function_section || !s.has_code_section {
         bail!(
             "#418: cannot bind env::{ARENA_IMPORT_FIELD}: the module defines \
@@ -445,7 +468,8 @@ pub fn bind_cabi_arena_realloc(wasm: &[u8]) -> Result<ArenaBind> {
         .filter(|&v| v <= arena_end)
         .max()
         .unwrap_or(0);
-    let arena_base = s.data_end.max(global_top).max(16).next_multiple_of(16);
+    let arena_base = s.data_end.max(global_top).max(16);
+    let arena_base = arena_base.checked_next_multiple_of(16).unwrap_or(u32::MAX);
     if arena_base >= arena_end {
         bail!(
             "#418: cannot bind env::{ARENA_IMPORT_FIELD}: the static layout \
@@ -815,6 +839,65 @@ mod tests {
         .unwrap();
         let err = bind_cabi_arena_realloc(&wasm).unwrap_err().to_string();
         assert!(err.contains("no arena region left"), "{err}");
+    }
+
+    // rivet: verifies RQ-93-MULTISP
+    #[test]
+    fn computed_globals_raise_the_arena_floor() {
+        // $top reads $base. Reading only the first operator put the arena at 16
+        // or 4096, inside the static data.
+        for (top, floor) in [
+            ("(i32.add (global.get $base) (i32.const 8192))", 12288),
+            ("(i32.add (i32.const 8192) (global.get $base))", 12288),
+        ] {
+            let ArenaBind::Bound(b) = bind_with(&format!(
+                "(global $base i32 (i32.const 4096)) (global $top i32 {top})"
+            ))
+            .unwrap() else {
+                panic!("expected Bound");
+            };
+            assert_eq!(b.arena_base, floor, "{top}");
+        }
+    }
+
+    /// The decoder places a data segment by the first operator of its offset, so
+    /// binding the arena must refuse every other form, as v0.92.0 did for a
+    /// global. An offset of -1 is past every arena.
+    // rivet: verifies RQ-93-MULTISP
+    #[test]
+    fn computed_data_offsets_are_refused() {
+        for (offset, why) in [
+            ("(global.get $b)", "non-constant offset"),
+            (
+                "(i32.add (global.get $b) (i32.const 8))",
+                "non-constant offset",
+            ),
+            (
+                "(i32.add (i32.const 64) (i32.const 1024))",
+                "non-constant offset",
+            ),
+            ("(i32.const -1)", "no arena region left"),
+        ] {
+            let err = bind_with(&format!(
+                "(global $b i32 (i32.const 4096)) (data {offset} \"wxyz\")"
+            ))
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains(why), "{offset}: {err}");
+        }
+    }
+
+    fn bind_with(fields: &str) -> Result<ArenaBind> {
+        let wasm = wat::parse_str(format!(
+            r#"(module
+                 (import "env" "__cabi_arena_realloc"
+                   (func $arena (param i32 i32 i32 i32) (result i32)))
+                 (memory 1) {fields}
+                 (func (export "f") (result i32)
+                   i32.const 0 i32.const 0 i32.const 8 i32.const 4 call $arena))"#
+        ))
+        .unwrap();
+        bind_cabi_arena_realloc(&wasm)
     }
 
     #[test]

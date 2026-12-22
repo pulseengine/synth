@@ -11,7 +11,9 @@
 //! (b) the same module without `--native-pointer-abi` still compiles the
 //!     dispatch as before;
 //! (c) a module without `call_indirect` still compiles under
-//!     `--relocatable --native-pointer-abi`.
+//!     `--relocatable --native-pointer-abi`;
+//! (d) a `call_indirect` that no export can reach does not block its module:
+//!     gale's modules carry such calls in unused formatting code.
 
 use object::{Object, ObjectSection, ObjectSymbol};
 use std::path::{Path, PathBuf};
@@ -208,5 +210,46 @@ fn relocatable_npa_without_call_indirect_still_compiles() {
         let obj = std::fs::read(&out).unwrap();
         assert!(func_bytes(&obj, "plain").is_some(), "{tag}: `plain`");
         assert!(func_bytes(&obj, "ld").is_some(), "{tag}: `ld`");
+    }
+}
+
+#[test]
+fn an_unreachable_call_indirect_does_not_block_gales_modules() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/repro");
+    for (tag, file, calls) in [
+        ("gustos", "wcet_fill_1846/gustos.loom.wasm", 8),
+        ("osnode", "mem757_gale/loom.wasm", 1),
+    ] {
+        let src = root.join(file);
+        let module =
+            synth_core::wasm_decoder::decode_wasm_module(&std::fs::read(&src).unwrap()).unwrap();
+        let found = module.functions.iter().flat_map(|f| &f.ops);
+        assert_eq!(
+            found
+                .filter(|op| matches!(op, synth_core::WasmOp::CallIndirect { .. }))
+                .count(),
+            calls,
+            "{tag}: the fixture no longer contains the calls this test is about"
+        );
+        let out = scratch(tag).join("m.o");
+        let o = Command::new(SYNTH)
+            .arg("compile")
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .args(["--target", "cortex-m3", "--all-exports", "--relocatable"])
+            .arg("--native-pointer-abi")
+            .output()
+            .expect("run synth");
+        let stderr = String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.success(), "{tag}: compiles; stderr:\n{stderr}");
+        assert!(!stderr.contains("skipping function"), "{tag}:\n{stderr}");
+        let obj = std::fs::read(&out).unwrap();
+        let f = object::File::parse(&*obj).unwrap();
+        let text = f.section_by_name(".text").unwrap().data().unwrap().to_vec();
+        assert!(
+            !text.is_empty() && !has_blx(&text, true),
+            "{tag}: no dispatch"
+        );
     }
 }

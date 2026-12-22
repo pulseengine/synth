@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-NPACALLIND
+    type: system-req
+    release: v0.92.1
+    status: implemented
+    title: "ARM --relocatable --native-pointer-abi refuses call_indirect until the funcref table has a native placement"
+    description: >
+      On the ARM backend (Thumb-2 and A32), when both `--relocatable` and `--native-pointer-abi` are set, a function an export can reach and whose emitted stream contains a `call_indirect` dispatch shall be refused with a diagnostic naming RQ-93-NPACALLIND, because under this ABI the funcref table has no native placement yet; without `--native-pointer-abi` the relocatable dispatch and the self-contained path are unchanged, verified by crates/synth-cli/tests/npa_call_indirect_refused.rs.
+    tags: [relocatable, native-pointer-abi, call-indirect, line-closeset]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#237"
+      done-when: >
+        manual:2027-03-31 a reachable call_indirect is refused under both flags,
+        and a module whose only call_indirect is unreachable compiles.
+      landed: "PR #1868 (a69e6e31) - merged after v0.92.0, first ships in v0.92.1."
+      verified-by: >
+        DELIVERED. crates/synth-cli/tests/npa_call_indirect_refused.rs checks the
+        refusal on Thumb-2 and A32, and that the same module without
+        --native-pointer-abi still compiles. Two of gale's modules that carry
+        8 and 1 call_indirect no export can reach compile under both flags.
+        Not finished: call_indirect under both flags is refused, not supported.

@@ -75,9 +75,9 @@ pub struct WasmMemory {
 /// also decode to `None`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GlobalInit {
-    /// A leading `i32.const` initializer.
+    /// An i32 constant expression's value.
     I32(i32),
-    /// A leading `i64.const` initializer — BOTH words must reach the emitted
+    /// An i64 constant expression's value — BOTH words must reach the emitted
     /// global slot (#649: `init_i32`-shaped capture silently zeroed these).
     I64(i64),
 }
@@ -1600,24 +1600,18 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
             }
             Payload::GlobalSection(reader) => {
                 // #237/#649: capture each defined global's constant initializer
-                // + mutability. The init is a const expr; we decode a leading
-                // `i32.const` (the `$__stack_pointer`/data-layout shape) or
-                // `i64.const` (#649: capturing only i32 silently ZEROED every
-                // nonzero i64 init). f32/f64 inits stay `None` on purpose —
+                // + mutability: the value of the whole integer const expr (#649:
+                // capturing only i32 silently ZEROED every nonzero i64 init).
+                // f32/f64 inits stay `None` on purpose —
                 // float global access is the GI-FPU-001 (#369) loud-skip lane —
-                // as do non-const init exprs (`global.get` of an import).
+                // as does an expr that reads an imported global.
                 for (idx, global) in reader.into_iter().enumerate() {
                     let global = global.context("Failed to parse global")?;
-                    let mut ops = global.init_expr.get_operators_reader();
-                    let init = match ops.read() {
-                        Ok(wasmparser::Operator::I32Const { value }) => {
-                            Some(GlobalInit::I32(value))
-                        }
-                        Ok(wasmparser::Operator::I64Const { value }) => {
-                            Some(GlobalInit::I64(value))
-                        }
-                        _ => None,
-                    };
+                    let init = eval_const_expr(global.init_expr.get_operators_reader(), |i| {
+                        // An earlier DEFINED global; an import has no value here.
+                        let d = i.checked_sub(num_imported_globals)?;
+                        globals.get(d as usize).and_then(|g: &WasmGlobal| g.init)
+                    });
                     // #643: record the slot width from the DECLARED value type.
                     // i64/f64 globals occupy 8 bytes (a register pair on the
                     // 32-bit targets), v128 sixteen; laying every global out at
@@ -2405,33 +2399,84 @@ fn blocktype_arity(bt: &wasmparser::BlockType, type_block_arity: &[(u8, u8)]) ->
 /// the segment as unverifiable — the table image shipped with every slot
 /// null, so a `call_indirect` that should land on a real function instead
 /// dispatched through the null word and executed garbage (#1211).
-fn eval_extended_const_i32_offset(mut ops: wasmparser::OperatorsReader<'_>) -> Option<u32> {
-    let mut stack: Vec<i32> = Vec::new();
-    loop {
-        let op = ops.read().ok()?;
-        match op {
-            wasmparser::Operator::I32Const { value } => stack.push(value),
-            wasmparser::Operator::I32Add => {
-                let b = stack.pop()?;
-                let a = stack.pop()?;
-                stack.push(a.wrapping_add(b));
+fn eval_extended_const_i32_offset(ops: wasmparser::OperatorsReader<'_>) -> Option<u32> {
+    match eval_const_expr(ops, |_| None)? {
+        GlobalInit::I32(v) => u32::try_from(v).ok(),
+        GlobalInit::I64(_) => None,
+    }
+}
+
+/// The first mutable i32 global, by full index, that does not start with a lone
+/// `i32.const` (RQ-93-MULTISP). `--native-pointer-abi` treats constants from the
+/// stack pointer's start value upward as addresses, so it refuses such a module
+/// rather than derive that limit from a computed value.
+pub fn computed_mutable_i32_global(wasm: &[u8]) -> Result<Option<u32>> {
+    use wasmparser::{Operator, Parser, Payload, TypeRef, ValType};
+    let mut index = 0;
+    for payload in Parser::new(0).parse_all(wasm) {
+        match payload.context("Failed to parse WASM payload")? {
+            Payload::ImportSection(reader) => {
+                for import in reader.into_imports() {
+                    let import = import.context("Failed to parse import")?;
+                    index += u32::from(matches!(import.ty, TypeRef::Global(_)));
+                }
             }
-            wasmparser::Operator::I32Sub => {
-                let b = stack.pop()?;
-                let a = stack.pop()?;
-                stack.push(a.wrapping_sub(b));
+            Payload::GlobalSection(reader) => {
+                for global in reader {
+                    let global = global.context("Failed to parse global")?;
+                    let mut ops = global.init_expr.get_operators_reader();
+                    let lone = matches!(
+                        (ops.read(), ops.read()),
+                        (Ok(Operator::I32Const { .. }), Ok(Operator::End))
+                    );
+                    if global.ty.mutable && global.ty.content_type == ValType::I32 && !lone {
+                        return Ok(Some(index));
+                    }
+                    index += 1;
+                }
             }
-            wasmparser::Operator::I32Mul => {
-                let b = stack.pop()?;
-                let a = stack.pop()?;
-                stack.push(a.wrapping_mul(b));
-            }
-            wasmparser::Operator::End => break,
-            _ => return None,
+            _ => {}
         }
     }
+    Ok(None)
+}
+
+/// Evaluate a WHOLE constant expression: integer constants, the extended-const
+/// add/sub/mul over them, and `global.get` of a global whose value `global`
+/// knows. `None` for anything else. Reading only the first operator gave
+/// `(i32.add (i32.const 0) (i32.const 8192))` the value 0 (RQ-93-MULTISP).
+pub(crate) fn eval_const_expr(
+    ops: wasmparser::OperatorsReader<'_>,
+    global: impl Fn(u32) -> Option<GlobalInit>,
+) -> Option<GlobalInit> {
+    use GlobalInit::{I32, I64};
+    use wasmparser::Operator as O;
+    let mut stack: Vec<GlobalInit> = Vec::new();
+    for op in ops {
+        let op = op.ok()?;
+        let value = match op {
+            O::I32Const { value } => I32(value),
+            O::I64Const { value } => I64(value),
+            O::GlobalGet { global_index } => global(global_index)?,
+            O::I32Add | O::I32Sub | O::I32Mul | O::I64Add | O::I64Sub | O::I64Mul => {
+                let (b, a) = (stack.pop()?, stack.pop()?);
+                match (op, a, b) {
+                    (O::I32Add, I32(a), I32(b)) => I32(a.wrapping_add(b)),
+                    (O::I32Sub, I32(a), I32(b)) => I32(a.wrapping_sub(b)),
+                    (O::I32Mul, I32(a), I32(b)) => I32(a.wrapping_mul(b)),
+                    (O::I64Add, I64(a), I64(b)) => I64(a.wrapping_add(b)),
+                    (O::I64Sub, I64(a), I64(b)) => I64(a.wrapping_sub(b)),
+                    (O::I64Mul, I64(a), I64(b)) => I64(a.wrapping_mul(b)),
+                    _ => return None,
+                }
+            }
+            O::End => break,
+            _ => return None,
+        };
+        stack.push(value);
+    }
     match stack.as_slice() {
-        [v] => u32::try_from(*v).ok(),
+        [v] => Some(*v),
         _ => None,
     }
 }
@@ -4622,6 +4667,33 @@ mod tests {
         assert!(!c.mutable, "second global is immutable");
         assert_eq!(sp.slot_bytes, 4, "i32 global occupies one 4-byte slot");
         assert_eq!(c.slot_bytes, 4);
+    }
+
+    // rivet: verifies RQ-93-MULTISP
+    #[test]
+    fn a_computed_global_start_value_is_evaluated_whole() {
+        let wat = r#"
+            (module
+                (import "m" "g" (global $imp i32))
+                (global $a i32 (i32.add (i32.const 0) (i32.const 8192)))
+                (global $b i32 (i32.sub (i32.const 70000) (i32.const 60000)))
+                (global $c i64 (i64.mul (i64.const 3) (i64.const 0x100000000)))
+                (global $d i32 (i32.add (global.get $a) (i32.const 16)))
+                (global $e i32 (global.get $imp))
+            )
+        "#;
+        let module = decode_wasm_module(&wat::parse_str(wat).unwrap()).unwrap();
+        let inits: Vec<_> = module.globals.iter().map(|g| g.init).collect();
+        assert_eq!(
+            inits,
+            vec![
+                Some(GlobalInit::I32(8192)),
+                Some(GlobalInit::I32(10000)),
+                Some(GlobalInit::I64(0x3_0000_0000)),
+                Some(GlobalInit::I32(8208)),
+                None,
+            ]
+        );
     }
 
     /// #643: the decoder records the DECLARED slot width per global — an i64

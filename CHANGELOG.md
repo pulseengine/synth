@@ -5,6 +5,96 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.92.1] - 2026-12-19
+
+This patch fixes three results that were wrong without any error. With `--native-pointer-abi`,
+a module whose code uses more than one stack pointer was compiled to wrong code; it is now
+refused. `--emit-stack-depth` reported too little stack for some 64-bit integer operations,
+and the figure was used as a bound. A global whose start value is computed, such as
+`1000 + 24`, got the wrong start value. Objects built without `--native-pointer-abi` are not
+affected by the first fault. The second never changed the generated code.
+
+### Who should act
+
+- **You use `--native-pointer-abi`:** rebuild with 0.92.1. If it compiles, the new object is
+  right in this respect, apart from the cases under "Known limitations". If it is refused
+  with `npa-second-stack-pointer`, do not use the old object.
+- **You size a stack from `--emit-stack-depth`:** read the figure again with 0.92.1.
+- **A global in your module starts with anything but a single constant:** rebuild with 0.92.1.
+  Compilers rarely write such values; the `global` lines in `wasm-tools print` show them. If it
+  is refused with `npa-computed-global`, do not use the old object.
+
+### Evidence
+
+| Claim | Evidence | Record |
+|---|---|---|
+| Only one stack pointer was converted | `crates/synth-cli/tests/fixtures/mem707_three_used_sp.wat`, run by `multi_sp_707_differential.py` with address 0 unmapped: 12 releases from 0.12.0 to 0.92.0 were run and all fault; the releases in between were not run | RQ-93-MULTISP |
+| The stack figure was too small | `stack_depth_ops_1341_oracle.rs`: 0.92.0 fails on 125 of 379 exports, 0.92.1 on none (2,401 runs) | RQ-93-STACKPEAK |
+| A computed start value was read wrong | a global starting at `1000 + 24` was stored as 1000 by all 13 releases tested, from 0.11.40 to 0.92.0 | RQ-93-MULTISP |
+
+All figures come from emulation, not from hardware.
+
+### Changes
+
+#### Native pointers
+
+- A module whose code uses a second global that starts with a memory-0 address is refused
+  (`npa-second-stack-pointer`). Before, accesses through that global went to the plain wasm
+  address instead of `__synth_wasm_data` plus it. This includes modules that compiled since
+  #707. (RQ-93-MULTISP)
+- A module with a mutable i32 global whose start value is not a single constant is refused with
+  this option (`npa-computed-global`). (RQ-93-MULTISP)
+- On relocatable ARM, `call_indirect` is refused with `--native-pointer-abi`, because the
+  function table has no native placement yet. It works without that option. A call that no
+  export can reach does not matter, because synth does not compile it. (RQ-93-NPACALLIND, #1868)
+
+#### Stack depth
+
+- The stack use of a function is read from its emitted bytes. 64-bit division, remainder,
+  rotate and popcnt used 12 to 48 bytes more than 0.71.0 to 0.92.0 reported.
+  (RQ-93-STACKPEAK, #1341)
+- Functions with float operations now get a bound instead of none. (RQ-93-STACKPEAK, #1341)
+
+#### All modes
+
+- A global's start value given as a constant expression, such as `1000 + 24`, is evaluated
+  whole. Before, only its first operator was used. The same holds for the global start values
+  synth reads to place the arena for `__cabi_arena_realloc`. A module that needs this arena and
+  has a computed data offset is refused. (RQ-93-MULTISP)
+
+### Known limitations
+
+- The refusal is strict. A plain counter that starts inside memory 0 is refused too when the
+  module also has a stack pointer. Start the counter at 0 and set only values below the
+  stack pointer's start in code. A used stack pointer is refused as well if another, unused
+  one starts higher, or starts at the same value and is declared later.
+- A counter or index that has the highest start value itself is converted as if it were the
+  stack pointer, as before. A constant between that start value and the end of memory may
+  become an address even where the code means a number, as before.
+- A data segment whose offset is computed or reads a global is still placed wrong or left out
+  without an error, as before. Use a single constant as the offset.
+- Not caught: a global that starts at 0 or outside memory 0 and gets a memory address in
+  code, and a memory address in a global that is passed to the host. See
+  `docs/embedder-abi-relocatable-arm.md`.
+- On self-contained ARM, a global whose start value reads an imported global starts at 0
+  without an error. The other paths refuse it.
+- Do not pass a list from scry 1.10.0 to 3.4.0 to `--proven-safe`. synth removes the bounds
+  checks such a list names, and those versions can call an access safe that is not
+  (https://github.com/pulseengine/scry/issues/284). synth does not refuse these lists yet.
+- The default embedded build still emits no out-of-bounds trap.
+
+### Verify
+
+    cosign verify-blob --bundle SHA256SUMS.txt.cosign.bundle \
+      --certificate-identity 'https://github.com/pulseengine/synth/.github/workflows/release.yml@refs/tags/v0.92.1' \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS.txt
+
+### Falsification statement
+
+This release is wrong if a module whose code uses two stack pointers for memory 0 that both
+start inside it compiles with `--native-pointer-abi`, if a function's measured stack use is above
+the depth `--emit-stack-depth` reports for it, or if `synth --version` does not print 0.92.1.
+
 ## [0.92.0] - 2026-12-17
 
 This release puts Christof Petig's (cpetig) reports first and takes the first measured

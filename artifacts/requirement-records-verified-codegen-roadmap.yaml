@@ -934,6 +934,9 @@ artifacts:
       co-rebased SP global and restores its own slot to B; faithful — fails when
       the expected init is wrong). This unblocks the gust:os v0.4.0 buffer-interface
       OS node (log carries `list<u8>`), the last synth gate before that cut.
+      Superseded by RQ-93-MULTISP (2026-12-19): the differential mapped memory at
+      address 0 and missed that only one of several stack pointers was converted,
+      so a module whose code uses more than one is refused.
 
       LAYER-2 DECISION LOGIC LANDED (2026-06-22, frozen-safe, no dep change):
       `synth-cli/src/shadow_budget.rs` — a pure `budget_from_bound(bound,
