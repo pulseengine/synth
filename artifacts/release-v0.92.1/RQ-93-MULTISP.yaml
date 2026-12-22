@@ -16,7 +16,6 @@ artifacts:
       verification-track: execution
       effect: behaviour
       issue: "#707"
-      issue-scope: outlives
       why: "up to 0.92.0 only one global gets the `__synth_wasm_data` base; accesses through every other one went to the plain wasm address, with exit 0. The #707 differential mapped memory at address 0 and so could not see it"
       done-when: >
         manual:2027-03-31 a module whose code uses two stack pointers is refused
@@ -36,3 +35,5 @@ artifacts:
         crates/synth-core/src/wasm_decoder.rs). The arena cases are
         computed_globals_raise_the_arena_floor and
         computed_data_offsets_are_refused in crates/synth-core/src/arena_bind.rs.
+        Not finished: with --native-pointer-abi, synth does not support a module
+        whose code uses more than one stack pointer; it only refuses it.

@@ -16,7 +16,6 @@ artifacts:
       verification-track: execution
       effect: behaviour
       issue: "#237"
-      issue-scope: outlives
       done-when: >
         manual:2027-03-31 a reachable call_indirect is refused under both flags,
         and a module whose only call_indirect is unreachable compiles.
@@ -26,3 +25,4 @@ artifacts:
         refusal on Thumb-2 and A32, and that the same module without
         --native-pointer-abi still compiles. Two of gale's modules that carry
         8 and 1 call_indirect no export can reach compile under both flags.
+        Not finished: call_indirect under both flags is refused, not supported.
