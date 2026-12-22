@@ -347,10 +347,9 @@ fn a_computed_start_value_of_a_variable_is_refused() {
 // rivet: verifies RQ-93-MULTISP
 #[test]
 fn the_module_with_three_used_stack_pointers_is_refused() {
-    let wat =
-        std::fs::read_to_string(fixture().with_file_name("mem707_three_used_sp.wat")).unwrap();
+    let wat = include_str!("fixtures/mem707_three_used_sp.wat");
     for extra in [&[NPA][..], &[NPA, "--shadow-stack-size", "512"]] {
-        let err = try_compile(&wat, extra, "mem707_three_used").expect_err("refused");
+        let err = try_compile(wat, extra, "mem707_three_used").expect_err("refused");
         assert!(err.contains("npa-second-stack-pointer"), "{err}");
     }
 }

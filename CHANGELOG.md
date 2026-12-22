@@ -28,7 +28,7 @@ affected by the first fault. The second never changed the generated code.
 
 | Claim | Evidence | Record |
 |---|---|---|
-| Only one stack pointer was converted | `scripts/repro/mem707_three_used_sp.wat`, run by `multi_sp_707_differential.py` with address 0 unmapped: 12 releases from 0.12.0 to 0.92.0 were run and all fault; the releases in between were not run | RQ-93-MULTISP |
+| Only one stack pointer was converted | `crates/synth-cli/tests/fixtures/mem707_three_used_sp.wat`, run by `multi_sp_707_differential.py` with address 0 unmapped: 12 releases from 0.12.0 to 0.92.0 were run and all fault; the releases in between were not run | RQ-93-MULTISP |
 | The stack figure was too small | `stack_depth_ops_1341_oracle.rs`: 0.92.0 fails on 125 of 379 exports, 0.92.1 on none (2,401 runs) | RQ-93-STACKPEAK |
 | A computed start value was read wrong | a global starting at `1000 + 24` was stored as 1000 by all 13 releases tested, from 0.11.40 to 0.92.0 | RQ-93-MULTISP |
 
