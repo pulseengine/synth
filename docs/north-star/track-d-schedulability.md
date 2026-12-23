@@ -147,3 +147,7 @@ Moved from `CLAUDE.md`. Part of the phased **VCR-\*** rivet program (epic #242,
   unchanged, the planted one-armed-init case) and the
   `wcet_phase8_1846_fill_soundness.py` unicorn cross-check, which executes
   the newly bounded functions over entry states that include wrapping bases.
+  Materialized operands (#1856): an op whose offset or immediate the encoder
+  expands (`MOVW; MOVT; ADD; LDR/STR`) is charged one cycle per added
+  instruction, counted from the encoder's bytes
+  (`wcet::materialized_operand_cycles`); the flat row undercounted it.

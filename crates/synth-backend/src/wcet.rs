@@ -546,13 +546,53 @@ fn op_cost(op: &ArmOp) -> OpCost {
     }
 }
 
+/// #1856: the cycles of the instructions the ENCODER adds in front of an op
+/// that [`op_cost`] prices as one instruction.
+///
+/// A register-offset access whose static offset exceeds an immediate
+/// field is one `ArmOp` but encodes as `MOVW; MOVT; ADD; LDR/STR` (#350, #382);
+/// a wide `ADD`/`MOV` immediate expands the same way. The flat row undercounts
+/// those by up to 3 cycles each. Every added instruction is a `MOVW`, `MOVT`
+/// or `ADD` (1 cycle on M3 and M4), so the cost is their count, read off the
+/// real encoder's bytes for this exact instance. An op that does not encode
+/// cannot be in a compiled stream; it is charged the longest expansion.
+fn materialized_operand_cycles(op: &ArmOp) -> u64 {
+    use ArmOp::*;
+    if !matches!(
+        op,
+        Ldr { .. }
+            | Str { .. }
+            | Ldrb { .. }
+            | Ldrh { .. }
+            | Ldrsb { .. }
+            | Ldrsh { .. }
+            | Strb { .. }
+            | Strh { .. }
+            | Add { .. }
+            | Sub { .. }
+            | Mov { .. }
+    ) {
+        return 0;
+    }
+    let Ok(bytes) = crate::arm_encoder::ArmEncoder::new_thumb2().encode(op) else {
+        return 3;
+    };
+    let (mut at, mut count) = (0, 0u64);
+    while at + 1 < bytes.len() {
+        // A first halfword of 0b11101/0b11110/0b11111 starts a 32-bit encoding.
+        at += if bytes[at + 1] >> 3 >= 0b11101 { 4 } else { 2 };
+        count += 1;
+    }
+    count.saturating_sub(1)
+}
+
 /// The documented worst-case cycle cost of `op`, for the fixture gate and any
 /// straight-line summation. Panics if `op` is not a straight-line priced op
 /// (looped/unmodeled) — callers on the sound path must classify first via
 /// [`function_wcet`], which declines before it would sum such an op.
 pub fn op_worst_case_cycles(op: &ArmOp) -> u64 {
     match op_cost(op) {
-        OpCost::Cycles(c) => c,
+        OpCost::Cycles(c) => c + materialized_operand_cycles(op),
         OpCost::LoopedExpansion | OpCost::Unmodeled => {
             panic!("op_worst_case_cycles called on a non-straight-line op: {op:?}")
         }
@@ -969,6 +1009,24 @@ mod tests {
             WcetFunction::Bounded { cycles, .. } => assert_eq!(cycles, 1 + 1 + 2 + 4),
             other => panic!("expected bounded, got {other:?}"),
         }
+    }
+
+    /// #1856: a load whose static offset the encoder materializes costs every
+    /// instruction of the expansion, not the flat 2 cycles.
+    #[test]
+    fn materialized_offset_is_priced_1856() {
+        let ldr = |offset| ArmOp::Ldr {
+            rd: Reg::R0,
+            addr: synth_synthesis::MemAddr {
+                base: Reg::R11,
+                offset_reg: Some(Reg::R1),
+                offset,
+            },
+        };
+        assert_eq!(op_worst_case_cycles(&ldr(0)), 2); // LDR
+        assert_eq!(op_worst_case_cycles(&ldr(0x123)), 3); // ADDW; LDR
+        assert_eq!(op_worst_case_cycles(&ldr(0x1234)), 4); // MOVW; ADD; LDR
+        assert_eq!(op_worst_case_cycles(&ldr(0x11170)), 5); // MOVW; MOVT; ADD; LDR
     }
 
     #[test]
