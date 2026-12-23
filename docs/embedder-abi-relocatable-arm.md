@@ -947,6 +947,11 @@ static range that carries no relocation is a compiler defect, refused as
 - With a stack-pointer global, a constant in `[sp_init, memory-0 size)` is a
   pointer and is relocated wherever it appears; a run-time value added to it
   is an index.
+  **Limit:** In modules with a stack pointer, every `i32.const` from the stack
+  pointer's start value up to, but not including, the size of memory 0 becomes
+  an address, also where the code means a number. Size limits, comparisons and
+  calculations with such a number are then wrong, without an error. Keep such
+  numbers outside this range, or compile without `--native-pointer-abi`.
 - A constant address computed only from constants — through locals, `select`,
   `i32.add` / `i32.sub` — is a static and is relocated at its definition (the
   larger term of an add, the minuend of a sub). This includes statics BELOW

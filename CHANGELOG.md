@@ -6831,6 +6831,8 @@ live vulnerability in a shipped release.
   plus an SC-5 branch-target boundary gate that checks every emitted branch
   target against the instruction-start set, so the class cannot regrow
   silently.
+  **Affected versions:** with the fault fixed in 0.43.0 (#740), a conditional
+  branch can jump to the wrong place in 0.11.12 to 0.56.1.
 
 - **WCET: `I64Const`/`I64Ldr`/`I64Str` were unpriced in the cycle model
   (#936, #962).** Two opcodes accounted for all nine unmodeled-op declines.
@@ -8843,6 +8845,8 @@ pre-tag — see the [0.50.1] Fixed note.)*
   slot-sizing site). The one residual that still LOUD-DECLINES
   by name is the register-pair-exhaustion retry (`param_backing_on_exhaustion`),
   which has no execution oracle yet. Refs #518, #242.
+  **Affected versions:** 0.11.13 to 0.17.0 lose half of such an argument without
+  an error; from 0.18.0 until this fix it is refused.
 
 ## [0.49.0] - 2026-07-17
 
@@ -9527,6 +9531,8 @@ each now oracle-pinned.
   > 254 B landed at half its displacement (gust_poll's loop-head `br_if` landed
   mid-shape). Fixed to pack directly (LLVM-cross-checked bytes) + loud-decline
   out-of-range; the anti-vacuous xfail promoted to strict.
+  **Affected versions:** 0.11.12 to 0.42.0. A second cause of misplaced branches
+  remained up to 0.56.1 and is fixed in 0.56.2.
 - **Software bounds guard wrapped at the address-space top (#752).** The end
   address was computed with a wrapping 32-bit `ADD`, so a multi-byte access near
   `0xFFFFFFFF` wrapped small and escaped the OOB trap. Replaced with a
@@ -9867,6 +9873,8 @@ the new claim-check gate PLUS an independent cold-agent claim review.**
   to scratch; mask discipline applied so attestation is backed by emission.
   (Surfaced a second instance of the #663 liveness class in the allocator's
   coloring — fixed.)
+  **Affected versions:** 0.11.36 to 0.37.1. A function can lose its first
+  argument and then write to a wrong address.
 - **v128 SIMD ops silently dropped to no-ops on non-SIMD targets (#680):**
   category-level loud-skip (macro-generated from wasmparser's SIMD markers);
   the ops were decoded but their selector arms sat behind a test-only flag.
@@ -10728,6 +10736,9 @@ correctness fixes across three backends.**
   `scripts/repro/i64_param_518_differential.py` (11 leaf cases match wasmtime on
   both paths across the full AAPCS matrix) + a decline-contract fixture;
   independently clean-room verified.
+  **Affected versions:** 0.11.13 to 0.17.0. A function that calls another
+  function can lose half of a 64-bit argument. 0.18.0 refuses that case, 0.50.0
+  compiles it correctly.
 
 ### Changed
 
