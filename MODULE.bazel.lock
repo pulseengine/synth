@@ -3454,7 +3454,7 @@
     "@@rules_renode~//renode:extensions.bzl%renode": {
       "general": {
         "bzlTransitiveDigest": "7Lnr806jnybahW/j3rYmzxDyIEILjiU3LTCqQKMBTAE=",
-        "usagesDigest": "utIYcOjGxSRCBO97+wivJz4jdDIfrHgDdISS+uSjT4I=",
+        "usagesDigest": "MlGu/lwvmGGfh+2L2CNj3XMBrKsZcoE1flI+KI56f8U=",
         "recordedFileInputs": {
           "@@rules_renode~//renode/renode.BUILD.bazel": "92dbf0d95a2e56bfda1a31891f4d0b5f262d30b6546afb1b60cc48fdc09effac"
         },
@@ -3506,33 +3506,33 @@
     "@@rules_rust~//crate_universe:extension.bzl%crate": {
       "general": {
         "bzlTransitiveDigest": "Fz8XX//e0xhkf8iOYXaLeNcLI/WcIVu/mEpVK8pLcwA=",
-        "usagesDigest": "8a9rFBuRGqH9vCLcHxWOi3NOe72A20M2w26E99LCGAU=",
+        "usagesDigest": "80SMKcCV5bmKvjuE5gmPGNMAxQAlZ7kyLI5s7XmvLUM=",
         "recordedFileInputs": {
           "@@//crates/synth-test/Cargo.toml": "9ee814e81993b8bcb8a768a386685d2f70dc99a01e8ae339bfb772869f7b1582",
-          "@@//crates/synth-backend-awsm/Cargo.toml": "07bcc098a7ef7275a6bfeccd93cc650ffe96b1c166f6e2746268723f5beafb54",
+          "@@//crates/synth-backend-awsm/Cargo.toml": "20f88eb9b184350ed3e3969106c92095110bcd46044c5887384a9c45200107fc",
           "@@//crates/synth-cfg/Cargo.toml": "d073892ef911fbdad82856b27b477d0532e53633d02d11f17000388a62f75a27",
-          "@@//MODULE.bazel": "4a7939e786ffc1192e8adf6a7bb4e0712db8f8c341e40069dd0482987e4dee50",
-          "@@//crates/synth-backend-aarch64/Cargo.toml": "67baac154bdf51ee657b10a264dd5e802525d4890fa3a93fb1eeb1ad6b1722d1",
-          "@@//crates/synth-backend/Cargo.toml": "156b2fa80c08f613cb021e99e9e00e33e33b60420172c403efb6cd27d057f7f5",
-          "@@//crates/synth-backend-wasker/Cargo.toml": "f732b1f535c0b55d6fdb7b11f9dab863b5559bceda68f0fb03a22eefdeb6c0d6",
+          "@@//MODULE.bazel": "8555867012bf4bc6f2b366eda07d36c003cb037503261f28f2d9665f1262ec9b",
+          "@@//crates/synth-backend-aarch64/Cargo.toml": "4e63cf4f4a175fcc9f5911fd5eb5d9fde99c234edd0744d6a03db24a93457645",
+          "@@//crates/synth-backend/Cargo.toml": "c0a32c24277a3e1ed66abf9723584947edd0a3ac5d3ab9d76a8809ff0777a91e",
+          "@@//crates/synth-backend-wasker/Cargo.toml": "014c9277c53db53ac0cb20335dfca2056ae4db1e18e859456f6599107c508d78",
           "@@//crates/synth-core/Cargo.toml": "9f23f062025c63afab50cf07337dbe6acd5d0fa88e61ee154c373c95ba2fcdf9",
-          "@@//crates/synth-verify/Cargo.toml": "b23c6376eb0ebb506e3a2562db4ef138714eef273d388bfcbda02f2de45b3142",
-          "@@//crates/synth-cli/Cargo.toml": "5ee9329140974c628241ee98e5c72bcf64e3e58a6431ecbef88d98cddf4961a1",
-          "@@//Cargo.toml": "c9ac62e3de8e811e48315558f685474292b12526cd3e57ff12a2319258c2b705",
-          "@@//crates/synth-opt/Cargo.toml": "54b3761741428f156d28ba0719956c739a246c87cc5d0ccd775e7c1be8016b4c",
+          "@@//crates/synth-verify/Cargo.toml": "e9a355765f518a80ac94601ce81daa7303bdec39fd0c5c163377f8d031a65a09",
+          "@@//crates/synth-cli/Cargo.toml": "009f9d0a4a983ce788033a16115d94707b13feed7e8b6f297208bec109df86a4",
+          "@@//Cargo.toml": "f4fd52e3a26fb27167aaa71a8b1415eccb12fa594531be1743126f962a2050ba",
+          "@@//crates/synth-opt/Cargo.toml": "1586977f77f91efb9d5590044052ce76addba479085c4834b526e6da441bf218",
           "@@//crates/synth-mcdc-harness/Cargo.toml": "ccb7129a3957088899660b3b09122229f3f5d244598a3edf9cee4580e76aac3b",
-          "@@//crates/synth-backend-riscv/Cargo.toml": "bfc3373ab105169395d2393ee6315a24b56ad0f47ea4658a504ce71808bd0af4",
+          "@@//crates/synth-backend-riscv/Cargo.toml": "b7c00f655818372482e01c07dd06173e9bd721a982ad1956e46aa385e36c3fde",
           "@@//crates/synth-qemu/Cargo.toml": "31682c978528d878ed49cee3f958f871883acc05d98f86f48759a9180d74b6fc",
-          "@@//crates/synth-frontend/Cargo.toml": "daa3127af7f4ae2e57ce137c2fb841f52827b466a3b2156e6be7695f66a5e8db",
+          "@@//crates/synth-frontend/Cargo.toml": "0893befcd2790764019486da3686f3bab7b3c7aa4e8eba6963aebcd882b5f279",
           "@@//crates/synth-wit/Cargo.toml": "e26ec0f9b4e0a7e10d5756a9fee1a0f97d9cb8f50384c16969993d33c1fdcf63",
           "@@//crates/synth-abi/Cargo.toml": "c45b9af6e0aa2144d893ecf2c3702a7fac58b33d068eb80c5a5d5f6f09941c54",
           "@@//crates/synth-oracle/Cargo.toml": "561a86f18209ea6a8e6c525e5803a3208ed9140661c9e3d5c2e3627a7a1ee81c",
           "@@//crates/synth-analysis/Cargo.toml": "9aa3d2e0eaf2c101ba92fc95aea7752c4b2e24c4e39e96b1d41e39e34a1b9dc9",
           "@@//crates/synth-memory/Cargo.toml": "88abe117c7913c305afa88f1008635169c7b49e9f33407ec3aa949641edbb47b",
-          "@@//Cargo.lock": "032dd253a7c940595548c9f34cc59dc9e0edc2de9c219f3e73d5b1f47d35a111",
-          "@@//crates/synth-backend-x86_64/Cargo.toml": "bdfcca36a8a5d43bfbe21d527853a5d9ca185a0617a7dfea2c159b862682641c",
+          "@@//Cargo.lock": "f763d0ab7cfc389c29ddd5632779abe44ea9a0e67079b524c13abe7f914fd785",
+          "@@//crates/synth-backend-x86_64/Cargo.toml": "a55bedb0913c3484db900015cd130b928dd6c6b5720a33e40079af7051f89b0b",
           "@@rules_rust~~rust_host_tools~rust_host_tools//rust_host_tools": "ENOENT",
-          "@@//crates/synth-synthesis/Cargo.toml": "31d5c2c9d1e8c9dd9f53e4f55c7bfe0ddb05bb50ce65c3ccecee041dbd6e2efa"
+          "@@//crates/synth-synthesis/Cargo.toml": "43fcb57b03a97fba3a76659d8be0ea70d89ac9334593042574b84058079f0b72"
         },
         "recordedDirentsInputs": {},
         "envVariables": {
@@ -7158,7 +7158,7 @@
         "recordedFileInputs": {
           "@@rules_verus~//tools/verus-strip/Cargo.lock": "155884e5af475dff95c851cc26ddd09ad2465909a880496a3707323fb01076ac",
           "@@rules_verus~//tools/verus-strip/Cargo.toml": "eb9483e2fa29efb15e120d9884a1614a3c98f176fccd7cf1146acac81c89a38d",
-          "@@//MODULE.bazel": "4a7939e786ffc1192e8adf6a7bb4e0712db8f8c341e40069dd0482987e4dee50",
+          "@@//MODULE.bazel": "8555867012bf4bc6f2b366eda07d36c003cb037503261f28f2d9665f1262ec9b",
           "@@rules_rust~~rust_host_tools~rust_host_tools//rust_host_tools": "ENOENT"
         },
         "recordedDirentsInputs": {},
