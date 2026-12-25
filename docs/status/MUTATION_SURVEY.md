@@ -19,6 +19,15 @@ Every verdict is in the committed ledger `docs/status/mutation_survey.json`;
 the numbers below are derived from it and pinned in `claims.yaml`
 (`SYNTH-MUTATION-SURVEY-RQ65`, `SYNTH-MUTATION-WATCHED-RQ66`).
 
+> **v0.92.2: the `self` column compiles with `--optimize`.** v0.92.2 made
+> direct selection the default for self-contained ARM images (RQ-93-OPTOFF).
+> Without the option the `self` column repeated `self-noopt`, and a mutant in
+> `optimizer_bridge.rs` could not change a byte. The columns are now `reloc`,
+> `self` (with `--optimize`) and `self-noopt` (the default). One pinned set
+> changed: `optimizer_bridge.rs:7158:0` went from 7 modules to 6.
+> `select_i64cmp_973.wat` left it because v0.92.2 no longer emits the needless
+> `mov` this mutant removes there; the mutant is still noticed in the other six.
+>
 > **v0.68 — THREE RECORDS RETIRED, NOT RE-SAMPLED (RQ-68-ONESOURCE, #1270).**
 > Single-sourcing the register contract deleted the three literals these
 > records mutated (`R3-direct/REG/select_with_stack.rs:206:45`,
