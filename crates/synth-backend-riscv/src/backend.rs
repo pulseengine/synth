@@ -465,6 +465,13 @@ fn compile_function_with_opts(
         &guard_elide,
     )
     .map_err(|e| BackendError::CompilationFailed(format!("RISC-V selector: {e}")))?;
+    // PROTOTYPE (#1856): opt-in out-of-line traps, before every check below
+    // so they see the stream that is encoded. `compile_to_riscv_ops` applies
+    // the same pass, so the two selection runs still agree op for op.
+    let mut selection = selection;
+    if crate::trap_layout::enabled() {
+        selection.ops = crate::trap_layout::outline_traps(selection.ops);
+    }
 
     // VCR-RA-003 for RISC-V (#815, epic #242): UNCONDITIONAL per-compilation
     // register-allocation validation, the RV32 analogue of the ARM-only
@@ -685,6 +692,10 @@ fn compile_to_riscv_ops(
         &guard_elide,
     )
     .map_err(|e| BackendError::CompilationFailed(format!("RISC-V selector: {e}")))?;
+    // PROTOTYPE (#1856): the same opt-in pass as `compile_function_with_opts`.
+    if crate::trap_layout::enabled() {
+        return Ok(crate::trap_layout::outline_traps(selection.ops));
+    }
     Ok(selection.ops)
 }
 

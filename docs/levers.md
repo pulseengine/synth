@@ -84,6 +84,7 @@ changes its behaviour, can change the compiled output.
 | `SYNTH_NO_LOCAL_PROMOTE` | default-on optimisation opt-out | yes |
 | `SYNTH_NO_NZCV_VERIFY` | default-on check opt-out | no, except that it lets through a stream the check would have refused |
 | `SYNTH_NO_STACK_FWD` | default-on optimisation opt-out | yes |
+| `SYNTH_OUTLINE_TRAPS` | opt-in experimental | yes |
 | `SYNTH_NZCV_SELFTEST_PLANT` | test-only plant (debug builds) | no (makes the check refuse) |
 | `SYNTH_OBJDUMP` | tool path | no |
 | `SYNTH_ORDEAL_DEADLINE_MS` | verification budget | no, except through fact-spec admission |
@@ -152,6 +153,21 @@ in the documents the entry cites, not on this page.
   because pool placement is part of that fixed point.
 - **Emitted bytes:** yes (Thumb-2 only; the placement logic is Thumb-2).
 - **Also documented:** `CHANGELOG.md`.
+
+### `SYNTH_OUTLINE_TRAPS`
+
+- **Read by:** `synth-backend-riscv`, `trap_layout::enabled` (both selection
+  runs in `backend.rs`).
+- **Grammar:** presence (`var_os(..).is_some()`).
+- **Unset:** every inline RV32 trap guard keeps its shape, so the in-range
+  path takes a branch (div/rem guards, `b<c> Lok; ebreak`) or a jump (bounds
+  guard, `bltu ..., Lt; j Lok; Lt: ebreak`).
+- **Effect:** PROTOTYPE (#1856), RV32 only. Each guard's trap moves after the
+  function's last instruction (one per guard), so the in-range path falls
+  through a not-taken branch; the bounds guard also loses its `j`. A guard
+  whose trap might land beyond B-type reach (+4094 B) stays inline.
+- **Emitted bytes:** yes (RV32 only).
+- **Also documented:** `synth-backend-riscv/src/trap_layout.rs`.
 
 ### `SYNTH_NO_CMP_SELECT_FUSE`
 
