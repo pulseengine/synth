@@ -52,8 +52,8 @@
 //! instantiation of that module FAILS, so there is no instance to compile —
 //! refused rather than emitted to write past the region. This holds under
 //! every `--safety-bounds` mode (the initializer carries no run-time check;
-//! nothing it does is a wasm access that could trap). Non-constant offsets,
-//! offsets that are not a single `i32.const`, and segments on memory k > 0 are
+//! nothing it does is a wasm access that could trap). Offsets that read
+//! an imported global and segments on memory k > 0 are
 //! refused by the drivers before this module is reached.
 //!
 //! # VCR-VER-003: the emitted blob is READ BACK

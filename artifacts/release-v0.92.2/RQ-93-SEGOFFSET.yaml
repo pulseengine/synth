@@ -1,0 +1,34 @@
+artifacts:
+  - id: RQ-93-SEGOFFSET
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a data segment's computed address is evaluated whole, or the module is refused"
+    description: >
+      The address of an active data segment shall be the value of its whole offset expression, including global.get of a global the module defines. When the expression reads an imported global, synth shall refuse the module and write no object, also when it is one of several modules of a `.wast` file. The exception is `--embedder-data-init`, for memory 0, on the outputs that leave the segments to the embedder: an ARM relocatable object, a self-contained A32 image and the RISC-V object of one function. There synth shall accept the module and warn, naming the segment and the value when it is known. Where the object carries the segment itself, synth shall not print that warning.
+    tags: [data-segments, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#1041"
+      why: "up to 0.92.1 only the first operator of the expression was read: `(i32.add (i32.const 8) (i32.const 8))` placed the segment at 8, and a segment at `global.get` was left out of the self-contained ARM image and the RV32 object, with exit 0. AArch64 refused both"
+      done-when: >
+        manual:2027-03-31 a segment with a computed address gives the same loads
+        as the reference in a booted ARM image and in an AArch64 object, and an
+        address from an imported global is refused on every backend.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-cli/tests/segment_start_values.rs (placement per backend,
+        refusals, warning), crates/synth-oracle/tests/data_offset_oracle.rs (booted
+        ARM image against kiln),
+        crates/synth-oracle/tests/aarch64_data_segments_kiln_oracle.rs (AArch64, all
+        of memory compared after every step) and
+        crates/synth-backend-riscv/tests/library_data_segments.rs (the RISC-V
+        library entry `compile_module`). Not covered: the placement in an RV32
+        object is read from the object, not run.

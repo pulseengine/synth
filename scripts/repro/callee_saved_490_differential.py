@@ -78,7 +78,7 @@ def compile_optimized(out):
         if k in os.environ:
             env[k] = os.environ[k]
     r = subprocess.run(
-        [SYNTH, "compile", str(WAT), "-o", out, "--target", "cortex-m4",
+        [SYNTH, "compile", str(WAT), "--optimize", "-o", out, "--target", "cortex-m4",
          "--all-exports"],
         capture_output=True, text=True, env=env,
     )

@@ -355,7 +355,7 @@ def main():
         for target in TARGETS:
             for label, reloc in (("relocatable", True), ("self-contained", False)):
                 obj = os.path.join(td, f"{target}_{label}.o")
-                p_cmd = [SYNTH, "compile", str(wat_path), "-t", target, "--all-exports",
+                p_cmd = [SYNTH, "compile", str(wat_path), "--optimize", "-t", target, "--all-exports",
                          "--allow-skipped-exports", "-o", obj]
                 if reloc:
                     p_cmd.append("--relocatable")

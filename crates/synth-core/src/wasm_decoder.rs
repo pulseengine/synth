@@ -397,20 +397,13 @@ pub struct DecodedModule {
     pub multi_memory_decline: Option<String>,
     /// #851 — `Some(reason)` when an active data segment on MEMORY 0 has a
     /// NON-CONSTANT offset expression: such a segment cannot be placed at
-    /// compile time and is absent from [`Self::data_segments`] (the legacy
-    /// drop, kept frozen for the ARM/RV32 paths). Recording it lets a backend
-    /// with no runtime-offset placement (aarch64) decline LOUDLY instead of
+    /// compile time and is absent from [`Self::data_segments`]. Recording it lets
+    /// every output path decline LOUDLY instead of
     /// shipping the region uninitialized — the segment would otherwise be
     /// INVISIBLE to any post-decode honesty check.
     pub default_memory_nonconst_data: Option<String>,
-    /// v0.92 plan B step 2 (#851): `Some(reason)` when an active data segment
-    /// on MEMORY 0 has an offset expression that is NOT a single `i32.const`
-    /// (e.g. an extended-const `(i32.add (i32.const 1) (i32.const 2))`). Such
-    /// a segment IS in [`Self::data_segments`], at the offset of the
-    /// expression's FIRST operator only — the reader's known gap, kept frozen
-    /// for the ARM/RV32 paths. Recording it lets the aarch64 backend, which
-    /// SHIPS data segments, refuse instead of placing the bytes at a wrong
-    /// offset.
+    /// Always `None`: every offset in [`Self::data_segments`] is the value of the
+    /// whole expression. Kept because 0.92.x crates of one install may mix.
     pub default_memory_data_offset_unverified: Option<String>,
     /// RQ-89-MEM64 (#1209): every IMPORTED memory's declared type, in import
     /// order, with `index` set to its position in the memory index space
@@ -1180,7 +1173,6 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
     let mut multi_memory_decline: Option<String> = None;
     // #851: memory-0 active segment with a non-const offset (legacy-dropped).
     let mut default_memory_nonconst_data: Option<String> = None;
-    let mut default_memory_data_offset_unverified: Option<String> = None;
     let mut globals: Vec<WasmGlobal> = Vec::new();
     let mut imports = Vec::new();
     let mut func_index = 0u32;
@@ -1582,6 +1574,22 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
                 // byte offset `sum(size(0..N)) * 4`.
                 for table in reader {
                     let table = table.context("Failed to parse table")?;
+                    // A start value fills every slot; nothing here places it,
+                    // so the slots would stay null.
+                    if let wasmparser::TableInit::Expr(init) = &table.init
+                        && !matches!(
+                            init.get_operators_reader().read(),
+                            Ok(wasmparser::Operator::RefNull { .. })
+                        )
+                    {
+                        return Err(UnplaceableTable(format!(
+                            "table {} has a start value for all its entries, which synth does \
+                             not support. The module is refused. Fill the table with an element \
+                             segment instead.",
+                            table_sizes.len()
+                        ))
+                        .into());
+                    }
                     table_sizes.push(u32::try_from(table.ty.initial).ok());
                 }
             }
@@ -1608,9 +1616,7 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
                 for (idx, global) in reader.into_iter().enumerate() {
                     let global = global.context("Failed to parse global")?;
                     let init = eval_const_expr(global.init_expr.get_operators_reader(), |i| {
-                        // An earlier DEFINED global; an import has no value here.
-                        let d = i.checked_sub(num_imported_globals)?;
-                        globals.get(d as usize).and_then(|g: &WasmGlobal| g.init)
+                        defined_global_init(&globals, num_imported_globals, i)
                     });
                     // #643: record the slot width from the DECLARED value type.
                     // i64/f64 globals occupy 8 bytes (a register pair on the
@@ -1664,52 +1670,16 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
                         offset_expr,
                     } = data.kind
                     {
-                        // FOUND, NOT FIXED HERE (found while fixing #1211):
-                        // this offset reader has the SAME
-                        // "only the first operator" gap
-                        // `eval_extended_const_i32_offset` closes for the
-                        // elem-segment offset below — an extended-const data
-                        // offset like `(i32.add (i32.const 1) (i32.const
-                        // 2))` reads as a bare `i32.const 1` here (WRONG
-                        // placement, silently) rather than `unverifiable`
-                        // (SAFE fallback) the way the pre-#1211 elem code
-                        // failed. Deliberately NOT fixed in this lane: no
-                        // RQ-65-PARITY pin exercises it, so there is no
-                        // oracle proof either the current or a changed
-                        // behavior is correct here — see
-                        // scripts/repro/bothwrong_1210_1211_1214_triage.md.
-                        // Extending `eval_extended_const_i32_offset` to this
-                        // call site is a reasonable follow-up, gated on its
-                        // own oracle evidence.
-                        let mut ops = offset_expr.get_operators_reader();
-                        let const_off = match ops.read() {
-                            Ok(wasmparser::Operator::I32Const { value }) => Some(value as u32),
-                            _ => None,
-                        };
-                        // #851 (v0.92): a const first operator followed by
-                        // anything but `end` is an extended-const expression
-                        // whose value is NOT `const_off`. Recorded only —
-                        // `const_off` and the push below are unchanged.
-                        if memory_index == 0
-                            && const_off.is_some()
-                            && !matches!(ops.read(), Ok(wasmparser::Operator::End))
-                        {
-                            default_memory_data_offset_unverified.get_or_insert(
-                                "active data segment on memory 0 has an offset \
-                                 expression that is not a single `i32.const` \
-                                 (an extended-const expression); its decoded \
-                                 offset is only the first operand's (#851)"
-                                    .to_string(),
-                            );
-                        }
+                        // The value of the WHOLE expression; `None` only when it
+                        // reads an imported global.
+                        let const_off = eval_i32_offset(offset_expr.get_operators_reader(), |i| {
+                            defined_global_init(&globals, num_imported_globals, i)
+                        });
                         if memory_index == 0 {
-                            // Memory-0 behavior unchanged (frozen): a const-
-                            // offset segment is captured, anything else keeps
-                            // the legacy drop — but #851 RECORDS the drop so a
-                            // backend without runtime-offset placement can
-                            // decline loudly instead of shipping the region
-                            // uninitialized (the segment is otherwise
-                            // invisible post-decode).
+                            // A segment without a known offset is not in
+                            // `data_segments`. #851 records that, so that every
+                            // output path can refuse instead of shipping the
+                            // region uninitialized.
                             if let Some(off) = const_off {
                                 data_segments.push((off, data.data.to_vec()));
                             } else {
@@ -1751,24 +1721,47 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
                 // reachable function does a `call_indirect`. Both element forms
                 // are handled: a flat function-index list, and the const-expr
                 // form whose `ref.func` entries name the functions.
-                for elem in reader {
+                for (segment, elem) in reader.into_iter().enumerate() {
                     let elem = elem.context("Failed to parse element segment")?;
                     // #642/#650: the segment's static placement — a const i32
                     // offset of an ACTIVE segment into its target table (any
                     // table index: the R11 region is contiguous, #650);
                     // anything else is unverifiable and poisons the
                     // closed-world type check. #1211: the offset expression
-                    // may be an extended-const arithmetic expression, not
-                    // just a bare `i32.const` — see
-                    // `eval_extended_const_i32_offset`.
+                    // may be more than a bare `i32.const` — see
+                    // `eval_const_expr`.
                     let (seg_table, seg_offset): (u32, Option<u32>) = match &elem.kind {
                         wasmparser::ElementKind::Active {
                             table_index,
                             offset_expr,
                         } => {
-                            let off =
-                                eval_extended_const_i32_offset(offset_expr.get_operators_reader());
-                            (table_index.unwrap_or(0), off)
+                            let table = table_index.unwrap_or(0);
+                            let value = eval_const_expr(offset_expr.get_operators_reader(), |i| {
+                                defined_global_init(&globals, num_imported_globals, i)
+                            });
+                            // An i64 offset belongs to a 64-bit table: its limit
+                            // is checked here, its placement stays unverifiable.
+                            let (off, at) = match value {
+                                Some(GlobalInit::I32(v)) => (Some(v as u32), Some(v as u32 as u64)),
+                                Some(GlobalInit::I64(v)) => (None, Some(v as u64)),
+                                None => (None, None),
+                            };
+                            let entries = match &elem.items {
+                                wasmparser::ElementItems::Functions(f) => f.count(),
+                                wasmparser::ElementItems::Expressions(_, e) => e.count(),
+                            };
+                            let size = table_sizes.get(table as usize).copied().flatten();
+                            if let (Some(at), Some(size)) = (at, size)
+                                && at.saturating_add(u64::from(entries)) > u64::from(size)
+                            {
+                                return Err(UnplaceableTable(format!(
+                                    "element segment {segment} writes {entries} entries at index \
+                                     {at} of table {table}, which has {size}: wasm traps when \
+                                     this module is instantiated. The module is refused."
+                                ))
+                                .into());
+                            }
+                            (table, off)
                         }
                         _ => (0, None),
                     };
@@ -1958,7 +1951,7 @@ pub fn decode_wasm_module(wasm_bytes: &[u8]) -> Result<DecodedModule> {
         extra_memory_data_segments,
         multi_memory_decline,
         default_memory_nonconst_data,
-        default_memory_data_offset_unverified,
+        default_memory_data_offset_unverified: None,
         imported_memories,
         imports,
         num_imported_funcs,
@@ -2385,25 +2378,123 @@ fn blocktype_arity(bt: &wasmparser::BlockType, type_block_arity: &[(u8, u8)]) ->
     }
 }
 
-/// #1211 (elem half): evaluate a WASM "extended-const" i32 offset expression
-/// — plain `i32.const`, or `i32.add`/`i32.sub`/`i32.mul` over `i32.const`
-/// operands (the Wasm 2.0 extended-const proposal's restricted grammar; no
-/// `global.get`, which stays unverifiable here). `None` for anything else
-/// (an unsupported form, a stack that doesn't end with exactly one value, or
-/// a malformed reader) — the caller then treats the segment's placement as
-/// unverifiable, exactly as a bare non-`i32.const` offset always has.
-///
-/// Before this, an elem segment offset that was anything but a single
-/// `i32.const` (e.g. `(i32.add (i32.const 1) (i32.const 2))`, spec
-/// `elem.wast`'s "extended constant expressions" tests) silently poisoned
-/// the segment as unverifiable — the table image shipped with every slot
-/// null, so a `call_indirect` that should land on a real function instead
-/// dispatched through the null word and executed garbage (#1211).
-fn eval_extended_const_i32_offset(ops: wasmparser::OperatorsReader<'_>) -> Option<u32> {
-    match eval_const_expr(ops, |_| None)? {
-        GlobalInit::I32(v) => u32::try_from(v).ok(),
+/// A valid module whose table contents synth cannot place, or whose element
+/// segment traps when wasm instantiates it. An error of its own type, so that a
+/// caller which passes over modules it cannot decode still refuses this one.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct UnplaceableTable(String);
+
+/// The i32 offset of an active segment, as an unsigned address or index: the
+/// value of the whole expression, `None` when the module alone does not decide
+/// it. Reading only the first operator placed segments wrong (#1211).
+fn eval_i32_offset(
+    ops: wasmparser::OperatorsReader<'_>,
+    global: impl Fn(u32) -> Option<GlobalInit>,
+) -> Option<u32> {
+    match eval_const_expr(ops, global)? {
+        GlobalInit::I32(v) => Some(v as u32),
         GlobalInit::I64(_) => None,
     }
+}
+
+/// The start value of global `index` when the module defines it; an imported
+/// global has no value here.
+fn defined_global_init(globals: &[WasmGlobal], imported: u32, index: u32) -> Option<GlobalInit> {
+    globals.get(index.checked_sub(imported)? as usize)?.init
+}
+
+/// The exported globals: name and index, counted from the imported ones.
+pub fn exported_globals(wasm: &[u8]) -> Result<Vec<(String, u32)>> {
+    use wasmparser::{ExternalKind, Parser, Payload};
+    let mut out = Vec::new();
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let Payload::ExportSection(reader) = payload.context("Failed to parse WASM payload")? {
+            for export in reader {
+                let export = export.context("Failed to parse export")?;
+                if export.kind == ExternalKind::Global {
+                    out.push((export.name.to_string(), export.index));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The defined globals that start at `ref.null`, by index without the imported
+/// ones, as in [`WasmGlobal::index`]. Null is what a cleared slot holds.
+pub fn null_reference_globals(wasm: &[u8]) -> Result<Vec<u32>> {
+    use wasmparser::{Operator, Parser, Payload};
+    let mut out = Vec::new();
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let Payload::GlobalSection(reader) = payload.context("Failed to parse WASM payload")? {
+            for (index, global) in reader.into_iter().enumerate() {
+                let init = global.context("Failed to parse global")?.init_expr;
+                let mut ops = init.get_operators_reader();
+                if matches!(
+                    (ops.read(), ops.read()),
+                    (Ok(Operator::RefNull { .. }), Ok(Operator::End))
+                ) {
+                    out.push(index as u32);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Every active data segment whose offset is not a single `i32.const`:
+/// (segment index, memory index, the offset when the module alone decides it).
+pub fn computed_data_offsets(wasm: &[u8]) -> Result<Vec<(usize, u32, Option<u32>)>> {
+    use wasmparser::{DataKind, Operator, Parser, Payload, TypeRef};
+    let (mut imported, mut globals, mut out) = (0, Vec::<Option<GlobalInit>>::new(), Vec::new());
+    let known = |imported: u32, globals: &[Option<GlobalInit>], i: u32| {
+        *globals.get(i.checked_sub(imported)? as usize)?
+    };
+    for payload in Parser::new(0).parse_all(wasm) {
+        match payload.context("Failed to parse WASM payload")? {
+            Payload::ImportSection(reader) => {
+                for import in reader.into_imports() {
+                    let import = import.context("Failed to parse import")?;
+                    imported += u32::from(matches!(import.ty, TypeRef::Global(_)));
+                }
+            }
+            Payload::GlobalSection(reader) => {
+                for global in reader {
+                    let ops = global.context("Failed to parse global")?.init_expr;
+                    let init = eval_const_expr(ops.get_operators_reader(), |i| {
+                        known(imported, &globals, i)
+                    });
+                    globals.push(init);
+                }
+            }
+            Payload::DataSection(reader) => {
+                for (k, data) in reader.into_iter().enumerate() {
+                    let data = data.context("Failed to parse data segment")?;
+                    let DataKind::Active {
+                        memory_index,
+                        offset_expr,
+                    } = data.kind
+                    else {
+                        continue;
+                    };
+                    let mut ops = offset_expr.get_operators_reader();
+                    if matches!(
+                        (ops.read(), ops.read()),
+                        (Ok(Operator::I32Const { .. }), Ok(Operator::End))
+                    ) {
+                        continue;
+                    }
+                    let offset = eval_i32_offset(offset_expr.get_operators_reader(), |i| {
+                        known(imported, &globals, i)
+                    });
+                    out.push((k, memory_index, offset));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
 }
 
 /// The first mutable i32 global, by full index, that does not start with a lone

@@ -797,6 +797,18 @@ mod measured {
             "--allow-skipped-exports",
         ],
     };
+    /// The optimizing path, off by default (RQ-93-OPTOFF).
+    const M4_OPTIMIZE: Leg = Leg {
+        name: "cortex-m4 --optimize",
+        cpu: Cpu::CortexM4,
+        flags: &[
+            "--target",
+            "cortex-m4",
+            "--all-exports",
+            "--allow-skipped-exports",
+            "--optimize",
+        ],
+    };
     const M4_RELOC: Leg = Leg {
         name: "cortex-m4 --relocatable",
         cpu: Cpu::CortexM4,
@@ -823,6 +835,7 @@ mod measured {
     };
 
     /// One compiled input and the calls made on it.
+    #[derive(Clone)]
     struct Probe {
         leg: Leg,
         /// The module (the reference runs this).
@@ -1054,7 +1067,20 @@ mod measured {
         }
     }
 
+    /// The probes of a row. One on the default leg runs on the optimizing path
+    /// too, which was the default when most of these faults were filed.
     fn exec_probes(issue: u32) -> Vec<Probe> {
+        let both = |p: Probe| {
+            let again = (p.leg.name == M4_DEFAULT.name).then(|| Probe {
+                leg: M4_OPTIMIZE,
+                ..p.clone()
+            });
+            std::iter::once(p).chain(again)
+        };
+        filed_probes(issue).into_iter().flat_map(both).collect()
+    }
+
+    fn filed_probes(issue: u32) -> Vec<Probe> {
         match issue {
             1205 => vec![Probe {
                 leg: M4_DEFAULT,
@@ -2084,12 +2110,12 @@ mod measured {
                 "#{issue} control"
             );
         }
-        // #1754 on the optimized default path (no i64 local): correct.
+        // #1754 on the optimizing path (no i64 local): correct.
         let opt = exec_probes(1754)
             .into_iter()
             .take(1)
             .map(|p| Probe {
-                leg: M4_DEFAULT,
+                leg: M4_OPTIMIZE,
                 ..p
             })
             .collect();

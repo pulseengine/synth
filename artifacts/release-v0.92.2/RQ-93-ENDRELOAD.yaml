@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-ENDRELOAD
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a control operation reloads no float from beneath its construct"
+    description: >
+      At a control operation the direct selector shall put a saved float back into a register only when the float belongs to the innermost open block, loop or if.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "the float was put back inside one arm of an if, and the other arm left the register unset"
+      done-when: >
+        manual:2027-03-31 the functions of the test agree with the reference on every leg.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        a_float_saved_before_an_if_stays_saved runs the functions on kiln and, as the emitted code, under
+        unicorn.

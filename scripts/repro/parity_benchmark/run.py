@@ -212,7 +212,7 @@ def synth_compile(wasm: Path, out: Path, target: str, fact_spec: bool = False,
     if fact_spec:
         env["SYNTH_FACT_SPEC"] = "1"
     cmd = [
-        synth_bin(), "compile", str(wasm),
+        synth_bin(), "compile", str(wasm), "--optimize",
         "-o", str(out), "-b", "arm", "--target", target, "--all-exports",
         *extra_args,
     ]

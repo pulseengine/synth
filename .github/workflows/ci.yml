@@ -2472,8 +2472,19 @@ jobs:
           # 47488868774). +1 function per leg, consistent with (not attributed
           # line by line to) the spec census's one moved export,
           # left-to-right.wast i64_call_indirect.
-          grep -Eq '^functions audited: 7941$' haa1189.txt
-          grep -Eq '^homes watched: 9435$' haa1189.txt
+          # 0.92.2: 7941 -> 9713, 9435 -> 11197, (below) 247400 -> 252586, by
+          # three changes, MEASURED per (module, leg) on this tree with 0.92.1's
+          # binary (7955 / 9459 / 247498) and this one. `hits: 0` with both.
+          # TABLEINIT, corpus: mem707_three_used_sp.wat (#707) enters, +14 / +24
+          # / +98. TABLEINIT, code: elem.wast on the two --relocatable legs is
+          # refused while it is read, before its 7 functions are compiled (-14 /
+          # 0 / -14); before, it was refused after them, so no object is lost.
+          # OPTOFF (RQ-93-OPTOFF), code: an image takes the direct selector, the
+          # audited path, unless --optimize is given: +1772 / +1738 / +5100, all
+          # on m4-self and m4f-self. The --relocatable legs differ nowhere else
+          # but in loop.wast (+1 attributed instruction on each).
+          grep -Eq '^functions audited: 9713$' haa1189.txt
+          grep -Eq '^homes watched: 11197$' haa1189.txt
           # RQ-71-STACKDEPTH: this figure is ASSERTED, not narrated. The #1321
           # comment above said "217081 attributed instructions ... UNCHANGED"
           # and went STALE at RQ-70-NPA, whose fixture (+4 functions, +6 homes)
@@ -2494,12 +2505,14 @@ jobs:
           # than the byte loop they replace, in every corpus function that
           # has a bulk op. functions audited 7941, homes watched 9435 and
           # hits 0 are UNCHANGED.
-          grep -Eq '^attributed instructions: 247400 ' haa1189.txt
+          # 0.92.2: 247400 -> 252586 (+98 - 14 + 5100 + 2, above).
+          grep -Eq '^attributed instructions: 252586 ' haa1189.txt
           # POTENCY: the detector still fires, on this binary, through the same
-          # decline / needle / parse path: per (fixture, leg) EXACTLY 58/7/58/7
-          # (i32 params r0-r3), 11/9/11/9 (promoted locals r4-r8), 0/0/11/11 (VFP
-          # homes; soft-float m4 has none) planted writes, 0 without: 192.
-          grep -Eq '^POTENCY: PASS \(192 planted writes reported, 0 without the plant, over 3 fixtures x 4 legs\)$' haa1189.txt
+          # decline / needle / parse path: per (fixture, leg) EXACTLY 58/57/58/57
+          # (i32 params r0-r3), 11/11/11/11 (promoted locals r4-r8), 0/0/11/11 (VFP
+          # homes; soft-float m4 has none) planted writes, 0 without: 296 (192
+          # before OPTOFF, when most image functions took the other selector).
+          grep -Eq '^POTENCY: PASS \(296 planted writes reported, 0 without the plant, over 3 fixtures x 4 legs\)$' haa1189.txt
           # #1226 CLOSED by RQ-65-MVPCORE (#1232), pin flipped in the same
           # release. Every leg is (merged-wast, single-wast, same-text-wat) =
           # (0, 8, 8): the single-module `.wast` path threads declared widths so

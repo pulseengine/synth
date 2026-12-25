@@ -1,0 +1,30 @@
+artifacts:
+  - id: RQ-93-TABLEINIT
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a table start value and an element segment outside its table are refused"
+    description: >
+      synth shall refuse a module, writing no object, when a table declares a start value for its entries other than `ref.null`, and when an active element segment with a known offset does not fit the table's initial size, also when the segment is empty, when the table has 64-bit indices, and when the module is one of several of a `.wast` file. The start value is refused whether or not a function reads the table.
+    tags: [tables, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#1041"
+      why: "the start value was read by nobody, so entries that hold a function in wasm were empty; a segment past the end makes wasm trap at instantiation, which synth reported on AArch64, and on ARM and RV32 only when a function used call_indirect"
+      done-when: >
+        manual:2027-03-31 both are refused on every backend, and a segment that
+        ends exactly at the table's size still compiles.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-cli/tests/segment_start_values.rs:
+        a_table_start_value_is_refused, an_element_segment_outside_its_table_is_refused,
+        an_element_segment_outside_a_64_bit_table_is_refused and
+        an_element_segment_at_a_defined_global_is_placed. Not finished: an element
+        segment whose address is an imported global compiles without a message when no function calls through the table. The tests compile and read the result; no compiled code runs.

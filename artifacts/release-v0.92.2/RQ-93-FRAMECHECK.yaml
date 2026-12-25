@@ -1,0 +1,33 @@
+artifacts:
+  - id: RQ-93-FRAMECHECK
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "no ARM function writes the stack outside the frame it reserved"
+    description: >
+      Before a function is encoded, its finished instructions are read once more. A store through the
+      stack pointer shall lie in space the function reserved; one on a saved register, the return
+      address or the caller's frame refuses the function. The function's own stack arguments belong
+      to it (AAPCS), so it may write those. Two values that share a place inside the
+      frame, and addresses computed from the stack pointer into another register, are not covered.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "the selector's own record of the frame was wrong once (RQ-93-SPILLAREA); this check does not use it"
+      done-when: >
+        manual:2027-03-31 with the call in finish_allocated_stream taken out and the refusal of
+        RQ-93-SPILLAREA taken out, the i64 global case compiles; with only the latter out it is refused.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-synthesis/src/frame_check.rs (a_store_must_lie_in_reserved_space,
+        a_function_may_write_its_own_stack_arguments,
+        code_after_a_return_still_has_its_frame).

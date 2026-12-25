@@ -66,7 +66,7 @@ CASES = [
 def compile_optimized(wat, out):
     env = {"PATH": "/usr/bin:/bin", "SYNTH_BASE_CSE": "0"}
     r = subprocess.run(
-        [SYNTH, "compile", str(wat), "-o", out, "-b", "arm",
+        [SYNTH, "compile", str(wat), "--optimize", "-o", out, "-b", "arm",
          "--target", "cortex-m4", "--all-exports"],
         capture_output=True, text=True, env=env,
     )

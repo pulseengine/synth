@@ -1958,7 +1958,7 @@ artifacts:
         crates/synth-cli/tests/wcet_bound_gate.rs (CI-gated, cargo test +
         explicit ci.yml step): compiles REAL .wat fixtures and asserts on the
         sidecar. Phase-3 additions — direct_call_chain_composes_exact_bounds
-        (leaf 19 / mid 51 / root 136 EXACT literals + instr floor + root covers
+        (leaf 14 / mid 46 / root 126 EXACT literals + instr floor + root covers
         both mid-calls), direct_call_inside_proven_loop_counts_callee_per_trip
         (callee counted 10× under a proven trip-10 loop; bound ≥ 10×leaf + trip
         floor), self_recursion_declines_with_recursion_reason,

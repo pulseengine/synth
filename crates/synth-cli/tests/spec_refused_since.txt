@@ -1,0 +1,5 @@
+# Modules of the official test suite that v0.92.1 compiled and this tree refuses,
+# one per line: `path backend file:line: reason`.
+image arm global.wast:634: a data segment's address comes from an imported global, so it can't be placed; v0.92.1 left the data out without a message (RQ-93-SEGOFFSET)
+image riscv global.wast:634: a data segment's address comes from an imported global, so it can't be placed; v0.92.1 left the data out without a message (RQ-93-SEGOFFSET)
+relocatable riscv global.wast:634: a data segment's address comes from an imported global, so it can't be placed; v0.92.1 left the data out without a message (RQ-93-SEGOFFSET)

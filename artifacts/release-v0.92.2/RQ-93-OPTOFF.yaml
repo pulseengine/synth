@@ -1,0 +1,34 @@
+artifacts:
+  - id: RQ-93-OPTOFF
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "the optimizing path runs only when --optimize asks for it"
+    description: >
+      A self-contained ARM image is compiled by the direct selector unless --optimize is given. With
+      --optimize synth prints that this path is not trusted yet. --no-optimize stays accepted and is
+      the default; both together are refused. A
+      self-contained A32 image (Cortex-R5) refuses --optimize, because the two paths use different
+      memory bases there. Objects (--relocatable) and the other backends never
+      used the optimizing path. Elisions from facts and --proven-safe do not depend on it.
+    tags: [arm, soundness, cli, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "part of the wrong code found for v0.92.2 came only from this path; code may get slower or larger without it"
+      done-when: >
+        manual:2027-03-31 the default and --no-optimize give the same bytes, and turning the default
+        back makes optimize_off_by_default.rs fail.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-cli/tests/optimize_off_by_default.rs (an_image_uses_the_direct_path_unless_asked,
+        asking_for_the_optimizing_path_warns, both_options_together_are_refused,
+        an_a32_image_refuses_the_optimizing_path).

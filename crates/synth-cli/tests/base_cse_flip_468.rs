@@ -80,6 +80,7 @@ fn compile(rel: &str, tag: &str, default_on: bool) -> Vec<u8> {
     }
     cmd.args([
         "compile",
+        "--optimize",
         fixture(rel).to_str().unwrap(),
         "-o",
         out.to_str().unwrap(),
@@ -307,6 +308,7 @@ fn freshness_guard_refuses_stale_flip_artifact_977() {
     let mut cmd = Command::new(synth());
     cmd.args([
         "compile",
+        "--optimize",
         fixture("scripts/repro/does_not_exist_977.wat")
             .to_str()
             .unwrap(),

@@ -544,7 +544,7 @@ jobs:
           # reference with the segments in reversed order (first-wins)
           # disagrees on exactly the 2 probes whose overlaps differ. Its
           # result line is the eighth "3 passed" above.
-          grep -qx 'ORACLE aarch64-kiln data-segments: 8615 steps agree across 5 probes, each after __synth_init_memory on zeroed memory' "$oracle_lines"
+          grep -qx 'ORACLE aarch64-kiln data-segments: 9246 steps agree across 6 probes, each after __synth_init_memory on zeroed memory' "$oracle_lines"
           grep -qx 'test skipping_the_copy_is_caught ... ok' "$log"
           grep -qx 'test first_wins_is_caught ... ok' "$log"
           # RQ-92-EMBEDPROT (Refs #1811, tests/aarch64_embedder_protects_kiln_oracle.rs):

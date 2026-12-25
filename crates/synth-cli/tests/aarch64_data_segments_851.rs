@@ -5,8 +5,8 @@
 //! file pins the CLI surface around it:
 //!
 //! - what is REFUSED, with the reason: a segment past memory 0's initial size
-//!   (under every `--safety-bounds` mode and on the single-function path), an
-//!   extended-const offset, and a non-constant offset (unchanged);
+//!   (under every `--safety-bounds` mode and on the single-function path), and
+//!   an offset that reads an imported global;
 //! - that every driver ships the same initializer: `--all-exports` ELF,
 //!   Mach-O, and the single-function wrapper carry byte-identical bodies;
 //! - that `--embedder-data-init` changes no byte on this backend, and that a
@@ -191,8 +191,8 @@ fn a_segment_past_memory_is_refused_on_every_path() {
 #[test]
 fn offsets_it_cannot_place_are_refused() {
     let w = wat_file(
-        "extconst",
-        r#"(module (memory 1) (data (i32.add (i32.const 1) (i32.const 2)) "ab")
+        "nonconst",
+        r#"(module (import "m" "g" (global i32)) (memory 1) (data (global.get 0) "ab")
   (func (export "f") (result i32) i32.const 0))"#,
     );
     for (tag, extra) in [
@@ -202,22 +202,11 @@ fn offsets_it_cannot_place_are_refused() {
         let (o, _) = compile(&w, tag, extra);
         assert_refused(
             &o,
-            &["not a single `i32.const`", "refusing to place the segment"],
+            &[
+                "non-constant offset",
+                "refusing to ship the region uninitialized",
+            ],
             tag,
         );
     }
-    let w = wat_file(
-        "nonconst",
-        r#"(module (global i32 (i32.const 4)) (memory 1) (data (global.get 0) "ab")
-  (func (export "f") (result i32) i32.const 0))"#,
-    );
-    let (o, _) = compile(&w, "all", &["--all-exports"]);
-    assert_refused(
-        &o,
-        &[
-            "non-constant offset",
-            "refusing to ship the region uninitialized",
-        ],
-        "non-const offset",
-    );
 }

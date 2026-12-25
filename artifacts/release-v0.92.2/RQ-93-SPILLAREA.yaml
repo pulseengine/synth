@@ -1,0 +1,30 @@
+artifacts:
+  - id: RQ-93-SPILLAREA
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "the direct selector stores a waiting value only in the area reserved for it"
+    description: >
+      When registers run out, the direct selector stores waiting values in a part of the stack frame.
+      It shall hand out a place there only when the frame has that part; otherwise the function is
+      compiled again with it.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "the part was reserved by the names of the operations, and an i64 global or a select of doubles needs it without such a name; the values then landed on parameters or beyond the frame"
+      done-when: >
+        manual:2027-03-31 with the refusal in SpillState::slot taken out, the test named in verified-by
+        reports different results.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs
+        (values_stored_for_want_of_registers_stay_in_their_area) runs both shapes against the reference.

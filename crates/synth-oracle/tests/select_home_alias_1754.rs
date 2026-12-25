@@ -273,7 +273,7 @@ struct Leg {
     direct: bool,
 }
 
-const M4_DEFAULT: &[&str] = &["--target", "cortex-m4", "--all-exports"];
+const M4_DEFAULT: &[&str] = &["--target", "cortex-m4", "--all-exports", "--optimize"];
 const M4_NO_OPT: &[&str] = &["--target", "cortex-m4", "--all-exports", "--no-optimize"];
 
 const LEGS: &[Leg] = &[

@@ -31,7 +31,7 @@ Structural checks per image: `e_entry` is even and equals a FUNC symbol; no
 FUNC symbol is odd; no `ebfffffe` word is left in `.text`.
 
 Legs:
-  r5          --target cortex-r5 --all-exports            (optimized path)
+  r5          --target cortex-r5 --all-exports            (the default)
   r5-noopt    --target cortex-r5 --all-exports --no-optimize
   r5-single   --target cortex-r5 --func-name twice         (callee-free single
               function: its entry must be even too)

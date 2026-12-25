@@ -104,7 +104,7 @@ def compile_target(tmp, target):
     out = str(Path(tmp) / f"{target}.elf")
     r = subprocess.run(
         [SYNTH, "compile", str(FIXTURE), "-o", out, "--target", target,
-         "--all-exports"],
+         "--optimize", "--all-exports"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         env={**os.environ, "SYNTH_PATH_DEBUG": "1"})
     log = r.stdout

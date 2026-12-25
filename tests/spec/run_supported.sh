@@ -7,8 +7,8 @@
 #   3. Report pass/fail summary by category
 #
 # Usage:
-#   ./run_supported.sh                    # Full run with optimizer
-#   ./run_supported.sh --no-optimize      # Bypass optimizer (isolates optimizer-only failures)
+#   ./run_supported.sh                    # Full run on the default path
+#   ./run_supported.sh --optimize         # The optimizing path (off by default, RQ-93-OPTOFF)
 #   ./run_supported.sh --quick            # Only test high-value files (i32, control flow, etc.)
 
 set -euo pipefail
@@ -19,15 +19,16 @@ TESTSUITE_DIR="$PROJECT_ROOT/tests/spec-testsuite"
 OUTDIR="/tmp/synth-spec-results"
 
 # Parse arguments
-NO_OPTIMIZE=""
+OPTIMIZE=""
 QUICK_MODE=false
 for arg in "$@"; do
     case "$arg" in
-        --no-optimize) NO_OPTIMIZE="--no-optimize" ;;
+        --optimize) OPTIMIZE="--optimize" ;;
+        --no-optimize) OPTIMIZE="" ;; # the default
         --quick) QUICK_MODE=true ;;
         --help|-h)
-            echo "Usage: $0 [--no-optimize] [--quick]"
-            echo "  --no-optimize  Disable peephole optimizer (isolates optimizer-only failures)"
+            echo "Usage: $0 [--optimize] [--quick]"
+            echo "  --optimize     Use the optimizing path (off by default)"
             echo "  --quick        Only test high-value spec files"
             exit 0
             ;;
@@ -82,8 +83,8 @@ SYNTH_TEST="$PROJECT_ROOT/target/debug/synth-test"
 SYNTH_CLI="$PROJECT_ROOT/target/debug/synth"
 
 echo ""
-if [ -n "$NO_OPTIMIZE" ]; then
-    echo "Mode: --no-optimize (bypassing peephole optimizer)"
+if [ -n "$OPTIMIZE" ]; then
+    echo "Mode: --optimize (the optimizing path)"
 fi
 if $QUICK_MODE; then
     echo "Mode: --quick (testing ${#QUICK_FILES[@]} high-value files)"
@@ -136,7 +137,7 @@ for wast_file in "${FILES[@]}"; do
 
     # Step 2: Attempt compilation
     COMPILE=$("$SYNTH_CLI" compile "$wast_file" -o "$OUTDIR/spec_${basename}.elf" \
-              --cortex-m --all-exports $NO_OPTIMIZE 2>&1) || true
+              --cortex-m --all-exports $OPTIMIZE 2>&1) || true
 
     if echo "$COMPILE" | grep -q "panicked"; then
         COMPILE_PANIC=$((COMPILE_PANIC + 1))

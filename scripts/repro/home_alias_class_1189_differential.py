@@ -111,7 +111,7 @@ MODULES = {
 }
 LEG_FLAGS = {
     "arm-reloc": ["--target", "cortex-m4", "--relocatable"],
-    "arm-self": ["--target", "cortex-m4"],
+    "arm-self": ["--target", "cortex-m4", "--optimize"],
     "rv32-reloc": ["-b", "riscv", "--target", "riscv32imac", "--relocatable"],
     "aarch64": ["-b", "aarch64"],
 }

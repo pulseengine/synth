@@ -574,7 +574,8 @@ fn pointer_deref_optimized_uses_address_operand_178_180() {
             "--target",
             "cortex-m4f",
             "--all-exports",
-            // No --relocatable: the optimized path is the default for ET_EXEC.
+            // Off by default (RQ-93-OPTOFF), and never used with --relocatable.
+            "--optimize",
             "-o",
             out.to_str().unwrap(),
         ])
@@ -981,4 +982,61 @@ fn freshness_guard_refuses_stale_conformance_artifact_977() {
         !planted_at.exists(),
         "the stale artifact must be GONE — left in place, a later reader picks it up"
     );
+}
+
+/// The merge has no types for a called import, so the high half of an i64
+/// result was lost at exit 0. Such a call refuses the merge; the same module
+/// alone, a call with i32 types, and an unused i64 import still compile.
+// rivet: verifies RQ-93-WASTWIDECALL
+#[test]
+fn the_merge_refuses_a_call_to_an_import_that_returns_i64() {
+    const OTHER: &str = r#"(module (import "e" "k" (func))
+        (func (export "g") (param i32) (result i32) (local.get 0)))"#;
+    let module = |import: &str, body: &str| {
+        format!(
+            r#"(module (import "e" "h" (func $h {import}))
+                 (func (export "f") (param i32) (result i32) {body}))"#
+        )
+    };
+    let high_half = "(i32.wrap_i64 (i64.shr_u (call $h) (i64.const 32)))";
+    let wide = module("(result i64)", high_half);
+    for target in ["cortex-m3", "cortex-m4f", "cortex-m7dp", "cortex-r5"] {
+        let run = |text: &str| {
+            let input = artifact_guard::unique_artifact("wide_import", "wast");
+            let output = artifact_guard::unique_artifact("wide_import", "o");
+            std::fs::write(&input, text).unwrap();
+            let out = Command::new(synth_binary())
+                .arg("compile")
+                .arg(&input)
+                .args(["--target", target, "--all-exports", "--relocatable", "-o"])
+                .arg(&output)
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert_eq!(out.status.success(), output.exists(), "{stderr}");
+            (out.status.success(), stderr)
+        };
+        for order in [format!("{wide}\n{OTHER}"), format!("{OTHER}\n{wide}")] {
+            let (ok, stderr) = run(&order);
+            assert!(
+                !ok,
+                "{target}: a merged call to an import that returns i64 compiled"
+            );
+            assert!(
+                stderr.contains("call 1 imported function(s) that return i64"),
+                "{target}: {stderr}"
+            );
+        }
+        for good in [
+            wide.clone(),
+            format!(
+                "{}\n{OTHER}",
+                module("(param i32) (result i32)", "(call $h (local.get 0))")
+            ),
+            format!("{}\n{OTHER}", module("(result i64)", "(local.get 0)")),
+        ] {
+            let (ok, stderr) = run(&good);
+            assert!(ok, "{target}: {good}\n{stderr}");
+        }
+    }
 }

@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-PAIRHOME
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "an assignment to a 64-bit parameter saves what waits in either register"
+    description: >
+      Before the direct selector assigns a 64-bit parameter, it shall copy every value that waits in the low or the high register of the parameter to a register that is neither.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "only the low register was looked at, and a waiting value was even copied into the high one"
+      done-when: >
+        manual:2027-03-31 the functions of the test agree with the reference on every leg.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        assigning_a_wide_parameter_keeps_other_values runs the functions on kiln and, as the emitted code, under
+        unicorn.

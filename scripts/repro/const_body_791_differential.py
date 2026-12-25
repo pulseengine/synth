@@ -59,7 +59,7 @@ SENTINEL_R4 = 0x5A5A5A5A  # caller's saved r4 — restored by `pop {r4,pc}`
 
 def compile_optimized(out):
     r = subprocess.run(
-        [SYNTH, "compile", str(WAT), "-o", out, "-b", "arm",
+        [SYNTH, "compile", str(WAT), "--optimize", "-o", out, "-b", "arm",
          "--target", "cortex-m4", "--all-exports"],
         capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"},
     )

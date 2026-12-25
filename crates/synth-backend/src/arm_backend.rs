@@ -975,10 +975,14 @@ fn compile_wasm_to_arm(
     // such a local. (Unchanged by #970: `referenced >= inferred` always, so
     // `num_params < inferred_params` still holds iff `inferred > declared`;
     // stated directly here rather than left to that algebra.)
+    // RQ-93-UNSETLOCAL: a local assigned on one path only is read as whatever
+    // its register held on the other. The first access in text order does not
+    // show that; the rule the direct selector zeroes its locals by does.
     let has_rbw_local = match config.current_func_param_count {
         Some(declared) => inferred_params > declared,
         None => false,
-    };
+    } || !synth_synthesis::read_before_write_locals(wasm_ops, num_params)
+        .is_empty();
 
     let bounds_config = match config.effective_safety_bounds() {
         SafetyBounds::None => BoundsCheckConfig::None,
@@ -1053,13 +1057,14 @@ fn compile_wasm_to_arm(
     // pool are a wasm local's own home and carry no single-value obligation.
     let selected_vfp_frame_homes: std::cell::RefCell<Option<(i32, Vec<i32>)>> =
         std::cell::RefCell::new(None);
-    let select_direct_attempt = |spill_on_exhaustion: bool,
-                                 param_backing_on_exhaustion: bool,
-                                 local_promote: bool,
-                                 i64_spill_slots: Option<usize>,
-                                 vfp_spill_on_exhaustion: bool,
-                                 vfp_frame_home_locals: bool,
-                                 vfp_wide_file: bool|
+    let select_direct_once = |settle_waiting: bool,
+                              spill_on_exhaustion: bool,
+                              param_backing_on_exhaustion: bool,
+                              local_promote: bool,
+                              i64_spill_slots: Option<usize>,
+                              vfp_spill_on_exhaustion: bool,
+                              vfp_frame_home_locals: bool,
+                              vfp_wide_file: bool|
      -> Result<Vec<ArmInstruction>, synth_core::Error> {
         let db = RuleDatabase::with_standard_rules();
         let mut selector =
@@ -1184,6 +1189,7 @@ fn compile_wasm_to_arm(
         // Empty for i32-only modules ⇒ the legacy `idx * 4` layout, unchanged.
         selector.set_global_widths(config.global_widths.clone());
         selector.set_spill_on_exhaustion(spill_on_exhaustion);
+        selector.set_settle_waiting(settle_waiting);
         selector.set_param_backing_on_exhaustion(param_backing_on_exhaustion);
         // #881 (VCR-RA-004): VFP register-file spilling, set ONLY on the retry
         // after an attempt failed with a GI-FPU-002 exhaustion Err — functions
@@ -1240,6 +1246,33 @@ fn compile_wasm_to_arm(
             *selected_vfp_frame_homes.borrow_mut() = selector.vfp_frame_home_halves().cloned();
         }
         selected
+    };
+    // RQ-93-JOINSTATE: an attempt refused because a waiting value was moved on
+    // one path only is repeated with every waiting value stored before the
+    // construct opens. An attempt that is not refused is returned as it is.
+    let select_direct_attempt = |spill_on_exhaustion: bool,
+                                 param_backing_on_exhaustion: bool,
+                                 local_promote: bool,
+                                 i64_spill_slots: Option<usize>,
+                                 vfp_spill_on_exhaustion: bool,
+                                 vfp_frame_home_locals: bool,
+                                 vfp_wide_file: bool| {
+        let once = |settle: bool| {
+            select_direct_once(
+                settle,
+                settle || spill_on_exhaustion,
+                param_backing_on_exhaustion,
+                local_promote,
+                i64_spill_slots,
+                vfp_spill_on_exhaustion,
+                vfp_frame_home_locals,
+                vfp_wide_file,
+            )
+        };
+        match once(false) {
+            Err(e) if e.to_string().contains(synth_synthesis::JOIN_STATE_MOVED) => once(true),
+            attempt => attempt,
+        }
     };
     let select_direct = || -> Result<Vec<ArmInstruction>, String> {
         const SINGLE_EXHAUSTION: &str = "all allocatable registers are live on the stack";
@@ -1816,6 +1849,15 @@ fn compile_wasm_to_arm(
     // branch displacements were resolved by summing `estimate_arm_byte_size`.
     // `validate_estimated_branch_landings` checks exactly those branches.
     let estimator_resolved = std::cell::Cell::new(false);
+    let stack_arguments = synth_synthesis::instruction_selector::incoming_stack_bytes(
+        config.current_func_param_count.unwrap_or(num_params),
+        &config.current_func_params_i64,
+        &config.current_func_params_f32,
+        match config.target.fpu {
+            Some(synth_core::target::FPUPrecision::Double) => &config.current_func_params_f64,
+            _ => &[],
+        },
+    );
     let (arm_instrs, post_exhaust) = if config.no_optimize
         || config.relocatable
         || has_br_table
@@ -2089,6 +2131,7 @@ fn compile_wasm_to_arm(
                             true,
                             selected_spill_areas.borrow().as_ref(),
                             selected_vfp_frame_homes.borrow().as_ref(),
+                            stack_arguments,
                         ) {
                             Ok(f) => f,
                             Err(e) => {
@@ -2219,6 +2262,7 @@ fn compile_wasm_to_arm(
         ran_realloc,
         selected_spill_areas.borrow().as_ref(),
         selected_vfp_frame_homes.borrow().as_ref(),
+        stack_arguments,
     )?;
 
     // RQ-91-M0I32 (#1301): ARMv6-M lowers the allocated stream to 16-bit
@@ -2686,6 +2730,8 @@ fn finish_allocated_stream(
     // attempt, proven against this stream by the identical `frame_size` test.
     // `None` on the optimized path and whenever selection granted no home.
     recorded_vfp_frame_homes: Option<&(i32, Vec<i32>)>,
+    // RQ-93-FRAMECHECK: the bytes of this function's own stack arguments.
+    stack_arguments: i64,
 ) -> Result<Vec<synth_synthesis::ArmInstruction>, String> {
     let arm_instrs = if ran_realloc {
         let out = arm_instrs;
@@ -3144,6 +3190,15 @@ fn finish_allocated_stream(
             ));
         }
     }
+
+    synth_synthesis::frame_check::stores_stay_in_frame(&arm_instrs, stack_arguments).map_err(
+        |e| {
+            format!(
+                "stack frame check failed (RQ-93-FRAMECHECK): {e}. This is a compiler \
+             bug; the function is refused rather than compiled wrong"
+            )
+        },
+    )?;
 
     // VCR-RA-003 (epic #242): UNCONDITIONAL per-compilation register-allocation
     // validation. The register allocator is the last major unverified codegen
@@ -4209,6 +4264,14 @@ mod tests {
     use super::*;
     use synth_synthesis::{Operand2, Reg};
 
+    /// The optimizing path, which is off by default (RQ-93-OPTOFF).
+    fn optimizing() -> CompileConfig {
+        CompileConfig {
+            no_optimize: false,
+            ..CompileConfig::default()
+        }
+    }
+
     /// #539: `i32.const 0; memory.grow m` folds to `memory.size m`; other deltas
     /// (const non-zero, runtime) are left as `memory.grow` (→ the sound fixed-
     /// memory -1). Non-grow ops are untouched, so functions without the idiom are
@@ -4709,7 +4772,7 @@ mod tests {
         // selector now refuses that (a model under-count, in reachable code).
         let config = CompileConfig {
             current_func_block_arity: vec![(0, 1), (0, 0), (0, 1)],
-            ..CompileConfig::default()
+            ..optimizing()
         };
         let func = backend
             .compile_function("t", &ops, &config)
@@ -4770,7 +4833,7 @@ mod tests {
     fn test_compile_add_function() {
         let backend = ArmBackend::new();
         let ops = vec![WasmOp::LocalGet(0), WasmOp::LocalGet(1), WasmOp::I32Add];
-        let config = CompileConfig::default();
+        let config = optimizing();
 
         let result = backend.compile_function("add", &ops, &config);
         assert!(result.is_ok());
@@ -4793,7 +4856,7 @@ mod tests {
             WasmOp::I32Add,
             WasmOp::End,
         ];
-        let config = CompileConfig::default();
+        let config = optimizing();
         let func = backend.compile_function("add", &ops, &config).unwrap();
 
         // Non-empty, and the first instruction starts at machine offset 0.
@@ -4855,7 +4918,7 @@ mod tests {
 
         let backend = ArmBackend::new();
         let inferred = backend
-            .compile_function("rbw", &ops, &CompileConfig::default())
+            .compile_function("rbw", &ops, &optimizing())
             .unwrap();
         let declared = backend
             .compile_function(
@@ -4863,7 +4926,7 @@ mod tests {
                 &ops,
                 &CompileConfig {
                     current_func_param_count: Some(1),
-                    ..CompileConfig::default()
+                    ..optimizing()
                 },
             )
             .unwrap();
@@ -4894,7 +4957,7 @@ mod tests {
                 &ops,
                 &CompileConfig {
                     current_func_param_count: Some(2),
-                    ..CompileConfig::default()
+                    ..optimizing()
                 },
             )
             .unwrap();
@@ -4927,7 +4990,7 @@ mod tests {
         ];
         let declared = CompileConfig {
             current_func_param_count: Some(2),
-            ..CompileConfig::default()
+            ..optimizing()
         };
         // The old rule: index 1 is written before it is read, so it is not
         // counted — this is the undercount that produced the miscompile.
@@ -4954,7 +5017,7 @@ mod tests {
                 &rbw,
                 &CompileConfig {
                     current_func_param_count: Some(1),
-                    ..CompileConfig::default()
+                    ..optimizing()
                 }
             ),
             1,
@@ -4968,7 +5031,7 @@ mod tests {
                 &rbw,
                 &CompileConfig {
                     current_func_param_count: Some(12),
-                    ..CompileConfig::default()
+                    ..optimizing()
                 }
             ),
             2,
@@ -4976,7 +5039,7 @@ mod tests {
         );
         // No declared count: the legacy inference, unchanged (honest residual).
         assert_eq!(
-            effective_num_params(&ops, &CompileConfig::default()),
+            effective_num_params(&ops, &optimizing()),
             count_params(&ops)
         );
     }
@@ -5006,7 +5069,7 @@ mod tests {
                 func_arg_counts: vec![1, 1],
                 func_result_counts: vec![0, 1],
                 no_optimize,
-                ..CompileConfig::default()
+                ..optimizing()
             };
             let err = backend
                 .compile_function("caller", &ops, &config)
@@ -5030,7 +5093,7 @@ mod tests {
         let config = CompileConfig {
             num_imports: 1,
             relocatable: true,
-            ..CompileConfig::default()
+            ..optimizing()
         };
 
         let func = backend
@@ -5048,7 +5111,7 @@ mod tests {
     fn test_compile_no_imports_no_relocations() {
         let backend = ArmBackend::new();
         let ops = vec![WasmOp::LocalGet(0), WasmOp::LocalGet(1), WasmOp::I32Add];
-        let config = CompileConfig::default();
+        let config = optimizing();
 
         let func = backend.compile_function("add", &ops, &config).unwrap();
         assert!(func.relocations.is_empty());
@@ -5068,7 +5131,7 @@ mod tests {
         let config = CompileConfig {
             num_imports: 1,
             no_optimize: true,
-            ..CompileConfig::default()
+            ..optimizing()
         };
 
         let func = backend
@@ -5103,12 +5166,12 @@ mod tests {
         ];
         let cfg_none = CompileConfig {
             no_optimize: true,
-            ..Default::default()
+            ..optimizing()
         };
         let cfg_mpu = CompileConfig {
             no_optimize: true,
             safety_bounds: SafetyBounds::Mpu,
-            ..Default::default()
+            ..optimizing()
         };
         let n = backend.compile_function("ld", &ops, &cfg_none).unwrap();
         let m = backend.compile_function("ld", &ops, &cfg_mpu).unwrap();
@@ -5133,12 +5196,12 @@ mod tests {
         let cfg_legacy = CompileConfig {
             no_optimize: true,
             bounds_check: true,
-            ..Default::default()
+            ..optimizing()
         };
         let cfg_software = CompileConfig {
             no_optimize: true,
             safety_bounds: SafetyBounds::Software,
-            ..Default::default()
+            ..optimizing()
         };
         let l = backend.compile_function("ld", &ops, &cfg_legacy).unwrap();
         let s = backend.compile_function("ld", &ops, &cfg_software).unwrap();
@@ -5172,10 +5235,10 @@ mod tests {
             },
         ];
         // no_optimize NOT set — this exercises the optimized path.
-        let cfg_none = CompileConfig::default();
+        let cfg_none = optimizing();
         let cfg_sw = CompileConfig {
             safety_bounds: SafetyBounds::Software,
-            ..Default::default()
+            ..optimizing()
         };
         let n = backend.compile_function("st", &ops, &cfg_none).unwrap();
         let s = backend.compile_function("st", &ops, &cfg_sw).unwrap();
@@ -5216,10 +5279,10 @@ mod tests {
                 align: 2,
             },
         ];
-        let cfg_none = CompileConfig::default();
+        let cfg_none = optimizing();
         let cfg_mpu = CompileConfig {
             safety_bounds: SafetyBounds::Mpu,
-            ..Default::default()
+            ..optimizing()
         };
         let n = backend.compile_function("ld", &ops, &cfg_none).unwrap();
         let m = backend.compile_function("ld", &ops, &cfg_mpu).unwrap();
@@ -5249,13 +5312,13 @@ mod tests {
         let cfg_mask_opt = CompileConfig {
             safety_bounds: SafetyBounds::Mask,
             linear_memory_bytes: 64 * 1024,
-            ..Default::default()
+            ..optimizing()
         };
         let cfg_mask_direct = CompileConfig {
             no_optimize: true,
             safety_bounds: SafetyBounds::Mask,
             linear_memory_bytes: 64 * 1024,
-            ..Default::default()
+            ..optimizing()
         };
         let o = backend.compile_function("st", &ops, &cfg_mask_opt).unwrap();
         let d = backend
@@ -5359,7 +5422,7 @@ mod tests {
                 relocatable,
                 safety_bounds: bounds,
                 linear_memory_bytes: bytes,
-                ..Default::default()
+                ..optimizing()
             };
             backend.compile_function("ld", &ops, &cfg).unwrap().code
         };
@@ -5424,7 +5487,7 @@ mod tests {
         let cfg = CompileConfig {
             safety_bounds: SafetyBounds::Mask,
             linear_memory_bytes: 0,
-            ..Default::default()
+            ..optimizing()
         };
         let err = backend
             .compile_function("ld", &ops, &cfg)
@@ -5448,7 +5511,7 @@ mod tests {
         let config = CompileConfig {
             target: TargetSpec::cortex_m3(),
             no_optimize: true,
-            ..CompileConfig::default()
+            ..optimizing()
         };
 
         let result = backend.compile_function("fadd", &ops, &config);
@@ -5465,7 +5528,7 @@ mod tests {
         let config = CompileConfig {
             target: TargetSpec::cortex_m4f(),
             no_optimize: true,
-            ..CompileConfig::default()
+            ..optimizing()
         };
 
         let result = backend.compile_function("fadd", &ops, &config);
@@ -5485,7 +5548,7 @@ mod tests {
         let config_m3 = CompileConfig {
             target: TargetSpec::cortex_m3(),
             no_optimize: true,
-            ..CompileConfig::default()
+            ..optimizing()
         };
         assert!(
             backend.compile_function("add", &ops, &config_m3).is_ok(),
@@ -5496,7 +5559,7 @@ mod tests {
         let config_m4f = CompileConfig {
             target: TargetSpec::cortex_m4f(),
             no_optimize: true,
-            ..CompileConfig::default()
+            ..optimizing()
         };
         assert!(
             backend.compile_function("add", &ops, &config_m4f).is_ok(),
@@ -5507,7 +5570,7 @@ mod tests {
         let config_m7dp = CompileConfig {
             target: TargetSpec::cortex_m7dp(),
             no_optimize: true,
-            ..CompileConfig::default()
+            ..optimizing()
         };
         assert!(
             backend.compile_function("add", &ops, &config_m7dp).is_ok(),
@@ -5523,7 +5586,7 @@ mod tests {
         let config = CompileConfig {
             target: TargetSpec::cortex_m4(),
             no_optimize: true,
-            ..CompileConfig::default()
+            ..optimizing()
         };
 
         let result = backend.compile_function("fmul", &ops, &config);
@@ -5607,7 +5670,7 @@ mod tests {
         ];
         for (name, ops) in cases {
             let default = backend
-                .compile_function(name, &ops, &CompileConfig::default())
+                .compile_function(name, &ops, &optimizing())
                 .unwrap_or_else(|e| {
                     panic!("{name}: default config must compile via the fallback: {e}")
                 });
@@ -5617,7 +5680,7 @@ mod tests {
                     &ops,
                     &CompileConfig {
                         no_optimize: true,
-                        ..CompileConfig::default()
+                        ..optimizing()
                     },
                 )
                 .unwrap_or_else(|e| panic!("{name}: --no-optimize must compile: {e}"));
@@ -5644,7 +5707,7 @@ mod tests {
             // GI-FPU-002: the f32 params must be declared so the direct
             // selector homes them in S0/S1 (AAPCS-VFP) rather than declining.
             current_func_params_f32: vec![true, true],
-            ..CompileConfig::default()
+            ..optimizing()
         };
 
         let result = backend.compile_function("fdiv", &ops, &config);
@@ -5669,7 +5732,7 @@ mod tests {
             target: TargetSpec::cortex_m4f(),
             // GI-FPU-002: declare the two f32 params for AAPCS-VFP homing.
             current_func_params_f32: vec![true, true],
-            ..CompileConfig::default()
+            ..optimizing()
         };
 
         let cases: Vec<(&str, Vec<WasmOp>)> = vec![
@@ -5710,7 +5773,7 @@ mod tests {
         let ops = vec![WasmOp::LocalGet(0), WasmOp::LocalGet(1), WasmOp::F32Div];
         let config = CompileConfig {
             target: TargetSpec::cortex_m3(),
-            ..CompileConfig::default()
+            ..optimizing()
         };
 
         let result = backend.compile_function("fdiv", &ops, &config);
@@ -5766,12 +5829,12 @@ mod tests {
         ];
         let opt = CompileConfig {
             target: TargetSpec::cortex_m4(),
-            ..CompileConfig::default()
+            ..optimizing()
         };
         let direct = CompileConfig {
             target: TargetSpec::cortex_m4(),
             no_optimize: true,
-            ..CompileConfig::default()
+            ..optimizing()
         };
         let a = backend
             .compile_function("dispatch", &ops, &opt)
@@ -5795,7 +5858,7 @@ mod tests {
         let backend = ArmBackend::new();
         let config = CompileConfig {
             target: TargetSpec::cortex_m4f(),
-            ..CompileConfig::default()
+            ..optimizing()
         };
 
         // #518: the i64 value must NOT come from an i64 PARAM — the optimized

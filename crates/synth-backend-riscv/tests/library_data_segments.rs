@@ -1,0 +1,52 @@
+//! `Backend::compile_module` puts memory 0's segments with a known address into
+//! the object. A segment it cannot place must be refused, not left out.
+
+use synth_backend_riscv::RiscVBackend;
+use synth_core::backend::{Backend, CompileConfig};
+use synth_core::target::TargetSpec;
+use synth_core::wasm_decoder::decode_wasm_module;
+
+/// `(module (import "e" "g" (global $i i32)) (memory 1) (data (global.get $i) "Q")
+///   (func (export "r") (result i32) (i32.load8_u (i32.const 0))))`
+const AT_IMPORTED_GLOBAL: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f, 0x02,
+    0x08, 0x01, 0x01, 0x65, 0x01, 0x67, 0x03, 0x7f, 0x00, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01,
+    0x00, 0x01, 0x07, 0x05, 0x01, 0x01, 0x72, 0x00, 0x00, 0x0a, 0x09, 0x01, 0x07, 0x00, 0x41, 0x00,
+    0x2d, 0x00, 0x00, 0x0b, 0x0b, 0x07, 0x01, 0x00, 0x23, 0x00, 0x0b, 0x01, 0x51,
+];
+
+/// `(module (memory 1) (memory 1) (data (memory 1) (i32.const 0) "Q")
+///   (func (export "r") (result i32) (i32.load8_u (i32.const 0))))`
+const IN_MEMORY_1: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f, 0x03,
+    0x02, 0x01, 0x00, 0x05, 0x05, 0x02, 0x00, 0x01, 0x00, 0x01, 0x07, 0x05, 0x01, 0x01, 0x72, 0x00,
+    0x00, 0x0a, 0x09, 0x01, 0x07, 0x00, 0x41, 0x00, 0x2d, 0x00, 0x00, 0x0b, 0x0b, 0x08, 0x01, 0x02,
+    0x01, 0x41, 0x00, 0x0b, 0x01, 0x51,
+];
+
+// rivet: verifies RQ-93-SEGOFFSET
+#[test]
+fn compile_module_refuses_a_data_segment_it_cannot_place() {
+    for (wasm, reason) in [
+        (
+            AT_IMPORTED_GLOBAL,
+            "refusing to ship the region uninitialized",
+        ),
+        (IN_MEMORY_1, "initializes memory 1"),
+    ] {
+        let module = decode_wasm_module(wasm).expect("decodes");
+        for relocatable in [false, true] {
+            let cfg = CompileConfig {
+                target: TargetSpec::riscv32imac(),
+                relocatable,
+                ..CompileConfig::default()
+            };
+            let err = RiscVBackend
+                .compile_module(&module, &cfg)
+                .map(|_| ())
+                .expect_err("the segment would be missing from the object")
+                .to_string();
+            assert!(err.contains(reason), "{err}");
+        }
+    }
+}

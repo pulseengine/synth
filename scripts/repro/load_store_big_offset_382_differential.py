@@ -77,7 +77,7 @@ def run_wasmtime():
 
 def run_unicorn():
     subprocess.run(
-        [SYNTH, "compile", WASM, "-t", "cortex-m4", "--all-exports", "-o", ELF],
+        [SYNTH, "compile", WASM, "--optimize", "-t", "cortex-m4", "--all-exports", "-o", ELF],
         check=True, capture_output=True,
     )
     # Read function offsets from the ELF SYMBOL TABLE (host-independent), NOT by

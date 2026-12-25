@@ -11,7 +11,8 @@ so a change to the emitter that invalidates a sentence here turns the
 
 Scope: the `--relocatable` Cortex-M (Thumb-2) and Cortex-R5 (A32) path only.
 `--relocatable` **forces the direct instruction selector**
-(`select_with_stack`) for every function — the optimized path is never used on
+(`select_with_stack`) for every function. It is also the default for images
+(RQ-93-OPTOFF); the optimizing path needs `--optimize` and is never used on
 host-linked objects, because it materializes an *absolute* linear-memory base
 instead of using a register (`crates/synth-backend/src/arm_backend.rs:887-892`,
 routing at `:991`; `CompileConfig::relocatable` doc,
@@ -130,7 +131,11 @@ checkable:
 1. Emitted code never writes any of them (allocator universe above; verified
    by the expansion canary gate, and empirically by disassembling emitted
    objects — the audit in `scripts/embedder_abi_audit_1131.py` decodes
-   every function and asserts zero writes to R9/R10/R11).
+   every function and asserts zero writes to R9/R10/R11), with one exception:
+   signed 64-bit division and remainder (`i64.div_s`, `i64.rem_s`) use R9 for
+   a short time and restore it before the operation ends. The audit's inputs
+   contain neither. `synth verify-embedder` looks for writes to R9 and
+   therefore refuses a correct object that contains one of the two.
 2. Anything the object calls *out* to must preserve them because they are
    AAPCS callee-saved registers (v6+ of the AAPCS makes R9 platform-reserved,
    which is exactly how synth uses it): stock `arm-none-eabi` libgcc AEABI
@@ -141,6 +146,29 @@ checkable:
    obligation.
 
 Per-call re-establishment is therefore unnecessary but harmless.
+
+**Interrupts.** Do not call a wasm function from an interrupt handler unless
+the handler first saves R9, R10 and R11, sets them to their contract values,
+and restores them afterwards. They can hold other values when the interrupt
+arrives: host or library code may be using them, and so may wasm code during a
+signed 64-bit division or remainder.
+
+**Host functions.** A host function called from wasm must return with R9, R10
+and R11 unchanged. If it calls a wasm function itself, the three registers must
+hold their contract values at that call.
+
+Setting the registers does not make a module safe to re-enter. The handler and
+the interrupted code share the same memory, globals and wasm stack.
+
+On RV32 the same holds for `s11`: before a wasm function is called from an
+interrupt handler, `s11` must hold the memory base. synth never changes it, but
+interrupted host code may have.
+
+**`--safety-bounds mask`:** R10 must be a power of two and not zero. The mask
+is `R10 - 1`, and any other value lets an address through to the wrong place.
+
+**A self-contained Cortex-R5 image** has no start code. Set SP, R9, R10 and R11
+before the first call.
 
 ## Region requirements
 
@@ -353,6 +381,13 @@ stated, recorded and checked: `synth verify-embedder --safety-manifest`
 
 Emitted code assumes, before any export runs:
 
+- **Linear memory cleared**: every byte of memory 0 is 0 before the data
+  segments are written. Wasm guarantees 0 for memory the module never wrote,
+  and code relies on it. The object has no section for memory 0 and prints no
+  message about this, so your start code must clear the whole region, also
+  after a warm reset and before each new start of the module. (A self-contained
+  image has the same gap: its start code copies the data segments and globals
+  and clears nothing else. Clear RAM before you start it.)
 - **Active data segments applied**: each segment's bytes at `R11 + offset`
   (declared by `--embedder-data-init`; without the flag a data-carrying
   module refuses, `crates/synth-cli/src/main.rs:344-358`).
@@ -688,7 +723,14 @@ load into R11 — one source, no drift.
    and multi-memory), and on self-contained images, RV32 and AArch64 it refuses
    outright (RQ-68-MPUHONEST, #1284). The object is byte-identical to
    `--safety-bounds none`; the safety manifest records
-   `"mpu_programming": "embedder"`. Status of the arrangement: embedder-programmed; containment demonstrated by gale on Renode and on STM32WB55 silicon (#1145).
+   `"mpu_programming": "embedder"`. The MPU sees only the final address: a load
+   or store with a constant offset adds it in 32 bits, so a pointer less than the
+   offset below 4 GiB (a slightly negative one) wraps to the first bytes of the
+   same memory and is not noticed. A large pointer reaches whatever lies at that
+   address, including another linear memory or the stack, unless the MPU denies
+   that region to the running code at that moment. `--safety-bounds software`
+   traps in both cases.
+   Status of the arrangement: embedder-programmed; containment demonstrated by gale on Renode and on STM32WB55 silicon (#1145).
 6. **Grant regions per EXECUTION CONTEXT, not per tenant.** An MPU region is a
    property of whoever is running, not of a tenant. Enabling every
    `__synth_mem_base_k` region at once hands memory k to whatever executes —
@@ -947,11 +989,15 @@ static range that carries no relocation is a compiler defect, refused as
 - With a stack-pointer global, a constant in `[sp_init, memory-0 size)` is a
   pointer and is relocated wherever it appears; a run-time value added to it
   is an index.
-  **Limit:** In modules with a stack pointer, every `i32.const` from the stack
-  pointer's start value up to, but not including, the size of memory 0 becomes
-  an address, also where the code means a number. Size limits, comparisons and
-  calculations with such a number are then wrong, without an error. Keep such
-  numbers outside this range, or compile without `--native-pointer-abi`.
+  **Limit:** synth refuses such a constant where a number is expected or
+  where it cannot show that it is an address (`npa-number-in-window` below).
+  That also refuses correct code that compares a static address with a pointer
+  from a parameter or from memory, or aligns a static address with a mask. It cannot tell when the constant is
+  only returned, stored, passed to a function, chosen by a `select`, or added
+  or subtracted, or when it is compared with a value that is an address on
+  another path or in another call: there it becomes an address without an
+  error, also where the code means a number. Keep such numbers outside this range, or compile
+  without `--native-pointer-abi`.
 - A constant address computed only from constants — through locals, `select`,
   `i32.add` / `i32.sub` — is a static and is relocated at its definition (the
   larger term of an add, the minuend of a sub). This includes statics BELOW
@@ -1001,6 +1047,12 @@ static range that carries no relocation is a compiler defect, refused as
   - `npa-i64-static-const (#1684)` — an `i64.const` inside memory 0's static
     window that reaches a memory-0 address, or is compared with a pointer
     derived from a static (i64 constants are not relocated).
+  - `npa-number-in-window` — a constant in `[sp_init, memory-0 size)` that is
+    used as a number: as an operand of a multiplication, division, mask, shift
+    or rotation, as the length of a bulk operation, the fill value, the amount
+    of `memory.grow`, a jump-table or table index, or in a comparison with a
+    value that synth cannot trace to an address (a parameter, a loaded value). Only functions that go into the
+    object count. An address that is stored byte by byte stays accepted.
   - `npa-software-bounds (#1661)` — `--safety-bounds software|mask` with any
     memory-0 access.
 

@@ -1,0 +1,27 @@
+artifacts:
+  - id: RQ-93-STARTMATRIX
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "every listed output path is tested against every kind of start value"
+    description: >
+      The output paths are the ones listed in the test; not listed are `--func-index`, `--no-optimize`, `--safety-bounds`, `--stack-layout low`, `--link`, cortex-m0 and an object that is relocatable only because the module calls an import. A test shall compile every kind of start value a module can have (data segments, table entries, globals, the start function) on every one of these paths and from every kind of input file, and shall fail when synth writes an object that does not depend on the value and the embedder was not told.
+    tags: [test, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: confidence
+      issue: "#1041"
+      why: "the gaps in the output paths were found one at a time, by reading"
+      done-when: >
+        manual:2027-03-31 the test runs in CI, and its table has no cell in which a value is lost.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-cli/tests/start_state_matrix.rs:
+        no_start_value_is_lost_on_any_output_path is the table, and
+        every_output_path_compiles_a_module_without_start_values is its control: a path that refuses every start value could also refuse every module, and the table alone would not show it. The tests compile and read the result; no compiled code runs.

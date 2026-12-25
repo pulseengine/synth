@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-ENDRESULT
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a load that ends a block does not overwrite a register still in use"
+    description: >
+      The ARM direct selector shall write a load's result into R0 only at the function's end, or when R0 holds neither a parameter that is read later nor a waiting value.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "an `end` that closes a block was taken for the end of the function"
+      done-when: >
+        manual:2027-03-31 every integer load width agrees with the reference as the last operation of a block and of an `if` arm.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        a_load_at_the_end_of_a_block_keeps_the_parameters runs the functions on kiln and, as the emitted code, under
+        unicorn: in self-contained images and in linked objects.

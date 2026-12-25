@@ -402,11 +402,10 @@ call, so a function compiled with one set prints per function.
 
 - **Read by:** `synth-synthesis`, `home_alias::selector_hook` (constant
   `AUDIT_ENV`), called from `instruction_selector::select_with_stack`.
-- **Grammar:** set means armed; the value is a comma-separated list of flags,
-  `verbose` and `plant`, and any other text arms it quietly. Whitespace around
-  each flag is trimmed.
-- **Unset:** the audit does not run.
-- **Effect:** armed, the audit checks every function for a write to the home
+- **Grammar:** a comma-separated list of flags, `verbose` and `plant`; other
+  text is ignored. Whitespace around each flag is trimmed.
+- **Unset:** the audit runs and prints nothing (RQ-93-WRITECHECK).
+- **Effect:** the audit checks every function for a write to the home
   register of a local that is read again, and a hit turns the compile into an
   error naming the write (the `#1189-class home-register write` needle).
   `verbose` prints one `home-alias-audit:` count line per audited function.

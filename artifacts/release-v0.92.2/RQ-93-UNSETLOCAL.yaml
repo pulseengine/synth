@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-UNSETLOCAL
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a local that some path reads unassigned is zero"
+    description: >
+      When some path through a function reads a declared local before it is assigned, the ARM backend shall send the function to the direct selector, which sets such locals to zero at the start. Both shall use the same rule to find them.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "the choice of the path looked at the first access in text order, and a branch can jump over an assignment that comes first there"
+      done-when: >
+        manual:2027-03-31 the functions of the test agree with the reference on every leg.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        a_local_set_on_one_path_is_zero_on_the_other runs the functions on kiln and, as the emitted code, under
+        unicorn.

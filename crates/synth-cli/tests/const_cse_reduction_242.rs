@@ -116,6 +116,7 @@ fn compile(tag: &str, cse: bool) -> Vec<u8> {
     }
     cmd.args([
         "compile",
+        "--optimize",
         fixture().to_str().unwrap(),
         "-o",
         out.to_str().unwrap(),
@@ -171,6 +172,7 @@ fn compile_fixture(rel: &str, tag: &str, cse: bool) -> Vec<u8> {
     }
     cmd.args([
         "compile",
+        "--optimize",
         path.to_str().unwrap(),
         "-o",
         out.to_str().unwrap(),

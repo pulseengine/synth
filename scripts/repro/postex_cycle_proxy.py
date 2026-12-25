@@ -134,6 +134,7 @@ def compile_fixture(src: Path, flag_on: bool) -> bytes:
             [
                 SYNTH,
                 "compile",
+                "--optimize",
                 str(src),
                 "-o",
                 f.name,

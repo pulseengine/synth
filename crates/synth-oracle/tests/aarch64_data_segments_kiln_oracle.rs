@@ -1,4 +1,5 @@
 // rivet: verifies RQ-92-A64DATASEG
+// rivet: verifies RQ-93-SEGOFFSET
 //! v0.92 plan B step 2: memory 0's active data segments on AArch64, against
 //! kiln, with the whole linear memory compared after EVERY step.
 //!
@@ -22,7 +23,8 @@
 //! covered by a later one, zero-length segments (at 0, mid-memory and at the
 //! very end of memory), a segment ending on the last byte of a 2-page memory,
 //! a segment above 64 KiB, a 5000-byte segment and 40 small segments of every
-//! length modulo 4. Probe, step and init counts are exact literals.
+//! length modulo 4. One probe computes its addresses from constants and from a
+//! global the module defines. Probe, step and init counts are exact literals.
 //!
 //! POTENCY, two tests:
 //! - `skipping_the_copy_is_caught`: the same sequences run WITHOUT calling
@@ -73,6 +75,8 @@ struct Probe {
     name: &'static str,
     pages: u32,
     segments: Vec<(u32, Vec<u8>)>,
+    /// The segments' offset expressions, when they are not plain constants.
+    exprs: &'static [&'static str],
 }
 
 impl Probe {
@@ -83,17 +87,21 @@ impl Probe {
     /// The probe's WAT, its segments in declaration order or REVERSED.
     fn wat(&self, reversed: bool) -> String {
         let mut w = format!("(module\n  (memory {})\n", self.pages);
-        let segs: Vec<&(u32, Vec<u8>)> = if reversed {
-            self.segments.iter().rev().collect()
-        } else {
-            self.segments.iter().collect()
-        };
+        w.push_str("  (global $base i32 (i32.const 2048))\n");
+        let mut segs: Vec<(String, &Vec<u8>)> = Vec::new();
+        for (k, (off, bytes)) in self.segments.iter().enumerate() {
+            let expr = self.exprs.get(k).map(ToString::to_string);
+            segs.push((expr.unwrap_or(format!("(i32.const {off})")), bytes));
+        }
+        if reversed {
+            segs.reverse();
+        }
         for (off, bytes) in segs {
             let mut lit = String::new();
             for b in bytes {
                 write!(lit, "\\{b:02x}").unwrap();
             }
-            writeln!(w, "  (data (i32.const {off}) \"{lit}\")").unwrap();
+            writeln!(w, "  (data (offset {off}) \"{lit}\")").unwrap();
         }
         for (name, _, ty, op) in LOADS {
             writeln!(
@@ -181,6 +189,7 @@ fn probes() -> Vec<Probe> {
                 (100, b"hello, world!".to_vec()),
                 (0x1000, pattern(37, 1)),
             ],
+            exprs: &[],
         },
         Probe {
             name: "overlap",
@@ -197,6 +206,7 @@ fn probes() -> Vec<Probe> {
                 (0x300, vec![0x11; 4]),
                 (0x2FE, vec![0x22; 8]),
             ],
+            exprs: &[],
         },
         Probe {
             name: "zero-length",
@@ -208,6 +218,7 @@ fn probes() -> Vec<Probe> {
                 (0x40, vec![0x7F, 0x80, 0xFF, 0x01, 0x02]),
                 (0x80, vec![]),
             ],
+            exprs: &[],
         },
         Probe {
             name: "end-of-memory",
@@ -217,11 +228,32 @@ fn probes() -> Vec<Probe> {
                 (2 * PAGE - 1, vec![0x5A]),
                 (70_000, pattern(300, 3)),
             ],
+            exprs: &[],
         },
         Probe {
             name: "large-and-many",
             pages: 1,
             segments: large,
+            exprs: &[],
+        },
+        Probe {
+            name: "computed-address",
+            pages: 1,
+            segments: vec![
+                (3, pattern(5, 21)),
+                (2048, pattern(6, 22)),
+                (6100, pattern(7, 23)),
+                // Overlaps the second segment: the later one wins.
+                (2050, pattern(2, 24)),
+                (PAGE - 4, pattern(4, 25)),
+            ],
+            exprs: &[
+                "(i32.add (i32.const 1) (i32.const 2))",
+                "(global.get $base)",
+                "(i32.sub (i32.mul (global.get $base) (i32.const 3)) (i32.const 44))",
+                "(i32.add (global.get $base) (i32.const 2))",
+                "(i32.sub (i32.mul (i32.const 65536) (i32.const 65537)) (i32.const 4))",
+            ],
         },
     ]
 }
@@ -354,8 +386,8 @@ fn data_segments_agree_with_kiln_on_aarch64() {
         failures.len()
     );
     // Exact literals: a probe that silently stopped running moves them.
-    assert_eq!(all.len(), 5, "probe count moved");
-    assert_eq!(inits, 5, "init count moved");
+    assert_eq!(all.len(), 6, "probe count moved");
+    assert_eq!(inits, 6, "init count moved");
     assert_eq!(steps, STEPS, "step count moved");
     synth_oracle::oracle_line(&format!(
         "ORACLE aarch64-kiln data-segments: {steps} steps agree across {} probes, each after __synth_init_memory on zeroed memory",
@@ -363,8 +395,8 @@ fn data_segments_agree_with_kiln_on_aarch64() {
     ));
 }
 
-/// The exact step total over the five probes (see `Probe::steps`).
-const STEPS: usize = 8615;
+/// The exact step total over the six probes (see `Probe::steps`).
+const STEPS: usize = 9246;
 
 #[test]
 fn skipping_the_copy_is_caught() {
@@ -405,7 +437,7 @@ fn first_wins_is_caught() {
         .filter(|p| p.overlap_differs())
         .map(|p| p.name)
         .collect();
-    assert_eq!(expected, ["overlap", "end-of-memory"]);
+    assert_eq!(expected, ["overlap", "end-of-memory", "computed-address"]);
     assert_eq!(
         disagree, expected,
         "exactly the probes whose overlapping segments differ must disagree \

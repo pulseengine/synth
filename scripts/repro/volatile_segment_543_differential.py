@@ -79,7 +79,7 @@ def compile_elf(out, base_cse, extra, const_cse_opt_out=True):
     if const_cse_opt_out:
         env["SYNTH_CONST_CSE"] = "0"
     r = subprocess.run(
-        [SYNTH, "compile", WAT, "-o", out, "-b", "arm", "--target", "cortex-m4",
+        [SYNTH, "compile", WAT, "--optimize", "-o", out, "-b", "arm", "--target", "cortex-m4",
          "--all-exports", *extra],
         capture_output=True, text=True, env=env,
     )

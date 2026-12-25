@@ -82,7 +82,7 @@ def compile_optimized(out, cse_on, relocatable=False, wat=WAT):
     # opt-out (pre-flip it was the unset-env default — same bytes either way,
     # the flag-off path is untouched by the flip).
     env = {"PATH": "/usr/bin:/bin", "SYNTH_CONST_CSE": "1" if cse_on else "0"}
-    cmd = [SYNTH, "compile", str(wat), "-o", out, "-b", "arm",
+    cmd = [SYNTH, "compile", str(wat), "--optimize", "-o", out, "-b", "arm",
            "--target", "cortex-m4", "--all-exports"]
     if relocatable:
         cmd.append("--relocatable")

@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-CALLRESULT
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a call result is not kept in a register that a branch writes"
+    description: >
+      The direct selector shall not leave the result of a call in a register that an open block has chosen for its result or that an open loop has chosen for its parameters.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "a later conditional branch writes that register whether it is taken or not"
+      done-when: >
+        manual:2027-03-31 the functions of the test agree with the reference on every leg.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        a_call_result_stays_out_of_a_blocks_register runs the functions on kiln and, as the emitted code, under
+        unicorn.

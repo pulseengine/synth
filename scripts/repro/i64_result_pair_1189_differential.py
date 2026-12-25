@@ -92,7 +92,7 @@ WAT = Path(__file__).with_name("i64_result_pair_1189.wat")
 SYNTH = os.environ.get("SYNTH", "./target/debug/synth")
 M32, M64 = 0xFFFFFFFF, (1 << 64) - 1
 LEGS = {
-    "self": ["--all-exports", "--target", "cortex-m4"],
+    "self": ["--all-exports", "--target", "cortex-m4", "--optimize"],
     "self-noopt": ["--all-exports", "--target", "cortex-m4", "--no-optimize"],
 }
 RET = 0x0F00_0000

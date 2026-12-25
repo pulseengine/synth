@@ -56,7 +56,7 @@ def compile_elf(wat, out, base_cse):
     if not base_cse:
         env["SYNTH_BASE_CSE"] = "0"
     r = subprocess.run(
-        [SYNTH, "compile", wat, "-o", out, "-b", "arm", "--target", "cortex-m4",
+        [SYNTH, "compile", wat, "--optimize", "-o", out, "-b", "arm", "--target", "cortex-m4",
          "--all-exports"],
         capture_output=True, text=True, env={**env},
     )

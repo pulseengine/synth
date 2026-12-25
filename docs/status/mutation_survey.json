@@ -656,7 +656,7 @@
       }
     },
     {
-      "id": "R2-ir_to_arm/DROPMOV/optimizer_bridge.rs:6984:0",
+      "id": "R2-ir_to_arm/DROPMOV/optimizer_bridge.rs:7158:0",
       "want_bytes": "changed",
       "want_changed": [
         "a32_i64_615.wat|self",
@@ -746,7 +746,7 @@
       "reanchor_note": "v0.73 RQ-73-ISLANDPASS: a PURE LINE DRIFT of -22, unlike the v0.72 reanchor recorded after this sentence. place_literal_islands_fixedpoint replaced the span guard inside the same functions, so every R1-routing site in arm_backend.rs moved by exactly 22 lines and none changed meaning: 444->422, 1597->1575, 1059->1037, 1093->1071, 1030->1008. Each new id was DERIVED from enumerate_sites() rather than computed by hand, and the one ambiguous text match (the file holds three `if grown.is_ok() {`) was disambiguated by diffing surrounding context against origin/main. Only the ci_subset ids are re-pointed: the .mutants[] records are the HISTORY of a survey run, and rewriting them would change what was measured. | v0.72 RQ-72-ISLANDS: NOT a line drift. The pool emitter was LIFTED OUT of `compile_wasm_to_arm` into `emit_literal_pool`, and R1-routing is a list of FUNCTIONS \u2014 so this site left the scanned region and enumerate_sites() stopped producing it. `reanchor` reported NOT FOUND correctly: there was nothing to find. Remedy was to name emit_literal_pool in R1-routing (also bringing the new island trigger under mutation), then re-point at the id the enumerator emits. The mutation is unchanged: `>` -> `>=` on the bound whose loosening turns a refusal into a wrong-address load."
     },
     {
-      "id": "R1-routing/BOUND/arm_backend.rs:2129:36",
+      "id": "R1-routing/BOUND/arm_backend.rs:2172:36",
       "want_bytes": "identical",
       "want_classification": "DEAD",
       "want_reach": "unreached",
@@ -766,7 +766,7 @@
       }
     },
     {
-      "id": "R1-routing/GUARD/arm_backend.rs:1498:24",
+      "id": "R1-routing/GUARD/arm_backend.rs:1531:24",
       "want_bytes": "identical",
       "want_classification": "DEAD",
       "want_reach": "unreached",
@@ -780,7 +780,7 @@
       }
     },
     {
-      "id": "R1-routing/GUARD/arm_backend.rs:1532:0",
+      "id": "R1-routing/GUARD/arm_backend.rs:1565:0",
       "want_bytes": "identical",
       "want_classification": "DEAD",
       "want_reach": "unreached",
@@ -794,7 +794,7 @@
       }
     },
     {
-      "id": "R1-routing/GUARD/arm_backend.rs:1469:0",
+      "id": "R1-routing/GUARD/arm_backend.rs:1502:0",
       "want_bytes": "identical",
       "want_classification": "DEAD",
       "want_reach": "unreached",
@@ -2298,7 +2298,7 @@
     "oversample": 4,
     "per_region": 8,
     "per_region_note": "The sample reproduces at --per-region 8 (38/38 by region+operator); it does NOT at 12 (14/38). `cmd_run` rewrites meta on every invocation with its default 12, which overwrote the value the survey actually used. Corrected from the v0.65 cold review.",
-    "reanchored_at": "5b501c23",
+    "reanchored_at": "f5649dd2",
     "seed": 1189
   },
   "mutants": [
@@ -2363,13 +2363,13 @@
       ],
       "changed_note": "RE-MEASURED at v0.66 against a LIVE baseline (compile the corpus with the unmutated current binary, then with the mutation, diff those) after RQ-66-BOTHWRONG widened it 8 -> 9. Byte triage only \u2014 Edit/build_synth/compile_corpus/diff_corpus, no L2 and no kill scoring, so the L2 guard (which protects kill scoring against an unvalidated baseline) is respected rather than bypassed. A first attempt diffed against the ledger's RECORDED baseline at ad52535a and got 33: that folded in 46 entries of tree drift the survey itself warns about. The wrong REFERENCE, not a wrong operation.",
       "classification": "UNTESTED",
-      "end": 6987,
+      "end": 7161,
       "file": "crates/synth-synthesis/src/optimizer_bridge.rs",
-      "id": "R2-ir_to_arm/DROPMOV/optimizer_bridge.rs:6984:0",
+      "id": "R2-ir_to_arm/DROPMOV/optimizer_bridge.rs:7158:0",
       "op": "DROPMOV",
       "region": "R2-ir_to_arm",
       "seconds": 270.4,
-      "start": 6984,
+      "start": 7158,
       "status": "survived",
       "suite_seconds": 240.1
     },
@@ -2592,9 +2592,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 3027,
+      "end": 3075,
       "file": "crates/synth-synthesis/src/instruction_selector/select_with_stack.rs",
-      "id": "R3-direct/REG/select_with_stack.rs:3027:24",
+      "id": "R3-direct/REG/select_with_stack.rs:3075:24",
       "killed_by": {
         "binaries": [
           "issue_95_const_addr_load"
@@ -2610,7 +2610,7 @@
       "op": "REG",
       "region": "R3-direct",
       "seconds": 277.5,
-      "start": 3027,
+      "start": 3075,
       "status": "killed"
     },
     {
@@ -2954,9 +2954,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13387,
+      "end": 13667,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/IMM/main.rs:13387:36",
+      "id": "R5-startup/IMM/main.rs:13667:36",
       "killed_by": {
         "binaries": [
           "synth-cli(unit)"
@@ -2972,7 +2972,7 @@
       "op": "IMM",
       "region": "R5-startup",
       "seconds": 304.1,
-      "start": 13387,
+      "start": 13667,
       "status": "killed"
     },
     {
@@ -3398,9 +3398,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 1821,
+      "end": 1863,
       "file": "crates/synth-backend/src/arm_backend.rs",
-      "id": "R1-routing/GUARD/arm_backend.rs:1821:8",
+      "id": "R1-routing/GUARD/arm_backend.rs:1863:8",
       "killed_by": {
         "binaries": [
           "base_cse_flip_468",
@@ -3440,7 +3440,7 @@
       "op": "GUARD",
       "region": "R1-routing",
       "seconds": 314.0,
-      "start": 1821,
+      "start": 1863,
       "status": "killed"
     },
     {
@@ -3449,14 +3449,14 @@
       "bytes": "identical",
       "changed": [],
       "classification": "EQUIVALENT",
-      "end": 7127,
+      "end": 7301,
       "file": "crates/synth-synthesis/src/optimizer_bridge.rs",
-      "id": "R2-ir_to_arm/BOUND/optimizer_bridge.rs:7127:40",
+      "id": "R2-ir_to_arm/BOUND/optimizer_bridge.rs:7301:40",
       "op": "BOUND",
       "reach": "reached",
       "region": "R2-ir_to_arm",
       "seconds": 31.3,
-      "start": 7127,
+      "start": 7301,
       "status": "identical"
     },
     {
@@ -5166,9 +5166,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 1226,
+      "end": 1273,
       "file": "crates/synth-synthesis/src/instruction_selector/select_with_stack.rs",
-      "id": "R3-direct/GUARD/select_with_stack.rs:1226:0",
+      "id": "R3-direct/GUARD/select_with_stack.rs:1273:0",
       "killed_by": {
         "exit": 1,
         "job": "repro-sweep-arm-corpus-oracle",
@@ -5180,7 +5180,7 @@
       "op": "GUARD",
       "region": "R3-direct",
       "seconds": 10.6,
-      "start": 1226,
+      "start": 1273,
       "status": "killed"
     },
     {
@@ -6535,9 +6535,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13298,
+      "end": 13578,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/BOUND/main.rs:13298:58",
+      "id": "R5-startup/BOUND/main.rs:13578:58",
       "killed_by": {
         "binaries": [
           "base_cse_flip_468",
@@ -6561,7 +6561,7 @@
       "op": "BOUND",
       "region": "R5-startup",
       "seconds": 314.6,
-      "start": 13298,
+      "start": 13578,
       "status": "killed"
     },
     {
@@ -6570,9 +6570,9 @@
       "bytes": "identical",
       "changed": [],
       "classification": "DEAD",
-      "end": 2129,
+      "end": 2172,
       "file": "crates/synth-backend/src/arm_backend.rs",
-      "id": "R1-routing/BOUND/arm_backend.rs:2129:36",
+      "id": "R1-routing/BOUND/arm_backend.rs:2172:36",
       "op": "BOUND",
       "published_as": "v0.65.0 published this site as 'DEAD \u2014 a deletion candidate for the subtraction ratchet' (CHANGELOG 0.65.0, MUTATION_SURVEY.md section (b), RQ-65-MUTANTS). That statement is FALSE: reached under graph-alloc-reloc, graph-alloc-self (see reach_wide). Classification left as v0.65 recorded it; under classify_identical the same measurement is UNRESOLVED, not DEAD.",
       "reach": "unreached",
@@ -6867,7 +6867,7 @@
       "reach_wide_at": "a73d5ac2",
       "region": "R1-routing",
       "seconds": 26.6,
-      "start": 2129,
+      "start": 2172,
       "status": "identical"
     },
     {
@@ -6937,9 +6937,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 4351,
+      "end": 4447,
       "file": "crates/synth-synthesis/src/optimizer_bridge.rs",
-      "id": "R2-ir_to_arm/GUARD/optimizer_bridge.rs:4351:0",
+      "id": "R2-ir_to_arm/GUARD/optimizer_bridge.rs:4447:0",
       "killed_by": {
         "exit": 1,
         "job": "repro-sweep-arm-corpus-oracle",
@@ -6951,7 +6951,7 @@
       "op": "GUARD",
       "region": "R2-ir_to_arm",
       "seconds": 16.5,
-      "start": 4351,
+      "start": 4447,
       "status": "killed"
     },
     {
@@ -6969,13 +6969,13 @@
         }
       ],
       "classification": "UNTESTED",
-      "end": 8138,
+      "end": 8190,
       "file": "crates/synth-synthesis/src/instruction_selector/select_with_stack.rs",
-      "id": "R3-direct/COND/select_with_stack.rs:8138:37",
+      "id": "R3-direct/COND/select_with_stack.rs:8190:37",
       "op": "COND",
       "region": "R3-direct",
       "seconds": 329.4,
-      "start": 8138,
+      "start": 8190,
       "status": "survived",
       "suite_seconds": 301.7
     },
@@ -7320,9 +7320,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13383,
+      "end": 13663,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/IMM/main.rs:13383:32",
+      "id": "R5-startup/IMM/main.rs:13663:32",
       "killed_by": {
         "binaries": [
           "synth-cli(unit)"
@@ -7339,7 +7339,7 @@
       "op": "IMM",
       "region": "R5-startup",
       "seconds": 369.9,
-      "start": 13383,
+      "start": 13663,
       "status": "killed"
     },
     {
@@ -7348,9 +7348,9 @@
       "bytes": "identical",
       "changed": [],
       "classification": "DEAD",
-      "end": 1498,
+      "end": 1531,
       "file": "crates/synth-backend/src/arm_backend.rs",
-      "id": "R1-routing/GUARD/arm_backend.rs:1498:24",
+      "id": "R1-routing/GUARD/arm_backend.rs:1531:24",
       "op": "GUARD",
       "published_as": "v0.65.0 published this site as 'DEAD \u2014 a deletion candidate for the subtraction ratchet' (CHANGELOG 0.65.0, MUTATION_SURVEY.md section (b), RQ-65-MUTANTS). That statement is FALSE: reached under m7dp-reloc, m7dp-self (see reach_wide). Classification left as v0.65 recorded it; under classify_identical the same measurement is UNRESOLVED, not DEAD.",
       "reach": "unreached",
@@ -7368,7 +7368,7 @@
       "reach_wide_at": "a73d5ac2",
       "region": "R1-routing",
       "seconds": 25.9,
-      "start": 1498,
+      "start": 1531,
       "status": "identical"
     },
     {
@@ -7376,13 +7376,13 @@
       "before": "                                op2: Operand2::Imm(n),",
       "build_error": "error: expected one of `)`, `,`, `if`, or `|`, found `.`",
       "classification": "UNCOMPILABLE",
-      "end": 7133,
+      "end": 7307,
       "file": "crates/synth-synthesis/src/optimizer_bridge.rs",
-      "id": "R2-ir_to_arm/IMM/optimizer_bridge.rs:7133:37",
+      "id": "R2-ir_to_arm/IMM/optimizer_bridge.rs:7307:37",
       "op": "IMM",
       "region": "R2-ir_to_arm",
       "seconds": 1.0,
-      "start": 7133,
+      "start": 7307,
       "status": "uncompilable"
     },
     {
@@ -7428,9 +7428,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 7343,
+      "end": 7395,
       "file": "crates/synth-synthesis/src/instruction_selector/select_with_stack.rs",
-      "id": "R3-direct/GUARD/select_with_stack.rs:7343:0",
+      "id": "R3-direct/GUARD/select_with_stack.rs:7395:0",
       "killed_by": {
         "exit": 1,
         "job": "repro-sweep-arm-corpus-oracle",
@@ -7442,7 +7442,7 @@
       "op": "GUARD",
       "region": "R3-direct",
       "seconds": 22.6,
-      "start": 7343,
+      "start": 7395,
       "status": "killed"
     },
     {
@@ -8766,9 +8766,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13377,
+      "end": 13657,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/GUARD/main.rs:13377:0",
+      "id": "R5-startup/GUARD/main.rs:13657:0",
       "killed_by": {
         "binaries": [
           "arm_reloc_globalinit_refusal_1052",
@@ -8794,7 +8794,7 @@
       "op": "GUARD",
       "region": "R5-startup",
       "seconds": 380.9,
-      "start": 13377,
+      "start": 13657,
       "status": "killed"
     },
     {
@@ -8803,9 +8803,9 @@
       "bytes": "identical",
       "changed": [],
       "classification": "DEAD",
-      "end": 1532,
+      "end": 1565,
       "file": "crates/synth-backend/src/arm_backend.rs",
-      "id": "R1-routing/GUARD/arm_backend.rs:1532:0",
+      "id": "R1-routing/GUARD/arm_backend.rs:1565:0",
       "op": "GUARD",
       "published_as": "v0.65.0 published this site as 'DEAD \u2014 a deletion candidate for the subtraction ratchet' (CHANGELOG 0.65.0, MUTATION_SURVEY.md section (b), RQ-65-MUTANTS). That statement is FALSE: reached under m7dp-reloc, m7dp-self (see reach_wide). Classification left as v0.65 recorded it; under classify_identical the same measurement is UNRESOLVED, not DEAD.",
       "reach": "unreached",
@@ -8823,7 +8823,7 @@
       "reach_wide_at": "a73d5ac2",
       "region": "R1-routing",
       "seconds": 26.1,
-      "start": 1532,
+      "start": 1565,
       "status": "identical"
     },
     {
@@ -8873,9 +8873,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 6684,
+      "end": 6794,
       "file": "crates/synth-synthesis/src/optimizer_bridge.rs",
-      "id": "R2-ir_to_arm/IMM/optimizer_bridge.rs:6684:46",
+      "id": "R2-ir_to_arm/IMM/optimizer_bridge.rs:6794:46",
       "killed_by": {
         "binaries": [
           "base_cse_flip_468"
@@ -8891,7 +8891,7 @@
       "op": "IMM",
       "region": "R2-ir_to_arm",
       "seconds": 396.9,
-      "start": 6684,
+      "start": 6794,
       "status": "killed"
     },
     {
@@ -10201,9 +10201,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13342,
+      "end": 13622,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/GUARD/main.rs:13342:0",
+      "id": "R5-startup/GUARD/main.rs:13622:0",
       "killed_by": {
         "binaries": [
           "base_cse_flip_468",
@@ -10227,7 +10227,7 @@
       "op": "GUARD",
       "region": "R5-startup",
       "seconds": 414.2,
-      "start": 13342,
+      "start": 13622,
       "status": "killed"
     },
     {
@@ -10425,9 +10425,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 3901,
+      "end": 3963,
       "file": "crates/synth-synthesis/src/optimizer_bridge.rs",
-      "id": "R2-ir_to_arm/GUARD/optimizer_bridge.rs:3901:0",
+      "id": "R2-ir_to_arm/GUARD/optimizer_bridge.rs:3963:0",
       "killed_by": {
         "exit": 1,
         "job": "repro-sweep-arm-corpus-oracle",
@@ -10439,7 +10439,7 @@
       "op": "GUARD",
       "region": "R2-ir_to_arm",
       "seconds": 17.0,
-      "start": 3901,
+      "start": 3963,
       "status": "killed"
     },
     {
@@ -10448,14 +10448,14 @@
       "bytes": "identical",
       "changed": [],
       "classification": "EQUIVALENT",
-      "end": 2026,
+      "end": 2074,
       "file": "crates/synth-synthesis/src/instruction_selector/select_with_stack.rs",
-      "id": "R3-direct/BOUND/select_with_stack.rs:2026:39",
+      "id": "R3-direct/BOUND/select_with_stack.rs:2074:39",
       "op": "BOUND",
       "reach": "reached",
       "region": "R3-direct",
       "seconds": 28.8,
-      "start": 2026,
+      "start": 2074,
       "status": "identical"
     },
     {
@@ -10665,13 +10665,13 @@
         }
       ],
       "classification": "UNTESTED",
-      "end": 13313,
+      "end": 13593,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/IMM/main.rs:13313:32",
+      "id": "R5-startup/IMM/main.rs:13593:32",
       "op": "IMM",
       "region": "R5-startup",
       "seconds": 446.8,
-      "start": 13313,
+      "start": 13593,
       "status": "survived",
       "suite_seconds": 419.7
     },
@@ -10681,9 +10681,9 @@
       "bytes": "identical",
       "changed": [],
       "classification": "DEAD",
-      "end": 1469,
+      "end": 1502,
       "file": "crates/synth-backend/src/arm_backend.rs",
-      "id": "R1-routing/GUARD/arm_backend.rs:1469:0",
+      "id": "R1-routing/GUARD/arm_backend.rs:1502:0",
       "op": "GUARD",
       "published_as": "v0.65.0 published this site as 'DEAD \u2014 a deletion candidate for the subtraction ratchet' (CHANGELOG 0.65.0, MUTATION_SURVEY.md section (b), RQ-65-MUTANTS). That statement is FALSE: reached under m7dp-reloc, m7dp-self (see reach_wide). Classification left as v0.65 recorded it; under classify_identical the same measurement is UNRESOLVED, not DEAD.",
       "reach": "unreached",
@@ -10703,7 +10703,7 @@
       "reach_wide_at": "a73d5ac2",
       "region": "R1-routing",
       "seconds": 26.7,
-      "start": 1469,
+      "start": 1502,
       "status": "identical"
     },
     {
@@ -10729,9 +10729,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 5943,
+      "end": 6053,
       "file": "crates/synth-synthesis/src/optimizer_bridge.rs",
-      "id": "R2-ir_to_arm/DROPMOV/optimizer_bridge.rs:5940:0",
+      "id": "R2-ir_to_arm/DROPMOV/optimizer_bridge.rs:6050:0",
       "killed_by": {
         "exit": 1,
         "job": "repro-sweep-arm-corpus-oracle",
@@ -10743,7 +10743,7 @@
       "op": "DROPMOV",
       "region": "R2-ir_to_arm",
       "seconds": 17.6,
-      "start": 5940,
+      "start": 6050,
       "status": "killed"
     },
     {
@@ -12067,9 +12067,9 @@
         }
       ],
       "classification": "KILLED",
-      "end": 13358,
+      "end": 13638,
       "file": "crates/synth-cli/src/main.rs",
-      "id": "R5-startup/IMM/main.rs:13358:28",
+      "id": "R5-startup/IMM/main.rs:13638:28",
       "killed_by": {
         "binaries": [
           "base_cse_flip_468",
@@ -12091,7 +12091,7 @@
       "op": "IMM",
       "region": "R5-startup",
       "seconds": 464.8,
-      "start": 13358,
+      "start": 13638,
       "status": "killed"
     },
     {
@@ -12100,15 +12100,15 @@
       "bytes": "identical",
       "changed": [],
       "classification": "UNRESOLVED",
-      "end": 2142,
+      "end": 2185,
       "file": "crates/synth-backend/src/arm_backend.rs",
-      "id": "R1-routing/BOUND/arm_backend.rs:2142:67",
+      "id": "R1-routing/BOUND/arm_backend.rs:2185:67",
       "op": "BOUND",
       "probe_error": "error: prefix `REACHED` is unknown",
       "reach": "unknown",
       "region": "R1-routing",
       "seconds": 16.0,
-      "start": 2142,
+      "start": 2185,
       "status": "identical"
     },
     {
@@ -12116,13 +12116,13 @@
       "before": "                            op2: Operand2::Imm(0),",
       "build_error": "error[E0689]: can't call method `wrapping_add` on ambiguous numeric type `{integer}`",
       "classification": "UNCOMPILABLE",
-      "end": 6144,
+      "end": 6254,
       "file": "crates/synth-synthesis/src/optimizer_bridge.rs",
-      "id": "R2-ir_to_arm/IMM/optimizer_bridge.rs:6144:33",
+      "id": "R2-ir_to_arm/IMM/optimizer_bridge.rs:6254:33",
       "op": "IMM",
       "region": "R2-ir_to_arm",
       "seconds": 1.1,
-      "start": 6144,
+      "start": 6254,
       "status": "uncompilable"
     },
     {

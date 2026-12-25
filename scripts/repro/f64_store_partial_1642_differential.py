@@ -134,7 +134,7 @@ VECTORS = [
 ]
 
 LEGS = [
-    ("self-contained", ["--all-exports"]),
+    ("self-contained", ["--all-exports", "--optimize"]),
     ("relocatable", ["--relocatable"]),
     ("no-optimize", ["--all-exports", "--no-optimize"]),
 ]

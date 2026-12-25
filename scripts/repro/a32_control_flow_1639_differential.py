@@ -48,8 +48,8 @@ wasmtime (fresh instance and fresh zeroed memory per vector on both sides):
 
   a32 r5-rel      `-b arm --target cortex-r5 --relocatable`   (direct selector)
   a32 notgt-rel   `-b arm --relocatable` (no target -> Arm32)  (direct selector)
-  a32 r5-image    `-b arm --target cortex-r5` self-contained   (OPTIMIZED path
-                  where it accepts). The image is NOT BOOTED: #1640 (its
+  a32 r5-image    `-b arm --target cortex-r5` self-contained   (direct
+                  selector). The image is NOT BOOTED: #1640 (its
                   symbols and entry carry the Thumb bit) is out of scope, so
                   `.text` is mapped at its address and entered at
                   `symbol & ~1` in ARM state. The no-target self-contained
@@ -59,10 +59,9 @@ wasmtime (fresh instance and fresh zeroed memory per vector on both sides):
   a32 r5-sb       cortex-r5 --relocatable --safety-bounds software (#1641)
   a32 r5-image-1206
                   `optloop_backedge_1206.wat`, self-contained cortex-r5,
-                  entered at `symbol & ~1` like r5-image. Every export must
-                  compile on the OPTIMIZED path (SYNTH_PATH_DEBUG), or the leg
-                  would stop exercising the estimator-resolved branches it
-                  exists for; 80 vectors per export, the Thumb oracle's set,
+                  entered at `symbol & ~1` like r5-image. No export may
+                  come from the optimizing path (SYNTH_PATH_DEBUG): since
+                  RQ-93-OPTOFF an A32 image refuses --optimize; 80 vectors per export, the Thumb oracle's set,
                   R10 = one page for msize_loop. Its no-target twin
                   (notgt-image-1206) was DROPPED with #1640: that image is now
                   refused, and before the refusal its eight function bodies
@@ -301,10 +300,9 @@ def main():
                 print(f"  COMPILE FAILED (rc={rc}):\n{out}")
                 failed_legs.append(name)
                 continue
-            if fixture == OPT and optimized != set(range(len(OPT_EXPORTS))):
-                print(f"  NOT ON THE OPTIMIZED PATH: funcs {sorted(optimized)} of "
-                      f"{len(OPT_EXPORTS)} — the leg no longer exercises "
-                      f"estimator-resolved back-edges")
+            if fixture == OPT and optimized:
+                print(f"  ON THE OPTIMIZING PATH: funcs {sorted(optimized)}; an A32 image "
+                      "must not use it (RQ-93-OPTOFF)")
                 failed_legs.append(name)
                 continue
             exe = obj

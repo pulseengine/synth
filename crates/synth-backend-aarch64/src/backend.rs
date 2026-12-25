@@ -90,8 +90,7 @@ fn check_page_sizes(memories: &[synth_core::wasm_decoder::WasmMemory]) -> Result
 /// module, or refuse. Shared by [`AArch64Backend::compile_module`]; the CLI
 /// drivers call [`crate::data_init::plan`] with the same inputs.
 ///
-/// Refused here, before `data_init::plan`: an offset expression that is not a
-/// single `i32.const` (its decoded offset would be wrong), a data segment on a
+/// Refused here, before `data_init::plan`: a data segment on a
 /// memory other than 0 (multi-memory is not lowered on this backend), and an
 /// export or called import spelled `__synth_init_memory` (it would bind to,
 /// or collide with, the initializer).

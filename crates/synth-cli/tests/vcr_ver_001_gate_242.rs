@@ -47,10 +47,10 @@ fn fixture(name: &str) -> std::path::PathBuf {
         .join(name)
 }
 
-/// Compile `wasm` on the DEFAULT path (no `--relocatable` — the optimized
+/// Compile `wasm` with `--optimize` (no `--relocatable` — the optimizing
 /// path is eligible, the one the #496 decline and its reversal act on) and
 /// return the `.text` bytes.
-fn default_path_text(wasm: &str, spill_on_exhaust: bool) -> Vec<u8> {
+fn optimizing_path_text(wasm: &str, spill_on_exhaust: bool) -> Vec<u8> {
     // #977: unique per call + remove-first + status/exists/non-empty guards —
     // a stale ELF at a fixed /tmp path must never be parsed as this run's.
     let elf = artifact_guard::unique_artifact(
@@ -68,6 +68,7 @@ fn default_path_text(wasm: &str, spill_on_exhaust: bool) -> Vec<u8> {
     }
     cmd.args([
         "compile",
+        "--optimize",
         fixture(wasm).to_str().unwrap(),
         "-o",
         elf.to_str().unwrap(),
@@ -95,8 +96,8 @@ fn vcr_ver_001_reversal_flag_leaves_frozen_anchors_byte_identical() {
         "flight_seam.wasm",
         "flight_seam_flat.wasm",
     ] {
-        let off = default_path_text(wasm, false);
-        let on = default_path_text(wasm, true);
+        let off = optimizing_path_text(wasm, false);
+        let on = optimizing_path_text(wasm, true);
         assert_eq!(
             off, on,
             "{wasm}: SYNTH_SPILL_ON_EXHAUST changed a frozen result anchor's \

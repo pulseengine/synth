@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-VALUEHOME
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "no instruction writes a register whose value is still read"
+    description: >
+      After each instruction the optimized ARM path shall check that no register written by it holds a value or a local that is read later. When one does, or when an emitted operation's effect is unknown, the function shall go to the direct selector.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "a local has a register of its own, and an assignment wrote it while another value was held there"
+      done-when: >
+        manual:2027-03-31 the check covers every operation of the path, and assignments to locals agree with the reference.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        assigning_a_local_keeps_other_values runs the functions on kiln and, as the emitted code, under
+        unicorn: in self-contained images and in linked objects.

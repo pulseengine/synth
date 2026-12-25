@@ -4,6 +4,7 @@ pub mod abi_contract;
 pub mod const_remat;
 pub mod contracts;
 pub mod control_flow;
+pub mod frame_check;
 pub mod graph_alloc;
 pub mod home_alias;
 pub mod instruction_selector;
@@ -22,8 +23,8 @@ pub use control_flow::{
     resolve_branches,
 };
 pub use instruction_selector::{
-    ArmInstruction, BoundsCheckConfig, InstructionSelector, RegisterState, SelectionStats,
-    function_i64_locals, infer_i64_locals, infer_i64_locals_seeded, read_before_write_locals,
+    ArmInstruction, BoundsCheckConfig, InstructionSelector, JOIN_STATE_MOVED, RegisterState,
+    SelectionStats, function_i64_locals, infer_i64_locals, read_before_write_locals,
     validate_instructions, validate_instructions_with_helium,
 };
 pub use optimizer_bridge::{
