@@ -664,10 +664,9 @@
         "const_body_791.wat|self",
         "i64_divs_317.wat|self",
         "i64_high_reg_zero_fill_916.wat|self",
-        "i64_result_pair_1189.wat|self",
-        "select_i64cmp_973.wat|self"
+        "i64_result_pair_1189.wat|self"
       ],
-      "want_changed_note": "re-pinned at v0.91 I64TEE (#1713/#1241) 9 -> 7, measured by evaluate() on the mutated shadow tree of 158f6799: aarch64_locals_851.wat and brif_local_zeroinit_990.wat left the set because their i64-local functions now route to the DIRECT selector (the optimizer bridge no longer lowers them, so a mutant in it cannot change their bytes); the same two modules are among the four that home-alias audit gained (+8 functions). Earlier: re-pinned at v0.66 from mutants[].changed by pin-subset's own rule (sorted module names), after RQ-66-BOTHWRONG widened the set 8 -> 9. The ninth module is i64_result_pair_1189.wat, a fixture RQ-66-WATCHED ADDED this release \u2014 so the set grew because the CORPUS grew, not because codegen changed for an existing module.",
+      "want_changed_note": "re-pinned at v0.92.2, 7 -> 6: select_i64cmp_973.wat left the set. Its functions cmp_i64_lt_s and cmp_i64_ge_u return an i32; v0.92.1 treated that result as an i64 and emitted a needless `mov r1, r7`, the move this mutant drops. The result check (RQ-93-RESULTVREG) now sends both functions to the direct selector, so the move is gone and the mutant has nothing left to remove there. The mutant is still noticed in six modules. The `self` column compiles with --optimize since then (RQ-93-OPTOFF). Earlier: re-pinned at v0.91 I64TEE (#1713/#1241) 9 -> 7, measured by evaluate() on the mutated shadow tree of 158f6799: aarch64_locals_851.wat and brif_local_zeroinit_990.wat left the set because their i64-local functions now route to the DIRECT selector (the optimizer bridge no longer lowers them, so a mutant in it cannot change their bytes); the same two modules are among the four that home-alias audit gained (+8 functions). Earlier: re-pinned at v0.66 from mutants[].changed by pin-subset's own rule (sorted module names), after RQ-66-BOTHWRONG widened the set 8 -> 9. The ninth module is i64_result_pair_1189.wat, a fixture RQ-66-WATCHED ADDED this release \u2014 so the set grew because the CORPUS grew, not because codegen changed for an existing module.",
       "want_classification": "UNTESTED"
     },
     {

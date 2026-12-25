@@ -92,6 +92,15 @@ class ClassifyIdentical(unittest.TestCase):
         self.assertIn("CORPUS_CFGS only", note)
 
 
+class CorpusCfgsShape(unittest.TestCase):
+    def test_one_column_optimizes_and_one_does_not(self):
+        # Direct selection is the default since v0.92.2 (RQ-93-OPTOFF). A column
+        # without either option would repeat `self-noopt`, and a mutant in the
+        # optimizing path would go unnoticed.
+        self.assertIn("--optimize", ms.CORPUS_CFGS["self"])
+        self.assertIn("--no-optimize", ms.CORPUS_CFGS["self-noopt"])
+
+
 class ReachCfgsShape(unittest.TestCase):
     def test_reach_cfgs_are_disjoint_from_corpus_cfgs(self):
         # The ledger's baseline hashes are relative to CORPUS_CFGS; REACH_CFGS

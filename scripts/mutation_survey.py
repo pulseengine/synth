@@ -226,9 +226,14 @@ EXCLUDE_STEP_RE = re.compile(
     r"git diff|target-275probe|EXPORTS_ONLY_275|witness|actions/"
 )
 
+# `self` is the self-contained image WITH `--optimize`: v0.92.2 made direct
+# selection the default (RQ-93-OPTOFF), so without the option this column was a
+# copy of `self-noopt` and no mutant in the optimizing path could change a byte.
+# `self-noopt` is what a user gets by default. The key stays `self` because every
+# ledger entry carries it.
 CORPUS_CFGS = {
     "reloc": ["--all-exports", "--relocatable", "--target", "cortex-m4"],
-    "self": ["--all-exports", "--target", "cortex-m4"],
+    "self": ["--all-exports", "--target", "cortex-m4", "--optimize"],
     "self-noopt": ["--all-exports", "--target", "cortex-m4", "--no-optimize"],
 }
 
@@ -2001,6 +2006,7 @@ def cmd_ci(args):
                 f"REFUSING TO RUN: L2 (cargo test) is red on the UNMUTATED tree "
                 f"({failing[:3]}) — a replayed L2 KILLED verdict would be vacuous, not "
                 f"evidence a mutation was caught (#1189).")
+    print("corpus columns: " + "; ".join(f"{c} = {' '.join(f)}" for c, f in CORPUS_CFGS.items()))
     base_corpus, _ = compile_corpus(TARGET_DIR / "base-corpus")
     if base_corpus != ledger["baseline"]["corpus"]:
         drift = [k for k in base_corpus if base_corpus[k] != ledger["baseline"]["corpus"].get(k)]
