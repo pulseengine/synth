@@ -1,0 +1,26 @@
+artifacts:
+  - id: RQ-93-NEWREFUSAL
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a module the last release compiled is refused only for a stated reason"
+    description: >
+      For each valid module of the official test suite that v0.92.1 compiled, as an image and as a relocatable object, on ARM, RISC-V and AArch64, synth shall compile it, or the reason for the refusal shall be listed. A test shall fail for a refusal without a listed reason, and for a listed module that is not refused.
+    tags: [test, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: confidence
+      issue: "#1207"
+      why: "a check added for v0.92.2 refused fifteen functions of three modules without need; the tests looked only for values lost without a message"
+      done-when: >
+        manual:2027-03-31 the test runs in CI, and every refusal in its list has a reason.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-cli/tests/invalid_module_refused_1207.rs compiles every valid
+        module of the official test suite that v0.92.1 compiled and compares each refusal with the list of reasons, in both directions. It passes --allow-skipped-exports and does not cover x86-64. The tests compile and read the result; no compiled code runs.

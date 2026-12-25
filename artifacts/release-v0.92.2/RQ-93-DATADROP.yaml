@@ -1,0 +1,27 @@
+artifacts:
+  - id: RQ-93-DATADROP
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "an output that has no place for data segments refuses them"
+    description: >
+      The self-contained A32 image (`--target cortex-r5`, whole module and one function) and the RISC-V object of one function (`--func-name`, `--func-index`) do not carry data segments. For a module that has an active data segment, synth shall write no object there, unless `--embedder-data-init` declares that the embedder copies the segments. The message shall name that option.
+    tags: [data-segments, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#1041"
+      why: "these three outputs left out every data segment, with exit 0 and no message, so a load read whatever the memory held"
+      done-when: >
+        manual:2027-03-31 all three refuse such a module, and accept it with the option.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-cli/tests/start_state_matrix.rs compiles a module with a data segment on every listed output path;
+        no_start_value_is_lost_on_any_output_path fails when an object does not
+        depend on the segment and the embedder was not told. v0.92.1 lost it without a message on the three outputs named above: the two A32 images and the RISC-V object of one function. The tests compile and read the result; no compiled code runs.

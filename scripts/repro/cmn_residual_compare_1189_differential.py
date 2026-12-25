@@ -80,7 +80,7 @@ SYNTH = os.environ.get("SYNTH", "./target/debug/synth")
 M32 = 0xFFFFFFFF
 LEGS = {
     "self-noopt": ["--all-exports", "--target", "cortex-m4", "--no-optimize"],
-    "self": ["--all-exports", "--target", "cortex-m4"],
+    "self": ["--all-exports", "--target", "cortex-m4", "--optimize"],
 }
 RET = 0x0F00_0000
 BOOT_LIMIT = 1_000_000

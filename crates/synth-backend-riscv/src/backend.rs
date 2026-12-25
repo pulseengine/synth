@@ -122,6 +122,18 @@ impl Backend for RiscVBackend {
         // space too — an imported `(pagesize 1)` was invisible to this check.
         check_page_sizes(&module.memory_index_space())?;
         check_imported_memory0(module)?;
+        // Only `data_segments` reaches the object below.
+        if let Some(reason) = &module.default_memory_nonconst_data {
+            return Err(BackendError::CompilationFailed(format!(
+                "riscv: {reason} — refusing to ship the region uninitialized"
+            )));
+        }
+        if let Some((memory, _, _)) = module.extra_memory_data_segments.first() {
+            return Err(BackendError::CompilationFailed(format!(
+                "riscv: a data segment initializes memory {memory}, and this backend \
+                 places data in memory 0 only. Refusing: no object is written"
+            )));
+        }
 
         let exports: Vec<_> = module
             .functions

@@ -1,0 +1,33 @@
+artifacts:
+  - id: RQ-93-PAIRMOVE
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "the results of an if move between its arms as one parallel move"
+    description: >
+      The ARM direct selector shall move all results of an `if`, and both halves
+      of an i64, from the else arm's registers to the then arm's without
+      overwriting one that is still to be read. When that needs a swap, or two
+      results share a register, it shall refuse the function.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "the copies were emitted one after another, and one could overwrite the source of the next"
+      done-when: >
+        manual:2027-03-31 i64 results agree with the reference for every
+        register choice the test reaches, and swaps are refused.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        the_halves_of_a_result_move_together runs the functions on kiln and, as
+        the emitted code, under
+        unicorn: in self-contained images and in linked objects.

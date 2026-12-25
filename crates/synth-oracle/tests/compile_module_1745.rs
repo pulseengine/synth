@@ -554,9 +554,9 @@ fn arm_compile_module_twin_1745() {
             },
         ),
         (
-            "no-optimize",
+            "optimize",
             CompileConfig {
-                no_optimize: true,
+                no_optimize: false,
                 ..CompileConfig::default()
             },
         ),

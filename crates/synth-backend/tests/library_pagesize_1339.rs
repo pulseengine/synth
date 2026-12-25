@@ -145,11 +145,15 @@ fn non_relocatable_compile_function_refuses_byte_paged_config_1339() {
     assert!(err.contains("(pagesize 1)"), "names the page size: {err}");
 }
 
-/// Positive control: the default page compiles on both paths, and
+/// Positive control: the default page compiles on every path, and
 /// `compile_module` agrees with the CLI-shaped explicit config.
 #[test]
-fn default_page_size_still_compiles_on_both_paths_1339() {
-    for cfg in [CompileConfig::default(), relocatable()] {
+fn default_page_size_still_compiles_on_every_path_1339() {
+    let optimizing = CompileConfig {
+        no_optimize: false,
+        ..CompileConfig::default()
+    };
+    for cfg in [CompileConfig::default(), optimizing, relocatable()] {
         let m = module_code(DEFAULT_PAGE, &cfg).expect("default page compiles");
         let f = function_code(DEFAULT_PAGE, &cfg).expect("default page compiles");
         assert_eq!(m, f);

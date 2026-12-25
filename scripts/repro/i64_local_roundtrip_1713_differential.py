@@ -186,7 +186,7 @@ RV_LEGS = {
                        "--all-exports", "--allow-skipped-exports"],
 }
 SELF_LEGS = {
-    "self-cortex-m4": ["--all-exports", "--target", "cortex-m4"],
+    "self-cortex-m4": ["--all-exports", "--target", "cortex-m4", "--optimize"],
     "self-cortex-m4-noopt": ["--all-exports", "--target", "cortex-m4", "--no-optimize"],
 }
 

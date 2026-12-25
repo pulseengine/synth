@@ -101,7 +101,9 @@ jobs:
           grep -qx 'ORACLE invalid-1207 control: 2230 of 2230 top-level spec modules validate' /tmp/invalid1207.log
           grep -qx 'ORACLE malformed-1207 spec: 5835 of 5835 assert_malformed compiles refused (712 binary + 1233 text modules x 3 backends), 0 accepted, 0 timed out' /tmp/invalid1207.log
           grep -qx 'ORACLE invalid-1207 curated: 273 refusals of 273 (13 fixtures x (3 backends x 6 entry paths + 3 library entry points)); valid twins: 177 compile, 57 declined for a stated non-validation reason, 0 refused as invalid' /tmp/invalid1207.log
-          grep -qE '^test result: ok\. 3 passed; 0 failed; 0 ignored' /tmp/invalid1207.log
+          # A valid module v0.92.1 compiled and this tree refuses needs a reason.
+          grep -qE '^ORACLE accepted-before: [1-9][0-9]{3,} compiles of v0\.92\.1, [0-9]+ refused now, 0 without a reason, 0 stale reasons$' /tmp/invalid1207.log
+          grep -qE '^test result: ok\. 4 passed; 0 failed; 0 ignored' /tmp/invalid1207.log
       # RQ-65-MVPCORE (#1017) / #1225: the census above measures the
       # SINGLE-MODULE path for a one-module .wast (what every execution oracle
       # compiles) and the refusing multi-module merge for the rest. This step

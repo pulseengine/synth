@@ -79,9 +79,9 @@ that should land on a real function instead dispatches through the null
 word and executes garbage — observed as `UC_ERR_INSN_INVALID`, not a clean
 trap, because the null word is `0`, not a deliberate trap sequence.
 
-**Fixed** by `eval_extended_const_i32_offset`, a small stack evaluator for
-`i32.const`/`i32.add`/`i32.sub`/`i32.mul` (no `global.get` — that shape
-stays unverifiable, unchanged).
+**Fixed** by a small stack evaluator, today `eval_const_expr`, for
+`i32.const`/`i32.add`/`i32.sub`/`i32.mul` and, since v0.92.2, `global.get` of a
+global the module defines. An imported global stays unverifiable.
 
 **Result**: all 6 pins / 10 assertions across `call_indirect.wast` and
 `elem.wast` resolve to `ok`.

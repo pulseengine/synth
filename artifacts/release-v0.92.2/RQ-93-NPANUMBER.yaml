@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-NPANUMBER
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "--native-pointer-abi refuses a constant of the stack-pointer window that is used as a number"
+    description: >
+      With `--native-pointer-abi` and a stack-pointer global, synth shall refuse the module when a function of the object uses an i32 constant between the stack pointer's start value and the size of memory 0 as a number: in arithmetic other than add and subtract, as a length, fill value, grow amount or index, or in a comparison with a value that synth cannot trace to an address. Correct code can be refused too: a static address compared with a pointer from a parameter or from memory, or aligned with a mask. The message shall name the function, the constant and a way out. A module that uses such constants only as addresses shall compile to the same bytes as before.
+    tags: [native-pointer, relocatable, gale, line-safety]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#237"
+      why: "every constant of this window becomes an address, so a size limit or a comparison with such a number was wrong without an error"
+      not-covered: "a constant that is only returned, stored, passed to a function, chosen by a select, added or subtracted, or compared with a value that is an address on another path or in another call; the module does not show whether it is an address"
+      done-when: >
+        manual:2027-03-31 the tests named below run in CI on the release commit.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-cli/tests/npa_number_in_window.rs compiles 30 uses of a number, each refused with 1024 and
+        compiled with 100, and seven uses of an address that must compile.
+        scripts/repro/npa_model_differential.py runs the accepted modules against wasmtime; its row num_in_window_neg must be refused.

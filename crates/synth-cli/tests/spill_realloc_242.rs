@@ -88,6 +88,7 @@ fn compile(rel: &str, tag: &str, flag: bool) -> (Vec<u8>, String) {
         .env("SYNTH_FUSE_STATS", "1")
         .args([
             "compile",
+            "--optimize",
             fixture(rel).to_str().unwrap(),
             "-o",
             out.to_str().unwrap(),

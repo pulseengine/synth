@@ -1,0 +1,29 @@
+artifacts:
+  - id: RQ-93-GLOBALDROP
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a global's start value is in a self-contained ARM image, or the image is refused"
+    description: >
+      synth shall write no self-contained ARM image when a compiled function reads a global whose start value the image does not carry: in a Cortex-M image a value computed from an imported global or a reference other than `ref.null`, in an A32 image any value other than zero. The same holds for a Cortex-M image whose module exports such a global. For the A32 image a warning names exported globals. For the A32 image, which has no start code, `--embedder-global-init` declares that the embedder writes the values.
+    tags: [globals, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#1052"
+      why: "an A32 image did not contain a global's start value, and a Cortex-M image started a global computed from an imported global at zero, both with exit 0 and no message"
+      done-when: >
+        manual:2027-03-31 both images refuse such a function, and a function that does not read the global still compiles.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-cli/tests/start_state_matrix.rs:
+        a_lost_global_is_refused_whoever_reads_it covers functions, exports,
+        segments, other globals and the start function;
+        a_lost_global_that_nothing_reads_does_not_refuse covers the modules that
+        still compile. Not finished: an A32 image with an exported global warns and does not refuse. The tests compile and read the result; no compiled code runs.

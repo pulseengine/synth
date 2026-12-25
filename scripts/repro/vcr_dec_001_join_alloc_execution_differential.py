@@ -225,7 +225,7 @@ def compile_image(wat, out, graph_alloc):
         # is byte-gated by vcr_dec_001_graph_alloc_differential.py instead.
         env["SYNTH_GRAPH_ALLOC_FORCE"] = "1"
     r = subprocess.run(
-        [SYNTH, "compile", str(REPRO / wat), "-o", out, "-b", "arm",
+        [SYNTH, "compile", str(REPRO / wat), "--optimize", "-o", out, "-b", "arm",
          "--target", "cortex-m4", "--all-exports"],
         capture_output=True, text=True, env=env,
     )

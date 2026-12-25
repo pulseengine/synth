@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-WASTWIDECALL
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a file with several modules is refused for ARM when a function calls an import that returns i64"
+    description: >
+      For an ARM target synth shall refuse a `.wast` file with several modules when a compiled function calls an imported function that returns i64. The merge of the modules has no types for that call.
+    tags: [wast, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#1225"
+      why: "the high half of the i64 result was lost, with exit 0 and no message"
+      done-when: >
+        manual:2027-03-31 such a file is refused on every ARM target, and the module alone still compiles.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-cli/tests/wast_compile.rs:
+        the_merge_refuses_a_call_to_an_import_that_returns_i64 covers both module
+        orders on four targets, and three files that must still compile. The
+        test compiles; no compiled code runs.

@@ -70,8 +70,12 @@ on the hand linker of npa_const_addr_differential.py, one instance per row):
                   reaching a memory-0 address: REFUSED `npa-i64-static-const
                   (#1684)`.
     i64_outside_ctl / i64_scalar_ctl / i64_hostcmp_ctl / i64_counter_ctl
-                  an i64.const outside the window, a plain scalar, compared
+                  an i64.const outside the window compared with a host value,
+                  a plain scalar, a window i64.const compared
                   with a host value, an i64 counter bound: EXEC.
+    num_in_window_neg
+                  an i32.const inside the window compared with a plain
+                  number: REFUSED `npa-number-in-window` (RQ-93-NPANUMBER).
   gale's census of 257f0067 (three false-positive classes)
     gale_fp2a     a dead core::fmt pad_integral dereferencing a panic
                   Location pointer: EXEC (257f0067 refused it).
@@ -246,8 +250,8 @@ EXEC = [
     # value; an i64 counter compared with an in-window bound. Each EXEC, and
     # byte-identical to eab66646.
     ("i64_outside_ctl", WALK_SP + '  (data (i32.const 0x2000) "\\01\\00\\00\\00\\02\\00\\00\\00\\04\\00\\00\\00\\08\\00\\00\\00")\n' + '  (func (export "anchor") (result i32) (i32.load (i32.const 0x2004)))\n' +
-     '  (func (export "c") (result i32) (i64.eq (i64.extend_i32_u (i32.const 0x2000)) (i64.const 0x10))))',
-     [("anchor", ()), ("c", ())]),
+     '  (func (export "c") (param i32) (result i32) (i64.eq (i64.extend_i32_u (local.get 0)) (i64.const 0x10))))',
+     [("anchor", ()), ("c", (0x10,)), ("c", (5,))]),
     ("i64_scalar_ctl", WALK_SP + '  (data (i32.const 0x2000) "\\01\\00\\00\\00\\02\\00\\00\\00\\04\\00\\00\\00\\08\\00\\00\\00")\n' + '  (func (export "anchor") (result i32) (i32.load (i32.const 0x2004)))\n' +
      '  (func (export "s") (result i32) (i32.wrap_i64 (i64.add (i64.const 0x2004) (i64.const 1)))))',
      [("anchor", ()), ("s", ())]),
@@ -518,6 +522,11 @@ REFUSE = [
     # derived from a static (eab66646 compiled it and faulted where wasmtime
     # returns 0x3), and one that reaches a memory-0 address (eab66646 refused
     # it for an unrelated reason, so this row is not a wrong-code control).
+    # A constant of the stack-pointer window compared with a plain number: the
+    # constant is a number too, or a comparison no compiler leaves behind.
+    ("num_in_window_neg", WALK_SP + '  (data (i32.const 0x2000) "\\01\\00\\00\\00\\02\\00\\00\\00\\04\\00\\00\\00\\08\\00\\00\\00")\n' + '  (func (export "anchor") (result i32) (i32.load (i32.const 0x2004)))\n' +
+     '  (func (export "c") (result i32) (i64.eq (i64.extend_i32_u (i32.const 0x2000)) (i64.const 0x10))))',
+     [], ["npa-number-in-window", "Function 'c'", "8192"]),
     ("i64_static_cmp_neg", WALK_SP + '  (data (i32.const 0x2000) "\\01\\00\\00\\00\\02\\00\\00\\00\\04\\00\\00\\00\\08\\00\\00\\00")\n'
      + walk('(i64.eq (i64.extend_i32_u (local.get 0)) (i64.const 0x2008))'),
      [], ["npa-i64-static-const (#1684)", "function 'sum'", "0x2008"]),

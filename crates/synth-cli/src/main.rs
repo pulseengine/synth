@@ -297,7 +297,14 @@ enum Commands {
         #[arg(short, long, value_name = "TARGET")]
         target: Option<String>,
 
-        /// Disable optimization passes (use direct instruction selection)
+        /// Use the optimizing code path for self-contained ARM images. NOT
+        /// TRUSTED YET: leave it out for anything that matters (RQ-93-OPTOFF).
+        /// Objects (--relocatable) and the other backends never use it.
+        #[arg(long, conflicts_with = "no_optimize")]
+        optimize: bool,
+
+        /// The default since v0.92.2; accepted so that older command lines
+        /// still work. Uses direct instruction selection.
         #[arg(long)]
         no_optimize: bool,
 
@@ -325,6 +332,9 @@ enum Commands {
         ///   Accepted ONLY on an ARM relocatable object with `--embedder-mpu`;
         ///   refused on self-contained ARM images, on RV32 and on AArch64
         ///   (#1145, #1284)
+        ///   Without an inline check, a large pointer reaches whatever lies at
+        ///   that address: another linear memory or the stack, unless the MPU
+        ///   denies that region to the running code at that moment
         /// - `software` — emit CMP + inline UDF trap (ARM) or BGEU+EBREAK (RV32) per access
         /// - `mask`     — AND addr with `mem_size - 1` (requires power-of-two size)
         ///
@@ -362,7 +372,8 @@ enum Commands {
         /// cited line by line, is docs/embedder-abi-relocatable-arm.md):
         /// before any export runs, the embedder sets R11 = linear-memory
         /// base, R10 = linear-memory size in BYTES, and R9 = globals-table
-        /// base — set once; emitted code never writes any of them, and
+        /// base — set once; emitted code leaves all three unchanged (signed
+        /// 64-bit division uses R9 for a short time and restores it), and
         /// anything the object calls out to must preserve them (they are
         /// AAPCS callee-saved, so stock libgcc AEABI helpers comply). R9 and
         /// R11 are independent regions (place them anywhere disjoint;
@@ -370,7 +381,8 @@ enum Commands {
         /// plain AAPCS; the linker/harness owns the whole layout, and synth
         /// validates none of it on this path. Check YOUR side of the
         /// register contract with `synth verify-embedder <linked-elf>`
-        /// (#1132): it refuses any linked code that writes R9/R10/R11.
+        /// (#1132): it refuses any linked code that writes R9/R10/R11, and
+        /// so also a correct signed 64-bit division.
         #[arg(long)]
         relocatable: bool,
 
@@ -418,6 +430,12 @@ enum Commands {
         /// flag; it only converts the refusal back into the documented
         /// embedder contract, explicitly acknowledged (the #952
         /// `--allow-skipped-exports` shape).
+        ///
+        /// The self-contained cortex-r5 image and the RISC-V object of one
+        /// function (`--func-name`, `--func-index`) carry no data segments
+        /// either: the same refusal, and the same meaning of the flag. For a
+        /// segment whose address is computed, synth warns that the embedder
+        /// must evaluate it.
         #[arg(long)]
         embedder_data_init: bool,
 
@@ -436,6 +454,10 @@ enum Commands {
         /// never needs this flag. Emitted bytes are identical with or
         /// without the flag; it only converts the refusal into an explicit
         /// acknowledgment (the #952 / `--embedder-data-init` shape).
+        ///
+        /// The self-contained cortex-r5 image carries no start values either:
+        /// synth refuses it when a compiled function reads a global that does
+        /// not start at zero, unless this flag is given.
         #[arg(long)]
         embedder_global_init: bool,
 
@@ -947,6 +969,7 @@ fn main() -> Result<()> {
             all_exports,
             cortex_m,
             target,
+            optimize,
             no_optimize,
             loom_compat,
             loom,
@@ -1008,6 +1031,7 @@ fn main() -> Result<()> {
                     ("--func-index", func_index.is_some()),
                     ("--func-name", func_name.is_some()),
                     ("--cortex-m", cortex_m),
+                    ("--optimize", optimize),
                     ("--no-optimize", no_optimize),
                     ("--loom-compat", loom_compat),
                     ("--loom", loom),
@@ -1128,6 +1152,30 @@ fn main() -> Result<()> {
                 resolve_stack_layout(stack_layout, stack_size, relocatable, is_cortex_m, &backend)?;
 
             // --loom implies --loom-compat (skip redundant synth passes)
+            // RQ-93-OPTOFF: the direct selector unless `--optimize` asks for
+            // the other path (clap refuses both flags together).
+            let _ = no_optimize;
+            let no_optimize = !optimize;
+            // RQ-93-OPTOFF: an A32 image has no start code that sets R11, so
+            // the memory base is the caller's. The optimizing path uses a
+            // fixed one, the direct path R11, and one image holds both.
+            anyhow::ensure!(
+                !(optimize
+                    && !relocatable
+                    && target_spec.isa == synth_core::target::IsaVariant::Arm32),
+                "--optimize does not support a self-contained image for a Cortex-R5 or another \
+                 A32 target: its functions would not agree on where linear memory starts \
+                 (RQ-93-OPTOFF). Leave --optimize out"
+            );
+            if optimize {
+                eprintln!(
+                    "warning: the code path --optimize selects for self-contained ARM images is \
+                     not trusted yet (RQ-93-OPTOFF); leave it out for anything that matters. \
+                     Other outputs do not change"
+                );
+            } else if loom_compat {
+                eprintln!("note: --loom-compat has no effect without --optimize");
+            }
             let loom_compat = loom_compat || loom;
 
             // Phase 1 safety-bounds resolution. `--safety-bounds` takes
@@ -2385,19 +2433,18 @@ impl StackLayout {
         }
     }
 
-    /// The linear-memory base the STARTUP loads into R11 (and bases the R9
-    /// globals table on): the SRAM start, shifted up past the reserved stack
-    /// region under the low layout.
+    /// Where linear memory's RAM reservation starts: the SRAM start, shifted
+    /// up past the reserved stack region under the low layout. The startup
+    /// loads R11 with [`Self::optimized_linmem_base`], `0x100` above this.
     fn startup_linmem_base(self, ram_base: u32) -> u32 {
         ram_base + self.stack_reserve()
     }
 
     /// The absolute linmem base the OPTIMIZED codegen path materializes into
     /// user code (`CompileConfig::linmem_base`) — the historical
-    /// `0x2000_0100` harness contract, shifted by the same reserve. NOTE the
-    /// pre-existing `0x100` offset between this and the startup's R11 base is
-    /// preserved unchanged in BOTH layouts (see the SRAM layout contract on
-    /// `build_multi_func_cortex_m_elf`).
+    /// `0x2000_0100` harness contract, shifted by the same reserve. The
+    /// startup loads the same value into R11, so both paths address one memory
+    /// (see the SRAM layout contract on `build_multi_func_cortex_m_elf`).
     fn optimized_linmem_base(self) -> u32 {
         synth_core::backend::OPTIMIZED_LINMEM_BASE + self.stack_reserve()
     }
@@ -2796,6 +2843,10 @@ fn compile_command(
     // #851: the aarch64 single-function path declines on them too (it ships no
     // data at all), including the non-const-offset segment decode legacy-drops.
     let mut single_func_has_data_segments = false;
+    let mut single_func_computed_offsets = Vec::new();
+    let mut single_func_globals: Vec<WasmGlobal> = Vec::new();
+    let mut single_func_null_globals = Vec::new();
+    let mut single_func_exported_globals = Vec::new();
     // RQ-91-IMPGLOBAL: how many globals the single-function module imports.
     let mut single_func_imported_globals: u32 = 0;
     let mut single_func_nonconst_data: Option<String> = None;
@@ -2924,12 +2975,19 @@ fn compile_command(
             startup_globals_words =
                 globals_table_words(&module.imported_global_slot_bytes, &module.globals);
             single_func_imported_globals = module.imported_global_slot_bytes.len() as u32;
+            single_func_globals = module.globals.clone();
+            single_func_null_globals =
+                synth_core::wasm_decoder::null_reference_globals(&wasm_bytes)?;
+            single_func_exported_globals = synth_core::wasm_decoder::exported_globals(&wasm_bytes)?;
             // #758: the single-function builder (`build_cortex_m_elf`) has no
             // data-segment plumbing — a data-carrying module compiled through
             // this path would silently read zeros. Record so the cortex-m call
             // below loud-declines rather than emit that silent miscompile.
-            single_func_has_data_segments = !module.data_segments.is_empty();
+            single_func_has_data_segments =
+                !module.data_segments.is_empty() || module.default_memory_nonconst_data.is_some();
             single_func_nonconst_data = module.default_memory_nonconst_data.clone();
+            single_func_computed_offsets =
+                synth_core::wasm_decoder::computed_data_offsets(&wasm_bytes)?;
             single_func_data_segments = module.data_segments.clone();
             single_func_offset_unverified = module.default_memory_data_offset_unverified.clone();
             single_func_extra_mem_data = !module.extra_memory_data_segments.is_empty();
@@ -3169,6 +3227,15 @@ fn compile_command(
             std::iter::once((func_name.as_str(), wasm_ops.as_slice())),
             single_func_imported_globals,
         )?;
+        refuse_dropped_global_value(
+            std::iter::once((func_name.as_str(), wasm_ops.as_slice())),
+            single_func_imported_globals,
+            &single_func_globals,
+            &single_func_null_globals,
+            &single_func_exported_globals,
+            cortex_m,
+            embedder_global_init,
+        )?;
     }
 
     // Build compile config from CLI flags
@@ -3316,6 +3383,13 @@ fn compile_command(
             );
         }
         func_name_refusal?; // #1746
+        refuse_dropped_data(
+            single_func_has_data_segments,
+            embedder_data_init,
+            &single_func_computed_offsets,
+            "the single-function RISC-V object",
+            "To ship them, compile the whole module with --all-exports. ",
+        )?;
         build_riscv_elf(&code, &func_name, &func_aliases, target_spec)?
     } else if cortex_m {
         // #1640: see `refuse_a32_cortex_m_image`.
@@ -3376,6 +3450,13 @@ fn compile_command(
                 compiled.relocations.len()
             );
         }
+        refuse_dropped_data(
+            single_func_has_data_segments,
+            embedder_data_init,
+            &single_func_computed_offsets,
+            "a self-contained A32 image",
+            "",
+        )?;
         build_simple_elf(&code, &compiled.data_ranges, &func_name, target_spec)?
     };
 
@@ -4166,11 +4247,15 @@ fn extract_module_from_wast(contents: &str) -> Result<Vec<u8>> {
     }
 
     // Prefer a module with exports
-    for module_bytes in &modules {
-        if let Ok(decoded) = decode_wasm_module(module_bytes)
-            && decoded.functions.iter().any(|f| f.export_name.is_some())
-        {
-            return Ok(module_bytes.clone());
+    for (idx, module_bytes) in modules.iter().enumerate() {
+        match decode_wasm_module(module_bytes) {
+            Ok(decoded) if decoded.functions.iter().any(|f| f.export_name.is_some()) => {
+                return Ok(module_bytes.clone());
+            }
+            Err(e) if e.is::<synth_core::wasm_decoder::UnplaceableTable>() => {
+                return Err(e.context(format!("module {idx} of the .wast")));
+            }
+            _ => {}
         }
     }
 
@@ -4419,6 +4504,79 @@ fn global_slot_widths(imported_slot_bytes: &[u32], globals: &[WasmGlobal]) -> Ve
     widths
 }
 
+/// RQ-93-GLOBALDROP: refuse a function that reads a global whose start value a
+/// self-contained ARM image does not carry. The Cortex-M image writes every
+/// value synth knows at reset; missing there are one read from an imported
+/// global and a reference other than `ref.null` (`null_globals`). The A32 image
+/// has no start code and carries none; zero is what a cleared table holds.
+/// An exported global is read by the host: refused in the Cortex-M image; in
+/// the A32 image, which has no table of globals at all, a warning names it
+/// (rustc exports `__data_end` and `__heap_base` from every module).
+fn refuse_dropped_global_value<'a>(
+    funcs: impl Iterator<Item = (&'a str, &'a [WasmOp])>,
+    num_imported_globals: u32,
+    globals: &[WasmGlobal],
+    null_globals: &[u32],
+    exported_globals: &[(String, u32)],
+    cortex_m: bool,
+    embedder_global_init: bool,
+) -> Result<()> {
+    if !cortex_m && embedder_global_init {
+        return Ok(());
+    }
+    let dropped = |full: u32| {
+        let index = full.checked_sub(num_imported_globals)?;
+        let g = globals.iter().find(|g| g.index == index)?;
+        let lost = match g.init {
+            _ if g.float_or_v128 || null_globals.contains(&index) => false,
+            None => true,
+            Some(GlobalInit::I32(0) | GlobalInit::I64(0)) => false,
+            Some(_) => !cortex_m,
+        };
+        lost.then_some(full)
+    };
+    let exported: Vec<&str> = exported_globals
+        .iter()
+        .filter(|(_, i)| dropped(*i).is_some())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if !exported.is_empty() {
+        let names = exported.join(", ");
+        anyhow::ensure!(
+            !cortex_m,
+            "the module exports a global whose start value synth does not know: {names}. The \
+             self-contained image has no host that supplies it. Use a constant, or \
+             --relocatable with --embedder-global-init. Refusing: no object is written."
+        );
+        warn!(
+            "a self-contained A32 image does not carry the start value of exported globals: \
+             {names}. Whoever reads them from outside gets no useful value"
+        );
+    }
+    for (name, ops) in funcs {
+        let hit = ops.iter().find_map(|op| match op {
+            WasmOp::GlobalGet(i) => dropped(*i),
+            _ => None,
+        });
+        if let Some(i) = hit {
+            let why = if cortex_m {
+                "which synth does not know: it is read from an imported global, or it is a \
+                 reference to a function or object. The self-contained image has no host \
+                 that supplies it. Use a constant, or --relocatable with \
+                 --embedder-global-init"
+            } else {
+                "which a self-contained A32 image does not carry. Pass \
+                 --embedder-global-init to declare that your embedder writes the globals before \
+                 the first call"
+            };
+            anyhow::bail!(
+                "function '{name}' reads the start value of global {i}, {why}. Refusing: no object is written."
+            );
+        }
+    }
+    Ok(())
+}
+
 /// RQ-91-IMPGLOBAL: refuse a function that reads or writes an IMPORTED
 /// global (`global.get`/`global.set` index below `num_imported_globals`).
 /// Its value is supplied by the host at instantiation, and no ARM output
@@ -4563,6 +4721,7 @@ fn refuse_wast_merge_unrepresentable(
     wast_index: usize,
     module: &synth_core::wasm_decoder::DecodedModule,
     retained: &std::collections::BTreeSet<u32>,
+    arm: bool,
 ) -> Result<()> {
     let mut reasons: Vec<String> = Vec::new();
     if !module.data_segments.is_empty() {
@@ -4571,6 +4730,9 @@ fn refuse_wast_merge_unrepresentable(
              load from the initialized region would read whatever RAM holds",
             module.data_segments.len()
         ));
+    }
+    if let Some(reason) = &module.default_memory_nonconst_data {
+        reasons.push(format!("{reason} — the merge ships no data image"));
     }
     let declared_globals = module.globals.len()
         + module
@@ -4614,6 +4776,32 @@ fn refuse_wast_merge_unrepresentable(
         reasons.push(format!(
             "{wide} retained function(s) with an i64/f32/f64 parameter or result — the merge's \
              signature tables are i32-only, so an i64 parameter pair is mis-homed"
+        ));
+    }
+    // No table says that a called import returns i64 either. The other wide
+    // calls are refused further on; on ARM this one compiled, and the high
+    // half of the result was lost.
+    let ret_i64 = |idx: u32| {
+        let is = |t: &Vec<bool>| t.get(idx as usize) == Some(&true);
+        is(&module.func_ret_i64) && !is(&module.func_ret_f64)
+    };
+    let i64_imports: std::collections::BTreeSet<u32> = module
+        .functions
+        .iter()
+        .filter(|f| arm && retained.contains(&f.index))
+        .flat_map(|f| &f.ops)
+        .filter_map(|op| match op {
+            WasmOp::Call(callee) => Some(*callee),
+            _ => None,
+        })
+        .filter(|&callee| callee < module.num_imported_funcs && ret_i64(callee))
+        .collect();
+    if !i64_imports.is_empty() {
+        reasons.push(format!(
+            "retained function(s) call {} imported function(s) that return i64 (function index \
+             {i64_imports:?}) — the merge's signature tables are i32-only, so the high half of \
+             the result is lost",
+            i64_imports.len()
         ));
     }
     if reasons.is_empty() {
@@ -5558,6 +5746,11 @@ fn compile_all_exports(
     // the single-module decode below; only the ARM relocatable writer
     // carries it, and every other output refuses a module that has one.
     let mut async_edges_section: Option<(Vec<u8>, synth_core::async_edges::AsyncEdges)> = None;
+    // Data segments with a computed address, for the --embedder-data-init warning.
+    let mut computed_offsets = Vec::new();
+    // Globals that start at `ref.null` (a .wast merge refuses every global).
+    let mut null_globals = Vec::new();
+    let mut exported_globals = Vec::new();
     // RQ-91-IMPGLOBAL: slot widths of the module's imported globals (set by
     // the single-module decode below; empty on the .wast merge).
     let mut imported_global_widths: Vec<u32> = Vec::new();
@@ -5798,6 +5991,9 @@ fn compile_all_exports(
                     }
                     decoded.push((idx, module));
                 }
+                Err(e) if e.is::<synth_core::wasm_decoder::UnplaceableTable>() => {
+                    return Err(e.context(format!("module {idx} of the .wast")));
+                }
                 Err(e) => {
                     info!("  Module {}: decode failed ({}), skipping", idx, e);
                 }
@@ -5849,7 +6045,7 @@ fn compile_all_exports(
             );
             // #1225: what the merge cannot represent, refused over the
             // functions it would actually retain.
-            refuse_wast_merge_unrepresentable(idx, &module, &reachable)?;
+            refuse_wast_merge_unrepresentable(idx, &module, &reachable, backend.name() == "arm")?;
             let pulled_in = reachable.len().saturating_sub(roots.len());
             if pulled_in > 0 {
                 info!(
@@ -6085,6 +6281,11 @@ fn compile_all_exports(
                  start value as a single constant. No object is written. Give global {g} a \
                  single `i32.const` start value, or compile without --native-pointer-abi."
             );
+        }
+        null_globals = synth_core::wasm_decoder::null_reference_globals(&wasm_bytes)?;
+        exported_globals = synth_core::wasm_decoder::exported_globals(&wasm_bytes)?;
+        if embedder_data_init {
+            computed_offsets = synth_core::wasm_decoder::computed_data_offsets(&wasm_bytes)?;
         }
         // P3-BUILTINS I4 (#1786): every import and export the section names
         // must be this module's, and only a relocatable object carries it.
@@ -7864,6 +8065,25 @@ fn compile_all_exports(
         }
     }
 
+    // RQ-93-GLOBALDROP: a skipped function reads nothing, so only the ones in
+    // `compiled_funcs` count. Called by the writers of the two self-contained ARM images only.
+    let refuse_dropped_globals = || {
+        refuse_dropped_global_value(
+            all_exports.iter().filter_map(|f| {
+                let internal = format!("func_{}", f.index);
+                let name = f.export_name.as_deref().unwrap_or(&internal);
+                let c = compiled_funcs.iter().find(|c| c.name == name)?;
+                Some((c.name.as_str(), f.ops.as_slice()))
+            }),
+            num_imported_globals,
+            &all_globals,
+            &null_globals,
+            &exported_globals,
+            cortex_m,
+            embedder_global_init,
+        )
+    };
+
     // #1102 (RQ-61-DANGLE): a RETAINED function that relocates against a
     // function this compile DECLINED must fail the compile loudly — the
     // object would carry an undefined symbol for a function the module itself
@@ -8307,6 +8527,9 @@ fn compile_all_exports(
         // declaration-order, later-wins) — the mixed-split-style hard error
         // the v0.47 warning was held back from, now that the fixture's
         // differential actually reads its segment.
+        if let Some(reason) = &default_memory_nonconst_data {
+            anyhow::bail!("riscv: {reason} — refusing to ship the region uninitialized");
+        }
         let rv_segments: Vec<synth_core::static_data_addr::DataSegment> = all_data_segments
             .iter()
             .map(|(off, d)| synth_core::static_data_addr::DataSegment {
@@ -8401,6 +8624,14 @@ fn compile_all_exports(
             );
         }
         export_name_refusal?; // #1746
+        // Only here does the embedder copy memory 0's segments. Memory k > 0
+        // ships its own, and so does an object with a `__synth_wasm_data`
+        // region, except for a segment whose address synth does not know.
+        let ships_data = compiled_funcs
+            .iter()
+            .flat_map(|f| &f.relocations)
+            .any(|r| r.symbol == "__synth_wasm_data" || r.symbol == "__synth_globals");
+        warn_computed_offsets(&computed_offsets, ships_data);
         let total_relocs: usize = compiled_funcs.iter().map(|f| f.relocations.len()).sum();
         if has_relocations {
             info!(
@@ -8506,6 +8737,10 @@ fn compile_all_exports(
         // #649: the self-contained image materializes the R9 globals table —
         // startup writes every global's captured init (both words for i64)
         // into RAM just above linear memory and points R9 at it.
+        refuse_dropped_globals()?;
+        if let Some(reason) = &default_memory_nonconst_data {
+            anyhow::bail!("arm: {reason} — refusing to ship the region uninitialized");
+        }
         let (elf, resolved) = build_multi_func_cortex_m_elf(
             &compiled_funcs,
             // RQ-89-IMPSIZE (#1584): an imported-only module has no DEFINED
@@ -8537,6 +8772,14 @@ fn compile_all_exports(
         elf
     } else {
         refuse_local_export_on_image(&local_exports, "a self-contained A32 image")?;
+        refuse_dropped_globals()?;
+        refuse_dropped_data(
+            !all_data_segments.is_empty() || default_memory_nonconst_data.is_some(),
+            embedder_data_init,
+            &computed_offsets,
+            "a self-contained A32 image",
+            "",
+        )?;
         // #1645: the self-contained A32 builder patches every internal
         // ArmCall `bl` in place (or refuses) and reports how many it patched.
         let (elf, resolved) = build_multi_func_simple_elf(&compiled_funcs, target_spec)?;
@@ -11089,8 +11332,8 @@ fn refuse_partial_globals_table(globals_words: usize) -> Result<()> {
 /// | SRAM address                    | contents                            |
 /// |---------------------------------|-------------------------------------|
 /// | `0x2000_0000 .. + stack_size`   | stack region; initial SP = its top  |
-/// | `0x2000_0000 + stack_size`      | linear memory (startup R11; the     |
-/// |                                 | optimized path's absolute base is   |
+/// | `0x2000_0000 + stack_size`      | linear memory (R11 and the          |
+/// |                                 | optimized path's absolute base are  |
 /// |                                 | `0x2000_0100 + stack_size`)         |
 /// | `+ linmem_size`                 | R9 globals table (#649, if any)     |
 ///
@@ -11102,12 +11345,10 @@ fn refuse_partial_globals_table(globals_words: usize) -> Result<()> {
 /// Invariants shared by both layouts:
 ///  - R10 = linear-memory size (bounds checking), R11 = linmem base, R9 =
 ///    linmem base + linmem size (globals) — all set by the startup blob.
-///  - The optimized path's absolute base sits `0x100` ABOVE the startup R11
-///    base. That pre-existing offset (the `0x2000_0100` differential-harness
-///    contract) is preserved verbatim in both layouts — the low layout shifts
-///    it, never changes it. Mixed direct/optimized access to the same wasm
-///    address therefore disagrees by `0x100` in BOTH layouts (pre-existing
-///    quirk, orthogonal to #687).
+///  - The startup loads R11 with the optimized path's absolute base, `0x100`
+///    above the start of the reservation (the `0x2000_0100`
+///    differential-harness contract; the low layout shifts it). Code from both
+///    paths therefore addresses the same memory.
 ///  - RAM auto-scale: `max(128 KiB, 64 KiB-rounded(needed))`, where `needed`
 ///    is `linmem + globals + 8 KiB stack headroom` (high) or
 ///    `stack_size + linmem + globals` (low — the stack is already counted).
@@ -12636,12 +12877,52 @@ fn build_multi_func_riscv_elf(
     anyhow::bail!("RISC-V backend was not compiled in (rebuild with --features riscv)")
 }
 
+/// The `--embedder-data-init` warning: memory 0's segments whose address is not
+/// a single constant. `ships_data`: the object carries every segment whose
+/// address synth knows.
+fn warn_computed_offsets(offsets: &[(usize, u32, Option<u32>)], ships_data: bool) {
+    for (segment, memory, offset) in offsets {
+        let value = match offset {
+            _ if *memory != 0 => continue,
+            Some(_) if ships_data => continue,
+            Some(v) => format!("Its value is {v}."),
+            None => "It reads an imported global, so only the embedder knows it.".into(),
+        };
+        warn!(
+            "data segment {segment} of memory 0 has a computed offset, not a single \
+             constant. {value} With --embedder-data-init the embedder must evaluate it \
+             before it copies the segment."
+        );
+    }
+}
+
+/// RQ-93-DATADROP: `output` has no place for data segments. Refuse a module that
+/// has any, unless the embedder declared that it copies them.
+fn refuse_dropped_data(
+    has_data: bool,
+    embedder_data_init: bool,
+    computed_offsets: &[(usize, u32, Option<u32>)],
+    output: &str,
+    instead: &str,
+) -> Result<()> {
+    if embedder_data_init {
+        warn_computed_offsets(computed_offsets, false);
+        return Ok(());
+    }
+    anyhow::ensure!(
+        !has_data,
+        "module carries active data segment(s), but {output} does not carry them: a load \
+         from the initialized region would read whatever the memory holds. Refusing: no object is written. {instead}Pass --embedder-data-init to declare that your embedder copies \
+         the segments before the first call."
+    );
+    Ok(())
+}
+
 /// v0.92 plan B step 2 (#851): memory 0's data initializer for the two CLI
 /// aarch64 drivers (the module path and the single-function wrapper), or a
 /// refusal. The Backend API's `compile_module` applies the same rules.
 ///
-/// Refused: an offset expression that is not a single `i32.const` (decode
-/// places it at the first operand's value — a wrong offset), a data segment
+/// Refused: a data segment
 /// on a memory other than 0 (multi-memory is not lowered on this backend),
 /// and — inside `data_init::plan` — a segment whose end passes memory 0's
 /// initial size (wasm instantiation fails). `--embedder-data-init` changes

@@ -91,6 +91,12 @@ fn compile_wcet_inner(
     hints_json: Option<&str>,
     relocatable: bool,
 ) -> Value {
+    let flags: &[&str] = if relocatable { &["--relocatable"] } else { &[] };
+    compile_wcet_flags(wat, triple, hints_json, flags)
+}
+
+/// [`compile_wcet_inner`] with the extra flags spelled out.
+fn compile_wcet_flags(wat: &str, triple: &str, hints_json: Option<&str>, flags: &[&str]) -> Value {
     let dir = std::env::temp_dir().join(format!(
         "synth_wcet_gate_{}_{}_{}",
         std::process::id(),
@@ -111,9 +117,7 @@ fn compile_wcet_inner(
         triple.to_string(),
         "--emit-wcet".to_string(),
     ];
-    if relocatable {
-        args.push("--relocatable".to_string());
-    }
+    args.extend(flags.iter().map(|f| f.to_string()));
     if let Some(h) = hints_json {
         let hints_path = dir.join("hints.json");
         std::fs::write(&hints_path, h).unwrap();
@@ -202,11 +206,10 @@ fn loop_free_add3_is_bounded_exact() {
     "#;
     let report = compile_wcet(wat, "cortex-m4");
     // EXACT literal (hand-derived): the shipped lowering for this leaf is a 5-op
-    // straight-line stream (frozen-codegen gate pins it): PUSH prologue, two
-    // moves/adds, ADD, POP-to-PC epilogue. Its worst-case sum is 19 cycles
-    // (verified end-to-end at #778 authoring; PUSH/POP = 1+N+3 refill dominate).
+    // straight-line stream: PUSH {r4,lr} (6), two ADDs, one MOV (3), POP {r4,pc}
+    // (6) = 15 cycles; PUSH/POP cost 1+N+3.
     // If the lowering changes, re-derive against the TRM and bump claims.yaml.
-    assert_bounded(&report, "add3", 19);
+    assert_bounded(&report, "add3", 15);
     // Independent soundness floor: bound >= instr_count (every insn >= 1 cycle).
     let f = func(&report, "add3");
     let cycles = f.get("cycles").and_then(Value::as_u64).unwrap();
@@ -215,6 +218,29 @@ fn loop_free_add3_is_bounded_exact() {
         cycles >= instrs,
         "add3: bound {cycles} < instr_count {instrs} — unsound"
     );
+}
+
+/// The same leaf and call chain through `--optimize`, whose leaf functions save
+/// {r4-r6,lr}: PUSH and POP cost 8 each instead of 6.
+// rivet: verifies RQ-93-OPTOFF
+#[test]
+fn optimizing_path_bounds_are_exact_too() {
+    let bounds = |wat: &str| compile_wcet_flags(wat, "cortex-m4", None, &["--optimize"]);
+    let add3 = bounds(
+        r#"(module (func (export "add3") (param i32 i32 i32) (result i32)
+             local.get 0 local.get 1 i32.add local.get 2 i32.add))"#,
+    );
+    assert_bounded(&add3, "add3", 19);
+    let chain = bounds(
+        r#"(module
+             (func $leaf (param i32) (result i32) local.get 0 i32.const 1 i32.add)
+             (func $mid (param i32) (result i32) local.get 0 call $leaf i32.const 2 i32.add)
+             (func (export "root") (param i32) (result i32)
+               local.get 0 call $mid call $mid))"#,
+    );
+    assert_bounded(&chain, "leaf", 19);
+    assert_bounded(&chain, "mid", 51);
+    assert_bounded(&chain, "root", 136);
 }
 
 /// A minimal loop-free constant function: exercises the summation on a tiny,
@@ -336,12 +362,12 @@ fn external_import_call_declines_with_call_reason() {
 // ---------------------------------------------------------------------------
 
 /// A loop-free leaf→mid→root chain composes into an EXACT bound per function.
-/// The literals are the composed sums (frozen-codegen pins the streams): leaf 19,
-/// mid = own(32) + 1×leaf(19) = 51, root = own(34) + 2×mid(51) = 136. Every
+/// The literals are the composed sums: leaf 14 (PUSH 6, ADD 1, MOV 1, POP 6),
+/// mid = own(32) + 1×leaf(14) = 46, root = own(34) + 2×mid(46) = 126. Every
 /// callee body is counted exactly as many times as it is invoked; summing every
 /// straight-line path over-approximates the real max — sound by construction.
 /// unicorn ground truth (whole call tree, `wcet_phase3_778_compose_soundness.py`):
-/// root(1) == 7, executed 39 machine insns across root+2×mid+4×leaf <= 136.
+/// root(1) == 7, executed 37 machine insns across root+2×mid+2×leaf <= 126.
 #[test]
 fn direct_call_chain_composes_exact_bounds() {
     let wat = r#"
@@ -354,11 +380,11 @@ fn direct_call_chain_composes_exact_bounds() {
     let report = compile_wcet(wat, "cortex-m4");
     // #1063: the internal functions' `$` ids are name-section names, so the
     // sidecar keys them by NAME now, not `func_<idx>`.
-    assert_bounded(&report, "leaf", 19);
-    assert_bounded(&report, "mid", 51);
-    assert_bounded(&report, "root", 136);
+    assert_bounded(&report, "leaf", 14);
+    assert_bounded(&report, "mid", 46);
+    assert_bounded(&report, "root", 126);
     // Composition is a sound upper bound: each bound clears its own instr floor,
-    // and root's bound covers its two mid-calls (2 × 51 = 102 <= 136).
+    // and root's bound covers its two mid-calls (2 × 46 = 92 <= 126).
     for name in ["leaf", "mid", "root"] {
         let f = func(&report, name);
         let cycles = f.get("cycles").and_then(Value::as_u64).unwrap();
@@ -385,7 +411,7 @@ fn direct_call_chain_composes_exact_bounds() {
 /// undercount a callee invoked in a loop. Killed by construction: the composed
 /// bound clears both the leaf-called-10× floor and the loop's trip floor.
 /// unicorn ground truth (`wcet_phase3_778_compose_soundness.py`): loopcaller()
-/// == 10, executed 238 machine insns (whole call tree, leaf run 10×) <= 602.
+/// == 10, executed 228 machine insns (whole call tree, leaf run 10×) <= 547.
 #[test]
 fn direct_call_inside_proven_loop_counts_callee_per_trip() {
     let wat = r#"
@@ -406,7 +432,7 @@ fn direct_call_inside_proven_loop_counts_callee_per_trip() {
         .get("cycles")
         .and_then(Value::as_u64)
         .unwrap();
-    assert_eq!(leaf, 19, "leaf body pins at 19");
+    assert_eq!(leaf, 14, "leaf body pins at 14");
     let f = func(&report, "loopcaller");
     assert_eq!(
         f.get("status").and_then(Value::as_str),
@@ -982,9 +1008,9 @@ fn m4f_sidecar_equals_m4_sidecar_for_integer_code_1829() {
     }
     // The pinned literals of the M4 gate hold on the M4F unchanged.
     let report = compile_wcet(fixtures[0], "cortex-m4f");
-    assert_bounded(&report, "add3", 19);
+    assert_bounded(&report, "add3", 15);
     let report = compile_wcet(fixtures[1], "cortex-m4f");
-    assert_bounded(&report, "root", 136);
+    assert_bounded(&report, "root", 126);
     let report = compile_wcet(fixtures[2], "cortex-m4f");
     assert_bounded(&report, "sum10", 349);
 }

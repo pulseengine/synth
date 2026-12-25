@@ -82,9 +82,9 @@ Rules below are the lowerings the analysed backends ship. Each row cites a
 **symbol** (function, type or match arm) and its file — never a line number,
 which went stale on every refactor (#1288). The shapes quoted were re-measured
 by disassembling output of the v0.68 compiler. The ARM rows cover both shipped
-ARM selectors: the direct selector (`select_with_stack`, forced by
+ARM selectors: the direct selector (`select_with_stack`, the default, forced by
 `--relocatable`) calls the `generate_*_with_bounds_check` helpers, and the
-optimized path (`OptimizerBridge`) calls the same `software_bounds_guard`
+optimizing path (`OptimizerBridge`, only with `--optimize`) calls the same `software_bounds_guard`
 through `push_software_bounds_guard`.
 
 | # | Rule / Lowering | Speculative-sensitive op | Decision | Mitigation in place / TODO | Rationale |

@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-FIXEDREGS
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a register with a fixed meaning is not used for another value"
+    description: >
+      The optimized ARM path shall not write a register that has a fixed meaning in the function: the memory size, the memory base or the globals base. When it would, the function shall go to the direct selector.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "the constant path could hand such a register out"
+      done-when: >
+        manual:2027-03-31 an access outside linear memory traps under software bounds with many constants live.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        a_bounds_check_keeps_its_memory_size runs the functions on kiln and, as the emitted code, under
+        unicorn: in self-contained images.

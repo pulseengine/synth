@@ -12,11 +12,11 @@
 //! not duplicated here).
 //!
 //! Pinned rows (per-function `.text`, sorted symbol-address deltas):
-//!   * gust_mix clamp shape, default path        — 84 B
+//!   * gust_mix clamp shape, `--optimize`        — 84 B
 //!   * gust_mix clamp, SYNTH_FACT_SPEC + premise — 14 B (verify feature only:
 //!     the fact-spec pass needs the ordeal solver; cfg-gated below, exercised
 //!     by the fact-spec CI job via `--features verify`)
-//!   * flat_flight (loom-dissolved), default     — 384 B (was 458; #846
+//!   * flat_flight (loom-dissolved), `--optimize` — 384 B (was 458; #846
 //!     shift-mask default-on, execution-verified 24/24)
 //!   * falcon_axis f32 (cortex-m4f, VFP)         — 72 B
 //!
@@ -51,7 +51,7 @@ fn wat_fixture(rel: &str) -> Vec<u8> {
         .into_owned()
 }
 
-/// Compile on the shipped default (optimized) path and return per-function
+/// Compile on the optimizing path (`--optimize`, off by default) and return per-function
 /// `.text` sizes by symbol name — sorted-address deltas (next symbol /
 /// section end), the same symtab method as `size_attribution_390.rs`.
 fn per_function_sizes(wasm: &[u8], tag: &str, target: &str, fact_spec: bool) -> Vec<(String, u64)> {
@@ -66,6 +66,7 @@ fn per_function_sizes(wasm: &[u8], tag: &str, target: &str, fact_spec: bool) -> 
     let mut cmd = Command::new(synth());
     cmd.args([
         "compile",
+        "--optimize",
         input.to_str().unwrap(),
         "-o",
         elf.to_str().unwrap(),

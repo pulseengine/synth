@@ -50,6 +50,7 @@ fn per_function_sizes() -> BTreeMap<String, u64> {
     let mut cmd = Command::new(synth());
     cmd.args([
         "compile",
+        "--optimize",
         fixture().to_str().unwrap(),
         "-o",
         elf.to_str().unwrap(),

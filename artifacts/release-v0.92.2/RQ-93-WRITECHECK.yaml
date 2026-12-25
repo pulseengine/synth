@@ -1,0 +1,29 @@
+artifacts:
+  - id: RQ-93-WRITECHECK
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "the direct selector refuses a function that overwrites a value still needed"
+    description: >
+      After each wasm operation the direct selector shall compare the instructions it emitted with the operand stack. When one of them writes a register or a frame slot of an entry that a later operation reads, and that entry is not at its place unchanged on every way through these instructions, the selector shall refuse the function with a message that names the instruction. The same shall hold for a local's register on every compile, without a switch.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "each place that writes a register had to know by itself which values wait, and five of them did not"
+      done-when: >
+        manual:2027-03-31 with any single repair of the direct selector taken out, the check refuses the function or the function agrees with the reference.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        The unit tests of crates/synth-synthesis/src/instruction_selector/write_check.rs give the check code
+        that keeps, moves and overwrites a waiting value, in registers and in the frame, and code where a
+        branch skips one step of a move. crates/synth-oracle/tests/value_homes_oracle.rs
+        runs the compiled functions.

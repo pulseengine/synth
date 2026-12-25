@@ -33,7 +33,8 @@ LEGS (each case runs on the legs its shape reaches):
   m4, m3        self-contained Thumb image, booted through its Reset_Handler
                 (the boot sweep's Image), optimized path
   m4-noopt      the same with --no-optimize (direct selector: the fallback target)
-  r5            self-contained A32 image (optimized path), entered at the symbol
+  r5            self-contained A32 image (direct selector since RQ-93-OPTOFF),
+                entered at the symbol
   m4-rel, r5-rel, m4-rel-fn   --relocatable objects (direct selector), linked
                 with arm-none-eabi-ld; m4-rel-fn is --func-name
   m4f-rel       relocatable cortex-m4f, for the f32 multi-result call
@@ -78,8 +79,8 @@ boot = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(boot)
 
 LEGS = {
-    "m4": (["--target", "cortex-m4", "--all-exports"], "image"),
-    "m3": (["--target", "cortex-m3", "--all-exports"], "image"),
+    "m4": (["--target", "cortex-m4", "--all-exports", "--optimize"], "image"),
+    "m3": (["--target", "cortex-m3", "--all-exports", "--optimize"], "image"),
     "m4-noopt": (["--target", "cortex-m4", "--all-exports", "--no-optimize"], "image"),
     "r5": (["-b", "arm", "--target", "cortex-r5", "--all-exports"], "a32-image"),
     "m4-rel": (["--target", "cortex-m4", "--relocatable", "--all-exports"], "rel"),

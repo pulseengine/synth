@@ -122,6 +122,8 @@ type Mask = u32;
 
 #[derive(Default)]
 struct Graph {
+    /// See [`Provenance::analyze_locals`].
+    versions: bool,
     /// `preds[v]` = every node whose value flows into `v`.
     preds: Vec<Vec<Node>>,
     /// Direct address uses.
@@ -177,6 +179,10 @@ struct M0Facts {
     zero_inits: Vec<(u32, u32, Node)>,
     /// Every comparison `(function, op, lhs, rhs)`.
     compares: Vec<(u32, usize, Node, Node)>,
+    /// Operands no address belongs in: of a mask, shift, multiplication or
+    /// other arithmetic except add/sub, of `memory.grow`, a jump-table index,
+    /// a bulk length or fill value. `(function, op, operand)`.
+    numbers: Vec<(u32, usize, Node)>,
     /// `i64.extend_i32_{s,u}` results and their operand, so a comparison of
     /// an extended end pointer is seen (R1 boundary rule).
     extends: HashMap<Node, Node>,
@@ -329,6 +335,8 @@ impl Graph {
 /// The analysis result.
 pub struct Provenance {
     graph: Graph,
+    /// The same module with a value per assignment of a local.
+    versioned: Option<Box<Provenance>>,
 }
 
 /// Where a value may be dereferenced.
@@ -354,11 +362,84 @@ struct Frame {
     params: Vec<Node>,
     results: Vec<Node>,
     unreachable: bool,
+    /// Locals set since this frame opened (nested frames included).
+    set: std::collections::BTreeSet<u32>,
+}
+
+/// The value each local holds at the current op, for [`Graph::versions`].
+/// `Graph::local` is then the value at the function's entry.
+struct LocalVersions {
+    now: HashMap<u32, Node>,
+    /// Every value the local ever holds: what a read sees after a join.
+    any: HashMap<u32, Node>,
+}
+
+impl LocalVersions {
+    fn get(&self, g: &mut Graph, f: u32, l: u32) -> Node {
+        self.now.get(&l).copied().unwrap_or_else(|| g.local(f, l))
+    }
+    fn any(&mut self, g: &mut Graph, f: u32, l: u32) -> Node {
+        *self.any.entry(l).or_insert_with(|| {
+            let entry = g.local(f, l);
+            let n = g.fresh();
+            g.flow(entry, n);
+            n
+        })
+    }
+    /// Returns the node a read directly after the assignment sees.
+    fn set(&mut self, g: &mut Graph, f: u32, l: u32, v: Node) -> Node {
+        let n = g.fresh();
+        g.flow(v, n);
+        let any = self.any(g, f, l);
+        g.flow(n, any);
+        self.now.insert(l, n);
+        n
+    }
+    /// Paths with different values of these locals meet here.
+    fn join(&mut self, g: &mut Graph, f: u32, locals: impl IntoIterator<Item = u32>) {
+        for l in locals {
+            let any = self.any(g, f, l);
+            self.now.insert(l, any);
+        }
+    }
+}
+
+/// The locals set inside the construct that opens at `ops[at]`.
+fn locals_set_in(ops: &[WasmOp], at: usize) -> std::collections::BTreeSet<u32> {
+    let mut depth = 0u32;
+    let mut set = std::collections::BTreeSet::new();
+    for op in &ops[at..] {
+        match op {
+            WasmOp::Block | WasmOp::Loop | WasmOp::If => depth += 1,
+            WasmOp::End => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            WasmOp::LocalSet(l) | WasmOp::LocalTee(l) => {
+                set.insert(*l);
+            }
+            _ => {}
+        }
+    }
+    set
 }
 
 impl Provenance {
     pub fn analyze(m: &NpaModule) -> Result<Provenance, String> {
-        let mut g = Graph::default();
+        let mut p = Self::analyze_locals(m, false)?;
+        p.versioned = Some(Box::new(Self::analyze_locals(m, true)?));
+        Ok(p)
+    }
+
+    /// `versions`: every assignment of a local is a value of its own, joined
+    /// where control flow joins, instead of one value per local.
+    fn analyze_locals(m: &NpaModule, versions: bool) -> Result<Provenance, String> {
+        let mut g = Graph {
+            versions,
+            ..Graph::default()
+        };
         let analyzed: std::collections::HashSet<u32> = m.funcs.iter().map(|f| f.index).collect();
         for f in &m.funcs {
             walk(&mut g, m, &analyzed, f).map_err(|e| format!("function {}: {e}", f.index))?;
@@ -416,7 +497,10 @@ impl Provenance {
             g.m0.realloc_old_ptr.extend(add);
         }
         g.propagate();
-        Ok(Provenance { graph: g })
+        Ok(Provenance {
+            graph: g,
+            versioned: None,
+        })
     }
 
     /// Reach of the `i32.const` at `(func, op)`, with its value.
@@ -533,7 +617,12 @@ fn walk(
         params: Vec::new(),
         results: fn_results.clone(),
         unreachable: false,
+        set: Default::default(),
     }];
+    let mut versions = g.versions.then(|| LocalVersions {
+        now: HashMap::new(),
+        any: HashMap::new(),
+    });
     let mut ordinal = 0usize;
     // RQ-91-NPAMODEL: a non-parameter local holds 0 until set. Its first
     // occurrence being a set at block depth 0 proves the set precedes every
@@ -672,7 +761,13 @@ fn walk(
                     params,
                     results,
                     unreachable: false,
+                    set: Default::default(),
                 });
+                if let Some(v) = &mut versions
+                    && matches!(inner, Loop)
+                {
+                    v.join(g, fi, locals_set_in(f.ops, i));
+                }
             }
             Else => {
                 let n = frames.last().map(|fr| fr.results.len()).unwrap_or(0);
@@ -687,6 +782,9 @@ fn walk(
                 stack.extend(fr.params.iter().copied());
                 fr.unreachable = false;
                 fr.saw_else = true;
+                if let Some(v) = &mut versions {
+                    v.join(g, fi, fr.set.iter().copied());
+                }
             }
             End => {
                 let n = frames.last().map(|fr| fr.results.len()).unwrap_or(0);
@@ -703,6 +801,12 @@ fn walk(
                     }
                 }
                 stack.truncate(fr.height);
+                if let Some(v) = &mut versions {
+                    v.join(g, fi, fr.set.iter().copied());
+                }
+                if let Some(outer) = frames.last_mut() {
+                    outer.set.extend(fr.set.iter().copied());
+                }
                 if frames.is_empty() {
                     // The function body's own `end`.
                     if i + 1 != f.ops.len() {
@@ -726,6 +830,7 @@ fn walk(
             BrTable { targets, default } => {
                 let c = pop(g, &mut stack, &frames, i)?;
                 g.observe(c);
+                g.m0.numbers.push((fi, i, c));
                 for l in targets.iter().chain(std::iter::once(default)) {
                     label_flow(g, &stack, &frames, *l, i)?;
                 }
@@ -794,6 +899,7 @@ fn walk(
                 g.m0.indirect_callers.insert(fi);
                 let ti = pop(g, &mut stack, &frames, i)?; // table index (a scalar)
                 g.observe(ti);
+                g.m0.numbers.push((fi, i, ti));
                 let argc = *m
                     .type_arg_counts
                     .get(*type_index as usize)
@@ -832,19 +938,28 @@ fn walk(
                 stack.extend(results);
             }
             LocalGet(l) => {
-                let n = g.local(fi, *l);
+                let n = match &versions {
+                    Some(v) => v.get(g, fi, *l),
+                    None => g.local(fi, *l),
+                };
                 stack.push(n);
             }
-            LocalSet(l) => {
+            LocalSet(l) | LocalTee(l) => {
                 let v = pop(g, &mut stack, &frames, i)?;
-                let n = g.local(fi, *l);
-                g.flow(v, n);
-            }
-            LocalTee(l) => {
-                let v = pop(g, &mut stack, &frames, i)?;
-                let n = g.local(fi, *l);
-                g.flow(v, n);
-                stack.push(n);
+                if let Some(fr) = frames.last_mut() {
+                    fr.set.insert(*l);
+                }
+                let n = match &mut versions {
+                    Some(vs) => vs.set(g, fi, *l, v),
+                    None => {
+                        let n = g.local(fi, *l);
+                        g.flow(v, n);
+                        n
+                    }
+                };
+                if matches!(inner, LocalTee(_)) {
+                    stack.push(n);
+                }
             }
             GlobalGet(x) => {
                 let n = g.global(*x);
@@ -993,6 +1108,10 @@ fn walk(
                 g.address(dst, 0)?;
                 let content = g.mem(0);
                 let copy = matches!(inner, MemoryCopy);
+                g.m0.numbers.push((fi, i, len));
+                if !copy {
+                    g.m0.numbers.push((fi, i, src_or_val));
+                }
                 g.m0.accesses.push(M0Access {
                     func: fi,
                     op: i,
@@ -1035,6 +1154,7 @@ fn walk(
             MemoryGrow(_) => {
                 let a = pop(g, &mut stack, &frames, i)?;
                 g.observe(a);
+                g.m0.numbers.push((fi, i, a));
                 let n = g.fresh();
                 g.m0.opaque.insert(n);
                 stack.push(n);
@@ -1078,8 +1198,31 @@ fn walk(
                 if !add {
                     // Consumed as a scalar (an operand of arithmetic other
                     // than add/sub, a conversion, `eqz` …).
+                    // `eqz` and the value-preserving conversions say nothing
+                    // about whether the operand is an address.
+                    // An address stored byte by byte (gale's gust_kernel): a
+                    // constant shifted by a constant, stored at once. A
+                    // compiler has folded that shift for a number.
+                    let byte_split = matches!(other, I32ShrU)
+                        && i >= 2
+                        && matches!(
+                            f.ops[i - 2..].get(..4),
+                            Some([
+                                I32Const(_),
+                                I32Const(8 | 16 | 24),
+                                _,
+                                I32Store8 { .. } | I32Store16 { .. }
+                            ])
+                        );
+                    let number = !matches!(
+                        other,
+                        I32Eqz | I64Eqz | I64ExtendI32U | I64ExtendI32S | I32WrapI64 | I64Add
+                    ) && !byte_split;
                     for &v in &ins {
                         g.observe(v);
+                        if number {
+                            g.m0.numbers.push((fi, i, v));
+                        }
                     }
                 }
                 for _ in 0..pushes {
@@ -1618,6 +1761,18 @@ impl Provenance {
     ///   memory-0 address here is native, so a module with any memory-0
     ///   access is refused: `npa-software-bounds` (#1661).
     pub fn memory0_plan(&self, inp: &Memory0Inputs) -> Result<Memory0Plan, String> {
+        let plan = self.memory0_plan_locals(inp)?;
+        // RQ-93-NPANUMBER: a compiler puts a size and later an address into
+        // the same local, so this check needs the value of each assignment.
+        if let Some(v) = &self.versioned {
+            v.memory0_plan_locals(inp)?;
+        }
+        Ok(plan)
+    }
+
+    /// The memory-0 decisions; for the graph with a value per assignment only
+    /// the check for numbers in the stack-pointer window.
+    fn memory0_plan_locals(&self, inp: &Memory0Inputs) -> Result<Memory0Plan, String> {
         let g = &self.graph;
         let f = &g.m0;
         let n = g.preds.len();
@@ -2055,6 +2210,98 @@ impl Provenance {
             if !grew {
                 break;
             }
+        }
+        // ---- a number inside the stack-pointer window (RQ-93-NPANUMBER) ----
+        // The selector relocates every constant of that window wherever it
+        // appears. Refuse one that is used as a number: where no address
+        // belongs, or compared with a value that does not come from an address.
+        // Only a function that goes into the object counts.
+        if g.versions {
+            if let Some(sp) = sp_init {
+                let in_object = |fi: u32| inp.func_ops.contains_key(&fi);
+                let by_node: HashMap<Node, (u32, usize, u32)> = g
+                    .consts
+                    .iter()
+                    .filter(|((fi, _), (c, nd))| {
+                        in_spz(*c as u32) && !raw_nodes.contains(nd) && in_object(*fi)
+                    })
+                    .map(|(&(fi, o), &(c, nd))| (nd, (fi, o, c as u32)))
+                    .collect();
+                // The window constants a value may BE: through locals, block and
+                // call results and extensions, not through arithmetic or memory.
+                let may_be = |v: Node| -> Vec<(Node, (u32, usize, u32))> {
+                    let mut seen = std::collections::HashSet::new();
+                    let mut work = vec![v];
+                    let mut out = Vec::new();
+                    while let Some(v) = work.pop() {
+                        if !seen.insert(v) {
+                            continue;
+                        }
+                        if let Some(&c) = by_node.get(&v) {
+                            out.push((v, c));
+                        } else if let Some(&x) = f.extends.get(&v) {
+                            work.push(x);
+                        } else if !f.opaque.contains(&v)
+                            && !binop_of.contains_key(&v)
+                            && !loads.contains_key(&v)
+                            && !global_nodes.contains_key(&v)
+                        {
+                            work.extend(f.fpreds[v].iter().copied());
+                        }
+                    }
+                    out
+                };
+                let from_address = |v: Node| {
+                    let v = f.extends.get(&v).copied().unwrap_or(v);
+                    let s = &sum[v];
+                    s.dynamic & DYN_SP != 0
+                        || !s.spz.is_empty()
+                        || s.spz_many
+                        || !s.sites.is_empty()
+                        || s.many_sites
+                };
+                let mut bad: Vec<(u32, usize, u32, &str)> = Vec::new();
+                for &(fi, op, v) in f.numbers.iter().filter(|u| in_object(u.0)) {
+                    for (nd, (_, _, c)) in may_be(v) {
+                        if nd == v || g.taint[nd] & 1 == 0 {
+                            bad.push((fi, op, c, "where a number is expected"));
+                        }
+                    }
+                }
+                for &(fi, op, a, b) in f.compares.iter().filter(|u| in_object(u.0)) {
+                    for (x, y) in [(a, b), (b, a)] {
+                        if !from_address(y) {
+                            for (_, (_, _, c)) in may_be(x) {
+                                bad.push((
+                                    fi,
+                                    op,
+                                    c,
+                                    "in a comparison with a value that synth cannot trace to an address",
+                                ));
+                            }
+                        }
+                    }
+                }
+                bad.sort_unstable();
+                bad.dedup();
+                if let Some(&(fi, op, c, how)) = bad.first() {
+                    return Err(format!(
+                        "npa-number-in-window: --native-pointer-abi refused for the whole module. \
+                         Function '{}' (wasm function index {fi}) uses the constant {c} at op {op} \
+                         {how} ({} such uses in the module). In this mode every i32 constant from \
+                         the stack pointer's start value ({sp}) up to the size of memory 0 ({}) \
+                         becomes an address. Here synth cannot show that it is one; a number \
+                         would be wrong. No object is written. Compile without \
+                         --native-pointer-abi. If it is a number, a value below {sp}, or from {} \
+                         on, is accepted too.",
+                        name(fi),
+                        bad.len(),
+                        inp.memory0_bytes,
+                        inp.memory0_bytes
+                    ));
+                }
+            }
+            return Ok(Memory0Plan::default());
         }
         // ---- observed-as-scalar (backward over the directed flows) --------
         // A value that leaves the module (an export result, an import

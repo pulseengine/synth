@@ -19,6 +19,8 @@ mod select_default;
 /// `arm_backend.rs` calls and `--relocatable` forces).
 /// Pure relocation out of this file — RQ-58-SPLIT, #242.
 mod select_with_stack;
+mod write_check;
+pub use write_check::WAITING_VALUE_WRITTEN;
 
 /// #369 ph3: (has_float_params, returns_float, per-arg VFP homes) for a callee.
 type FloatSig = (bool, bool, Vec<(u32, VfpReg)>);
@@ -253,6 +255,21 @@ fn aapcs_param_layout(
         }
     }
     AapcsParamLayout { regs, stack }
+}
+
+/// The bytes a caller passes on the stack for these parameters.
+pub fn incoming_stack_bytes(
+    num_params: u32,
+    params_i64: &[bool],
+    params_f32: &[bool],
+    params_f64_vfp: &[bool],
+) -> i64 {
+    aapcs_param_layout(num_params, params_i64, params_f32, params_f64_vfp)
+        .stack
+        .values()
+        .map(|&(at, wide)| i64::from(at) + if wide { 8 } else { 4 })
+        .max()
+        .unwrap_or(0)
 }
 
 /// GI-FPU-002 phase 3 (#369): AAPCS-VFP argument-register assignment for the
@@ -509,6 +526,64 @@ struct BlockLabel {
     /// #1215: some `br`/`br_if`/`br_table` targets this construct's join, so
     /// its `end` is reachable even when its fall-through is not.
     branched: bool,
+    /// RQ-93-JOINSTATE: `stack[..entry_height]` as it stood when the construct
+    /// opened: where each value waiting beneath it lives.
+    entry_prefix: Vec<StackVal>,
+    /// RQ-93-JOINSTATE: code inside this construct moved one of those values
+    /// (a spill, a copy). The move runs on the path that contains it only.
+    prefix_moved: bool,
+}
+
+/// RQ-93-JOINSTATE: mark every open construct whose waiting values are no longer
+/// where they were when it opened. Called before each op, so a move made by any
+/// op is seen before the construct can close.
+///
+/// Code after an unconditional transfer runs on no path. There the live prefix
+/// recorded at the transfer (`dead_prefix`) stands for the operand stack.
+fn mark_moved_prefixes(block_labels: &mut [BlockLabel], stack: &[StackVal]) {
+    let Some(innermost) = block_labels.last() else {
+        return;
+    };
+    let live = match innermost.dead_prefix.clone() {
+        Some(prefix) => prefix,
+        None => stack[..innermost.entry_height.min(stack.len())].to_vec(),
+    };
+    for bl in block_labels.iter_mut() {
+        bl.prefix_moved |= !live.starts_with(&bl.entry_prefix);
+    }
+}
+
+/// RQ-93-JOINSTATE: the marker of [`check_join_state`]'s refusal.
+pub const JOIN_STATE_MOVED: &str = "a value waiting beneath a block was moved inside it";
+
+/// RQ-93-JOINSTATE: refuse to close a construct that more than one path leaves
+/// or re-enters when a value waiting beneath it moved inside it. The simulated
+/// stack describes the path with the move; on the others (the arm not taken, a
+/// branch past the move, the next loop iteration) the value is not there.
+///
+/// A `block` no branch targets, and a `loop` no branch re-enters, run straight
+/// through, so a move inside them is on every path.
+fn check_join_state(bl: &BlockLabel) -> Result<()> {
+    if bl.prefix_moved && (bl.is_if || bl.branched) {
+        return Err(synth_core::Error::synthesis(format!(
+            "{JOIN_STATE_MOVED} (RQ-93-JOINSTATE): the paths that meet at its \
+             end would disagree about where the value is"
+        )));
+    }
+    Ok(())
+}
+
+/// The registers the open constructs' branches write: each block's result
+/// register and each loop's parameter registers.
+fn branch_target_regs(block_labels: &[BlockLabel]) -> Vec<Reg> {
+    block_labels
+        .iter()
+        .flat_map(|bl| {
+            bl.result_reg
+                .into_iter()
+                .chain(bl.param_regs.iter().copied())
+        })
+        .collect()
 }
 
 /// #509: at a `br`/`br_if`/`br_table` edge, land the carried value in the
@@ -575,6 +650,23 @@ fn edge_value_move(
                 )));
             }
             let base = stack.len() - n;
+            // RQ-93-BACKEDGE: these moves run before the branch is decided, so
+            // on the path that stays in the loop they must not overwrite a
+            // value that waits in a header register. Copy it out first.
+            for (i, &dst) in param_regs.iter().enumerate() {
+                if !matches!(stack[base + i], StackVal::Reg { reg, .. } if reg == dst) {
+                    snapshot_home_reg_aliases(
+                        dst,
+                        None,
+                        stack,
+                        next_temp,
+                        instructions,
+                        spill,
+                        reserved,
+                        line,
+                    )?;
+                }
+            }
             let mut moves: Vec<(Reg, Reg)> = Vec::new();
             for (i, &dst) in param_regs.iter().enumerate() {
                 let StackVal::Reg { reg, is_i64: false } = stack[base + i] else {
@@ -790,11 +882,8 @@ struct SpillState {
     vfp_frame_home_locals: bool,
     /// Whether `compute_local_layout` actually reserved the spill area this
     /// state hands slots out of (`has_i64 || force_spill_area`). When it did
-    /// NOT (an i32-only first pass), `base` is just the end of the frame and
-    /// any slot handed out would alias the #204 param-backing slots — callers
-    /// that can need a slot outside the i64 paths (the #326 arg-cycle
-    /// resolver) must check this and fail with the ladder-recoverable
-    /// exhaustion `Err` instead.
+    /// NOT, `base` is just the end of the frame and a slot would lie on other
+    /// data; [`SpillState::slot`] then refuses, and the retry reserves the area.
     area_reserved: bool,
     /// RQ-91-M0I32 (#1301): registers the temp and pair allocators must never
     /// hand out. Empty everywhere but ARMv6-M, where R7 is the lowering's
@@ -833,6 +922,21 @@ impl SpillState {
             op_popped: (usize::MAX, Vec::new()),
         }
     }
+    /// A free slot of the reserved area, as its byte offset from SP. Every
+    /// caller goes through here (RQ-93-SPILLAREA): without an area the
+    /// function takes the retry that reserves one (the text is matched there),
+    /// with a full one it fails with `full`.
+    fn slot(&mut self, user: &str, full: &str) -> Result<i32> {
+        if !self.area_reserved {
+            return Err(synth_core::Error::synthesis(format!(
+                "register exhaustion: all allocatable registers are live on the stack — \
+                 {user} needs a spill slot but no spill area is reserved"
+            )));
+        }
+        self.alloc()
+            .ok_or_else(|| synth_core::Error::synthesis(full.to_string()))
+    }
+
     /// Reserve a free slot, returning its byte offset from SP.
     fn alloc(&mut self) -> Option<i32> {
         let i = self.used.iter().position(|&u| !u)?;
@@ -1023,6 +1127,26 @@ fn magicu(d: u32) -> (u32, u32, bool) {
     (q2.wrapping_add(1), p - 32, a)
 }
 
+/// RQ-93-ENDRESULT: whether a load may write its result straight into R0, the
+/// return register. At the function's end nothing else is read any more. An
+/// `end` that closes a `block`, `loop` or `if` is followed by code that may
+/// still read a parameter homed in R0, a reserved result register or a waiting
+/// value, so there R0 must be free (`reserved` and `stack` name what is not).
+fn load_result_goes_in_r0(
+    wasm_ops: &[WasmOp],
+    idx: usize,
+    reserved: &[Reg],
+    stack: &[StackVal],
+) -> bool {
+    let last = wasm_ops.len() - 1;
+    if idx == last || (idx + 1 == last && matches!(wasm_ops[last], WasmOp::End)) {
+        return true;
+    }
+    matches!(wasm_ops[idx + 1], WasmOp::End)
+        && !reserved.contains(&Reg::R0)
+        && !stack_live_regs(stack).contains(&Reg::R0)
+}
+
 fn stack_live_regs(stack: &[StackVal]) -> Vec<Reg> {
     let mut live: Vec<Reg> = Vec::with_capacity(stack.len() * 2);
     for v in stack {
@@ -1211,6 +1335,21 @@ fn alloc_temp_or_spill(
     }
 }
 
+/// RQ-93-JOINSTATE: store every register-resident integer entry of `waiting`
+/// in the frame, on the one path that leads into the construct about to open.
+/// Float entries stay where they are: the float side never moves an entry
+/// pushed before a branch (`vfp_cf_floor`), and [`check_join_state`] refuses
+/// if one moves anyway.
+fn settle_waiting_values(
+    waiting: &mut [StackVal],
+    instructions: &mut Vec<ArmInstruction>,
+    spill: &mut SpillState,
+    line: usize,
+) -> Result<()> {
+    while spill_deepest_reg(waiting, instructions, spill, line)? {}
+    Ok(())
+}
+
 /// Spill the DEEPEST register-resident stack entry to a fresh frame slot (#171),
 /// freeing its register pair. Emits `STR lo,[sp,slot]; STR hi,[sp,slot+4]` and
 /// rewrites the entry to [`StackVal::Spilled`]. Returns `Ok(true)` on success,
@@ -1229,13 +1368,11 @@ fn spill_deepest_reg(
     let StackVal::Reg { reg: lo, is_i64 } = stack[pos] else {
         return Ok(false);
     };
-    let slot = spill.alloc().ok_or_else(|| {
-        synth_core::Error::synthesis(
-            "register exhaustion: i64 spill-slot pool exhausted — function too \
-             complex for current register allocator"
-                .to_string(),
-        )
-    })?;
+    let slot = spill.slot(
+        "a waiting value",
+        "register exhaustion: i64 spill-slot pool exhausted — function too \
+         complex for current register allocator",
+    )?;
     // i32: store the single register (4 bytes). i64: store lo + hi (8 bytes).
     instructions.push(ArmInstruction {
         op: ArmOp::Str {
@@ -1371,29 +1508,33 @@ fn snapshot_home_reg_aliases(
     Ok(())
 }
 
-/// Reconcile one if-result position between the two arms (#313): make the
-/// else-arm's result register(s) hold the SAME value the then-arm's do, by
-/// emitting `MOV R_then, R_else` (i64: lo and hi) on the ELSE path when the two
+/// Reconcile the results of an `if` between its two arms (#313): make the
+/// else-arm's result registers hold the SAME values the then-arm's do, by
+/// emitting `MOV R_then, R_else` (i64: lo and hi) on the ELSE path wherever the
 /// arms chose different registers. Emitting NOTHING when they match is what
 /// keeps register-symmetric / control-flow-only if/else byte-identical.
 ///
-/// The merged value lives in the then-arm's register afterwards (the caller
-/// pushes the then-result back onto the vstack). These movs are placed between
+/// The merged values live in the then-arm's registers afterwards (the caller
+/// pushes the then-results back onto the vstack). These movs are placed between
 /// the else-arm body and `end_label`; the then-path branches over them.
+///
+/// RQ-93-PAIRMOVE: all halves of all results move as ONE parallel move, see
+/// [`order_parallel_moves`].
 ///
 /// A spilled result on either side only arises under register-exhaustion
 /// spilling (the retry pass, `spill_on_exhaustion`). Rather than risk a
 /// mis-reconciliation there, return the honest exhaustion `Err` — the same
 /// recoverable signal the rest of the allocator uses — so the function is
 /// retried/skipped, never miscompiled.
-fn reconcile_if_result(
-    then_v: &StackVal,
-    else_v: &StackVal,
+fn reconcile_if_results(
+    then_results: &[StackVal],
+    else_results: &[StackVal],
     instructions: &mut Vec<ArmInstruction>,
     line: usize,
 ) -> Result<()> {
-    match (then_v, else_v) {
-        (
+    let mut moves: Vec<(Reg, Reg)> = Vec::new();
+    for pair in then_results.iter().zip(else_results) {
+        let (
             StackVal::Reg {
                 reg: then_lo,
                 is_i64: then_i64,
@@ -1402,44 +1543,66 @@ fn reconcile_if_result(
                 reg: else_lo,
                 is_i64: else_i64,
             },
-        ) => {
-            // Both arms must agree on width for a well-typed if-result.
-            if then_i64 != else_i64 {
-                return Err(synth_core::Error::synthesis(
-                    "if/else result width mismatch between arms (#313)".to_string(),
-                ));
-            }
-            if then_lo != else_lo {
-                instructions.push(ArmInstruction {
-                    op: ArmOp::Mov {
-                        rd: *then_lo,
-                        op2: Operand2::Reg(*else_lo),
-                    },
-                    source_line: Some(line),
-                });
-            }
-            if *then_i64 {
-                let then_hi = i64_pair_hi(*then_lo)?;
-                let else_hi = i64_pair_hi(*else_lo)?;
-                if then_hi != else_hi {
-                    instructions.push(ArmInstruction {
-                        op: ArmOp::Mov {
-                            rd: then_hi,
-                            op2: Operand2::Reg(else_hi),
-                        },
-                        source_line: Some(line),
-                    });
-                }
-            }
-            Ok(())
+        ) = pair
+        else {
+            return Err(synth_core::Error::synthesis(
+                "if/else result reconciliation with a spilled arm result is not \
+                 supported by the current register allocator (#313) — function too \
+                 complex; retried/skipped rather than miscompiled"
+                    .to_string(),
+            ));
+        };
+        // Both arms must agree on width for a well-typed if-result.
+        if then_i64 != else_i64 {
+            return Err(synth_core::Error::synthesis(
+                "if/else result width mismatch between arms (#313)".to_string(),
+            ));
         }
-        _ => Err(synth_core::Error::synthesis(
-            "if/else result reconciliation with a spilled arm result is not \
-             supported by the current register allocator (#313) — function too \
-             complex; retried/skipped rather than miscompiled"
-                .to_string(),
-        )),
+        moves.push((*then_lo, *else_lo));
+        if *then_i64 {
+            moves.push((i64_pair_hi(*then_lo)?, i64_pair_hi(*else_lo)?));
+        }
     }
+    for (rd, rs) in order_parallel_moves(moves)? {
+        instructions.push(ArmInstruction {
+            op: ArmOp::Mov {
+                rd,
+                op2: Operand2::Reg(rs),
+            },
+            source_line: Some(line),
+        });
+    }
+    Ok(())
+}
+
+/// RQ-93-PAIRMOVE: put the `(destination, source)` moves of one parallel move
+/// into an order in which no move overwrites a register a later one reads. A
+/// move onto itself emits nothing, but its register still counts as read. The
+/// given order is kept where it is safe. A cycle needs a scratch register, and
+/// two values cannot share one destination: both are refused.
+fn order_parallel_moves(mut pending: Vec<(Reg, Reg)>) -> Result<Vec<(Reg, Reg)>> {
+    let refuse = || {
+        synth_core::Error::synthesis(
+            "the results of an if/else would have to swap or share registers \
+             between its arms (RQ-93-PAIRMOVE) — declined rather than clobbered; \
+             storing the results in locals inside the arms avoids it"
+                .to_string(),
+        )
+    };
+    let shares = |&(rd, rs): &(Reg, Reg)| pending.iter().any(|&(d, s)| d == rd && s != rs);
+    if pending.iter().any(shares) {
+        return Err(refuse());
+    }
+    let mut ordered = Vec::with_capacity(pending.len());
+    while pending.iter().any(|(rd, rs)| rd != rs) {
+        let safe = (0..pending.len()).find(|&k| {
+            let (rd, rs) = pending[k];
+            let read_later = |(i, &(_, src)): (usize, &(Reg, Reg))| i != k && src == rd;
+            rd != rs && !pending.iter().enumerate().any(read_later)
+        });
+        ordered.push(pending.remove(safe.ok_or_else(refuse)?));
+    }
+    Ok(ordered)
 }
 
 /// RQ-64-MVLOWER (#1093): reconcile an ELSE-LESS parameter-taking `if`'s
@@ -1449,7 +1612,7 @@ fn reconcile_if_result(
 /// code ran) — while on the true path the results are the then-arm's
 /// (`then_results`). Emits `MOV R_then_i, R_param_i` on the ELSE path only
 /// (the caller places `B end_label` before the else label), via
-/// [`reconcile_if_result`]: the #313 two-arm reconciliation with the params
+/// [`reconcile_if_results`]: the #313 two-arm reconciliation with the params
 /// standing in for the else-arm.
 ///
 /// PARALLEL-MOVE HAZARD: the movs are sequential, so a destination that is
@@ -1520,10 +1683,7 @@ fn reconcile_implicit_else(
             )));
         }
     }
-    for (t, pv) in then_results.iter().zip(params.iter()) {
-        reconcile_if_result(t, pv, instructions, line)?;
-    }
-    Ok(())
+    reconcile_if_results(then_results, params, instructions, line)
 }
 
 /// #1189 (and RQ-64-MVLOWER's implicit-else join): the join register must
@@ -2553,13 +2713,12 @@ fn compute_local_layout(
         None
     };
 
-    // #171: reserve the i64 register-pair spill area (8-byte aligned) ONLY when
-    // the function involves i64 — otherwise no i64 value is ever pushed, so
-    // `alloc_consecutive_pair` is never called and no spill can occur, and the
-    // frame stays as before (keeping i32-only functions and their tests
-    // unchanged). The op debug-name check is a robust sufficient condition that
-    // catches every i64 variant without enumerating them; it runs once per
-    // function. Slots are reused (freed on reload).
+    // #171: reserve the i64 register-pair spill area (8-byte aligned) only when
+    // the function names an i64 op, so that other frames stay as they were.
+    // This is a guess, not a proof: `global.get` of an i64 global and a
+    // `select` of doubles need register pairs without such a name
+    // (RQ-93-SPILLAREA). [`SpillState::slot`] refuses when the guess was wrong,
+    // and the retry reserves the area. Slots are reused (freed on reload).
     // VCR-RA-001 step 3b-lite (#242): the spill-on-exhaustion retry pass spills
     // i32 stack values into this same area, so it must exist even for i64-free
     // functions — `force_spill_area` is set ONLY on that retry (the function
@@ -2584,7 +2743,7 @@ fn compute_local_layout(
         offset += (i64_spill_slots as i32) * 8;
         base
     } else {
-        offset // unused: no i64 op means no spill
+        offset // no area: `SpillState::slot` hands nothing out
     };
 
     // #204: append a spill slot for every in-register param a function with a
@@ -2893,9 +3052,10 @@ pub fn infer_i64_locals(
     func_arg_counts: &[u32],
     type_arg_counts: &[u32],
 ) -> std::collections::HashSet<u32> {
-    infer_i64_locals_seeded(
+    walk_i64_locals(
         wasm_ops,
         &std::collections::HashSet::new(),
+        &[],
         func_ret_i64,
         type_ret_i64,
         func_arg_counts,
@@ -2923,7 +3083,8 @@ pub fn function_i64_locals(
     type_arg_counts: &[u32],
 ) -> std::collections::HashSet<u32> {
     let mut seed: std::collections::HashSet<u32> = std::collections::HashSet::new();
-    for (k, &wide) in params_wide.iter().take(num_params as usize).enumerate() {
+    let params = &params_wide[..params_wide.len().min(num_params as usize)];
+    for (k, &wide) in params.iter().enumerate() {
         if wide {
             seed.insert(k as u32);
         }
@@ -2933,9 +3094,10 @@ pub fn function_i64_locals(
             seed.insert(num_params + k as u32);
         }
     }
-    infer_i64_locals_seeded(
+    walk_i64_locals(
         wasm_ops,
         &seed,
+        params,
         func_ret_i64,
         type_ret_i64,
         func_arg_counts,
@@ -2943,11 +3105,13 @@ pub fn function_i64_locals(
     )
 }
 
-/// [`infer_i64_locals`] with `seed` locals known 64-bit before the walk
-/// starts (see [`function_i64_locals`], #1713).
-pub fn infer_i64_locals_seeded(
+/// The walk itself, from `seed`. A param's width is declared, so the walk may
+/// not widen it: it has no block structure, and a value left by an early
+/// `return` shifts its stack.
+fn walk_i64_locals(
     wasm_ops: &[WasmOp],
     seed: &std::collections::HashSet<u32>,
+    params_wide: &[bool],
     func_ret_i64: &[bool],
     type_ret_i64: &[bool],
     func_arg_counts: &[u32],
@@ -2956,6 +3120,7 @@ pub fn infer_i64_locals_seeded(
     use WasmOp::*;
     let mut i64_locals: std::collections::HashSet<u32> = seed.clone();
     let mut vstack: Vec<bool> = Vec::new(); // true = i64
+    let may_widen = |idx: &u32| params_wide.get(*idx as usize) != Some(&false);
 
     let is_i64_producer = |op: &WasmOp| -> bool {
         // #1622: a memory-k load is the wrapped op's width — unwrapped, an
@@ -3027,12 +3192,12 @@ pub fn infer_i64_locals_seeded(
                     vstack.push(is_i64);
                 }
                 LocalSet(idx) => {
-                    if let Some(true) = vstack.pop() {
+                    if vstack.pop() == Some(true) && may_widen(idx) {
                         i64_locals.insert(*idx);
                     }
                 }
                 LocalTee(idx) => {
-                    if let Some(&true) = vstack.last() {
+                    if vstack.last() == Some(&true) && may_widen(idx) {
                         i64_locals.insert(*idx);
                     }
                 }
@@ -3575,21 +3740,9 @@ pub const VFP_FRAME_HOME_SLOT_EXHAUSTION: &str =
 /// freed — the local's value lives there, stores at every `local.set`, loads
 /// at every `local.get`). `Err` is the ladder-recoverable grow trigger above.
 fn alloc_vfp_local_frame_slot(spill: &mut SpillState, is_double: bool) -> Result<i32> {
-    // RQ-89-BRF32 (#1614): an UNRESERVED pool is not in the frame — its slot 0
-    // was the saved R4, or a #204 param-backing slot when the function calls.
-    // The #1318 f32 branch rendezvous reaches here on the base path. Same
-    // ladder-recoverable Err as the #326 resolver (SUBSTRING IS CONTROL FLOW:
-    // the first retry rung re-runs with the pool reserved).
-    if !spill.area_reserved {
-        return Err(synth_core::Error::synthesis(
-            "register exhaustion: all allocatable registers are live on the stack — \
-             #1614: a VFP frame slot (the f32 branch rendezvous) needs the spill \
-             area but none is reserved"
-                .to_string(),
-        ));
-    }
-    let slot = spill.alloc().ok_or_else(|| {
-        synth_core::Error::synthesis(format!(
+    let slot = spill.slot(
+        "#1614: a VFP frame slot",
+        &format!(
             // RQ-77-FALCON2 (#1318): the CITATION moved from #1069 to #1426.
             // #1069 is CLOSED and titled "GI-FPU-002: three named cascade entry
             // points are the entire remaining gap…" — i.e. titled about the
@@ -3613,8 +3766,8 @@ fn alloc_vfp_local_frame_slot(spill: &mut SpillState, is_double: bool) -> Result
              only if that also fails. Analysed on the reporter's own module in \
              #1318; #1069 (closed) covered the GI-FPU-002 class that v0.76 \
              fixed, which is a different defect"
-        ))
-    })?;
+        ),
+    )?;
     vfp_check_slot_range(slot, is_double)?;
     Ok(slot)
 }
@@ -4576,13 +4729,11 @@ fn spill_deepest_vfp(
     let Some(pos) = pos else {
         return Ok(false);
     };
-    let slot = spill.alloc().ok_or_else(|| {
-        synth_core::Error::synthesis(
-            "#881: spill-slot pool exhausted while spilling the VFP register \
-             file — function too complex for current register allocator"
-                .to_string(),
-        )
-    })?;
+    let slot = spill.slot(
+        "a waiting float",
+        "#881: spill-slot pool exhausted while spilling the VFP register \
+         file — function too complex for current register allocator",
+    )?;
     match stack[pos] {
         StackVal::Float { sreg } => {
             vfp_check_slot_range(slot, false)?;
@@ -6848,6 +6999,8 @@ pub struct InstructionSelector {
     next_vfp_dreg: u8,
     /// Label counter for generating unique label names
     label_counter: u32,
+    /// RQ-93-JOINSTATE: see [`InstructionSelector::set_settle_waiting`].
+    settle_waiting: bool,
     /// VCR-RA-001 step 3b-lite (#242): spill-on-exhaustion retry mode. Default
     /// OFF — the backend sets it only for a retry after `select_with_stack`
     /// failed with the i32 register-exhaustion `Err`, so every function that
@@ -7063,6 +7216,7 @@ impl InstructionSelector {
             next_vfp_reg: 0,
             next_vfp_dreg: 0,
             label_counter: 0,
+            settle_waiting: false,
             spill_on_exhaustion: false,
             param_backing_on_exhaustion: false,
             vfp_spill_on_exhaustion: false,
@@ -7131,6 +7285,7 @@ impl InstructionSelector {
             next_vfp_reg: 0,
             next_vfp_dreg: 0,
             label_counter: 0,
+            settle_waiting: false,
             spill_on_exhaustion: false,
             param_backing_on_exhaustion: false,
             vfp_spill_on_exhaustion: false,
@@ -7149,6 +7304,15 @@ impl InstructionSelector {
     /// Set the number of imported functions for Meld dispatch
     pub fn set_num_imports(&mut self, num_imports: u32) {
         self.num_imports = num_imports;
+    }
+
+    /// RQ-93-JOINSTATE: store every integer value waiting on the operand stack
+    /// in the frame BEFORE a `block`, `loop` or `if` opens, so nothing inside
+    /// can move it. Intended ONLY as the backend's retry after an attempt was
+    /// refused with [`JOIN_STATE_MOVED`]; together with
+    /// `set_spill_on_exhaustion(true)`, which reserves the frame area.
+    pub fn set_settle_waiting(&mut self, enabled: bool) {
+        self.settle_waiting = enabled;
     }
 
     /// VCR-RA-001 step 3b-lite (#242): enable spill-on-exhaustion. Intended
@@ -9688,25 +9852,11 @@ impl InstructionSelector {
             .iter()
             .any(|s| matches!(s, MoveStep::SpillScratch { .. }));
         let slot = if needs_slot {
-            if !spill.area_reserved {
-                // i32-only first pass: the spill area does not exist, so a slot
-                // would alias the param-backing frame slots. Fail with the
-                // ladder-recoverable exhaustion Err — the backend retry
-                // (VCR-RA-001 3b-lite) re-runs with the area reserved and the
-                // resolver then breaks the cycle through it.
-                return Err(synth_core::Error::synthesis(
-                    "register exhaustion: all allocatable registers are live on the stack — \
-                     arg-move cycle needs a resolver spill slot but no spill area is reserved"
-                        .to_string(),
-                ));
-            }
-            Some(spill.alloc().ok_or_else(|| {
-                synth_core::Error::synthesis(
-                    "register exhaustion: i64 spill-slot pool exhausted while \
-                     breaking a call-arg move cycle — function too complex"
-                        .to_string(),
-                )
-            })?)
+            Some(spill.slot(
+                "an arg-move cycle",
+                "register exhaustion: i64 spill-slot pool exhausted while \
+                 breaking a call-arg move cycle — function too complex",
+            )?)
         } else {
             None
         };
@@ -9822,6 +9972,7 @@ impl InstructionSelector {
         instructions: &mut Vec<ArmInstruction>,
         preserved: &[(Reg, i32)],
         stack: &[Reg],
+        reserved: &[Reg],
         local_to_reg: &std::collections::HashMap<u32, Reg>,
         layout: &LocalLayout,
         spill: &mut SpillState,
@@ -9842,12 +9993,17 @@ impl InstructionSelector {
         // wrong-code), and any restoration touching R0 OR R1 forces the pair
         // through the spill path (the single-free-callee-saved move cannot
         // carry both halves).
+        // RQ-93-CALLRESULT: the same goes for a register an open block or loop
+        // has reserved: its next branch writes there, taken or not.
         let r0_preserved = preserved
             .iter()
-            .any(|&(r, _)| r == Reg::R0 || (ret_i64 && r == Reg::R1));
+            .map(|(r, _)| r)
+            .chain(reserved)
+            .any(|&r| r == Reg::R0 || (ret_i64 && r == Reg::R1));
+        let taken: Vec<Reg> = stack.iter().chain(reserved).copied().collect();
         let result = if r0_preserved {
             match (!ret_i64)
-                .then(|| self.free_callee_saved(stack, local_to_reg, layout))
+                .then(|| self.free_callee_saved(&taken, local_to_reg, layout))
                 .transpose()
                 .ok()
                 .flatten()
@@ -9877,20 +10033,11 @@ impl InstructionSelector {
                     // with the spill area reserved, which relocates the param home
                     // slots ABOVE the i64 pool, so the reload is non-aliasing and
                     // the function compiles CORRECTLY (not skipped).
-                    if !spill.area_reserved {
-                        return Err(synth_core::Error::synthesis(
-                            "register exhaustion: all allocatable registers are live on the stack — \
-                             parking a call result needs a spill slot but no spill area is reserved"
-                                .to_string(),
-                        ));
-                    }
-                    let slot = spill.alloc().ok_or_else(|| {
-                        synth_core::Error::synthesis(
-                            "register exhaustion: i64 spill-slot pool exhausted while \
-                             parking a call result — function too complex"
-                                .to_string(),
-                        )
-                    })?;
+                    let slot = spill.slot(
+                        "a call result",
+                        "register exhaustion: i64 spill-slot pool exhausted while \
+                         parking a call result — function too complex",
+                    )?;
                     // The result is in R0 (i64 lo:hi = R0:R1). Spill both halves;
                     // a garbage hi for an i32 result is harmless (the consumer
                     // reads only what it needs).
@@ -9955,6 +10102,7 @@ impl InstructionSelector {
         layout: &LocalLayout,
         local_to_reg: &std::collections::HashMap<u32, Reg>,
         live_params: &[Reg],
+        branch_regs: &[Reg],
         cf: &mut ControlFlowManager,
     ) -> Result<()> {
         use WasmOp::*;
@@ -10157,6 +10305,7 @@ impl InstructionSelector {
                 instructions,
                 &preserved,
                 &stack_live_regs(stack),
+                branch_regs,
                 local_to_reg,
                 layout,
                 spill,
@@ -10278,6 +10427,7 @@ impl InstructionSelector {
                 instructions,
                 &preserved,
                 &stack_live_regs(stack),
+                branch_regs,
                 local_to_reg,
                 layout,
                 spill,
@@ -18913,6 +19063,24 @@ mod tests {
         assert!(!narrow.contains(&1));
     }
 
+    /// A param declared i32 stays 32-bit, whatever the walk's stack says: the
+    /// i64 an early `return` takes along is still on it at the `local.set`.
+    #[test]
+    fn a_declared_param_width_is_not_guessed() {
+        let ops = vec![
+            WasmOp::LocalGet(1),
+            WasmOp::LocalGet(0),
+            WasmOp::If,
+            WasmOp::I64Const(5),
+            WasmOp::Return,
+            WasmOp::End,
+            WasmOp::LocalSet(0),
+        ];
+        let set = |p: &[bool]| function_i64_locals(&ops, 2, p, &[], &[], &[], &[], &[]);
+        assert!(set(&[false, false]).is_empty());
+        assert!(set(&[]).contains(&0), "the walk alone gets this wrong");
+    }
+
     /// #1713: a DECLARED i64 non-param local seeds the walk (indexed from
     /// the declared param count), so a read-before-write copy of it is i64.
     #[test]
@@ -19658,6 +19826,20 @@ mod tests {
             "must be the retry-ladder exhaustion class, got: {err}"
         );
         assert!(instructions.is_empty(), "no partial sequence on Err");
+    }
+
+    /// RQ-93-PAIRMOVE: overlapping moves are ordered, a safe order is kept, and
+    /// a swap or a shared destination is refused.
+    #[test]
+    fn parallel_moves_are_ordered_or_refused() {
+        use Reg::{R0, R1, R2, R3};
+        let order = |moves: &[(Reg, Reg)]| order_parallel_moves(moves.to_vec()).ok();
+        assert_eq!(order(&[(R1, R0), (R2, R1)]), Some(vec![(R2, R1), (R1, R0)]));
+        assert_eq!(order(&[(R0, R1), (R1, R2)]), Some(vec![(R0, R1), (R1, R2)]));
+        assert_eq!(order(&[(R1, R1), (R2, R3)]), Some(vec![(R2, R3)]));
+        assert_eq!(order(&[(R0, R1), (R1, R0)]), None);
+        assert_eq!(order(&[(R1, R1), (R1, R2)]), None);
+        assert_eq!(order(&[(R0, R2), (R0, R3)]), None);
     }
 
     /// #313: an `if (result i32)` with ASYMMETRIC arms must reconcile both

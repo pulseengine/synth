@@ -102,9 +102,9 @@ SHAPES = ("g", "s", "t", "l", "c", "w")
 # (leg, backend, synth flags, mode, fpu) — fpu None / "dp".
 LEGS = [
     ("m4-reloc", "arm", ["--target", "cortex-m4", "--relocatable"], "thumb", None),
-    ("m4-image", "arm", ["--target", "cortex-m4"], "thumb", None),
+    ("m4-image", "arm", ["--target", "cortex-m4", "--optimize"], "thumb", None),
     ("m7dp-reloc", "arm", ["--target", "cortex-m7dp", "--relocatable"], "thumb", "dp"),
-    ("m7dp-image", "arm", ["--target", "cortex-m7dp"], "thumb", "dp"),
+    ("m7dp-image", "arm", ["--target", "cortex-m7dp", "--optimize"], "thumb", "dp"),
     ("r5-reloc", "arm", ["--target", "cortex-r5", "--relocatable"], "arm", None),
     ("r5-image", "arm", ["--target", "cortex-r5"], "arm", None),
     ("rv32-reloc", "riscv", ["-b", "riscv", "--target", "riscv32imac", "--relocatable"],

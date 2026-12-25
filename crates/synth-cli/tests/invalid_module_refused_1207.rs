@@ -19,7 +19,7 @@
 //! stops at "No exported functions found" before it lowers anything). None
 //! of the 16 314 is refused for being invalid, and 12 do not finish (below).
 //!
-//! Three tests.
+//! Four tests.
 //!
 //! `curated_invalid_modules_are_refused_on_every_entry_path` runs in the
 //! ordinary `cargo test`: the 13 fixtures of the retired Python pin table
@@ -35,6 +35,10 @@
 //! `--ignored` and greps their exact counts. They are the issue's "suggested
 //! gate": every `assert_invalid` / `assert_malformed` form in the suite goes
 //! to `synth compile`.
+//!
+//! A fourth test, `spec_modules_accepted_before_are_not_refused_without_a_reason`,
+//! is the other direction: a valid module that v0.92.1 compiled and this tree
+//! refuses must be listed with its reason in `spec_refused_since.txt`.
 //!
 //! WHY EXIT CODE ALONE IS NOT THE VERDICT. The Python oracle this replaces
 //! refused to run that census, for a good reason: before a validator existed,
@@ -716,4 +720,78 @@ fn spec_assert_malformed_modules_are_all_refused() {
         wrong.len()
     );
     assert_eq!((binary, text), MALFORMED_MODULES);
+}
+
+/// `path backend file:line` of every top-level suite module v0.92.1 compiled.
+/// Written by this test with `SYNTH=<that release> SPEC_ACCEPTED_WRITE=<file>`.
+const ACCEPTED_BEFORE: &str = include_str!("spec_accepted_v0.92.1.txt");
+/// The ones of those that are refused now: `path backend file:line: reason`.
+const REFUSED_SINCE: &str = include_str!("spec_refused_since.txt");
+
+// rivet: verifies RQ-93-NEWREFUSAL
+#[test]
+#[ignore = "needs the tests/spec-testsuite submodule; run by the Spec Suite workflow with --ignored"]
+fn spec_modules_accepted_before_are_not_refused_without_a_reason() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let suite = load_suite();
+    assert_eq!(suite.modules.len(), VALID_MODULES);
+    let mut accepted = BTreeSet::new();
+    for (path, entry) in [
+        ("image", &["--all-exports", "--allow-skipped-exports"][..]),
+        (
+            "relocatable",
+            &[
+                "--all-exports",
+                "--allow-skipped-exports",
+                "--relocatable",
+                "--embedder-data-init",
+                "--embedder-global-init",
+            ][..],
+        ),
+    ] {
+        let verdicts = compile_all("accepted", &suite.modules, entry);
+        for (c, v) in suite.modules.iter().zip(&verdicts) {
+            for b in 0..3 {
+                if matches!(v[b], Verdict::Accepted) {
+                    accepted.insert(format!("{path} {} {}", BACKENDS[b].0, c.at));
+                }
+            }
+        }
+    }
+    if let Some(file) = std::env::var_os("SPEC_ACCEPTED_WRITE") {
+        let text: String = accepted.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(file, text).expect("write the list");
+        return;
+    }
+    let before: BTreeSet<String> = ACCEPTED_BEFORE.lines().map(String::from).collect();
+    let listed: BTreeMap<&str, &str> = REFUSED_SINCE
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .map(|l| {
+            l.split_once(": ")
+                .expect("`path backend file:line: reason`")
+        })
+        .collect();
+    let refused: BTreeSet<&str> = before.difference(&accepted).map(String::as_str).collect();
+    let unexplained: Vec<_> = refused
+        .iter()
+        .filter(|k| !listed.contains_key(*k))
+        .collect();
+    let stale: Vec<_> = listed.keys().filter(|k| !refused.contains(*k)).collect();
+    println!(
+        "ORACLE accepted-before: {} compiles of v0.92.1, {} refused now, {} without a reason, {} stale reasons",
+        before.len(),
+        refused.len(),
+        unexplained.len(),
+        stale.len(),
+    );
+    assert!(before.len() > 1000, "the list of v0.92.1 is too short");
+    assert!(
+        unexplained.is_empty(),
+        "compiled by v0.92.1, refused now, no reason in spec_refused_since.txt: {unexplained:#?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "listed as refused, but not refused: {stale:#?}"
+    );
 }

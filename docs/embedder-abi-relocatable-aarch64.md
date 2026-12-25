@@ -97,6 +97,10 @@ One entry point takes its base differently: `__synth_init_memory` (emitted
 only for a module with active data segments, see "What is NOT a
 precondition") takes the linear-memory base in **x0** and does not read x28.
 
+Before a wasm function is called from an interrupt or signal handler, `x28`
+must hold the memory base. synth never changes it, but interrupted host code
+may have.
+
 There is **no size register and no globals register** on this backend. That
 is the single biggest difference from the ARM contract (R9/R10/R11), and it
 is why this object needs one precondition where the Cortex-M one needs three.
@@ -164,6 +168,9 @@ is why this object needs one precondition where the Cortex-M one needs three.
   dereference or executes `brk #0` (`:1399-1425`). `--safety-bounds none`
   emits no check (`MemBounds::Unchecked`); `mask`/`mpu` hard-error rather
   than silently degrade (`backend.rs:80-90`, #865).
+- **The region at `x28` must be cleared** before the data segments are written
+  and before the first export runs: wasm guarantees 0 for memory the module
+  never wrote. The object prints no message about this.
 - **Consequence for the embedder:** the region at `x28` must be **at least
   `initial_pages × 65536` bytes** — the guard believes the declared size,
   and there is no register through which a larger or smaller reservation
@@ -378,9 +385,9 @@ symptom is a wrong value on some other path, not a build error — the #1131
   - **Refused at compile time:** a segment whose `offset + length` passes
     memory 0's initial size (wasm instantiation of such a module fails, so
     there is no instance to compile; refused under every `--safety-bounds`
-    mode, since the initializer carries no run-time check), an offset that is
-    not constant (`global.get`) or not a single `i32.const` (an
-    extended-const expression, whose decoded offset would be wrong), and a
+    mode, since the initializer carries no run-time check), an offset that
+    reads an imported global (any other offset expression is evaluated when
+    the module is compiled), and a
     module that exports or calls an import spelled `__synth_init_memory`.
     Passive segments initialize nothing at instantiation and are ignored;
     `memory.init`/`data.drop` are not lowered (the function declines).

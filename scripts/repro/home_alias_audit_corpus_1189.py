@@ -14,9 +14,9 @@ through a path other than that local's own `local.set`/`local.tee`?
 
 HOW. `synth_synthesis::home_alias::audit` (Rust, exhaustive over all 222
 `ArmOp` variants with no wildcard arm, unit-tested against a planted #1189
-join write) runs inside `select_with_stack` when `SYNTH_HOME_ALIAS_AUDIT` is
-set; a hit becomes a loud per-function decline carrying the needle
-`#1189-class home-register write`, and `=verbose` prints one
+join write) runs inside `select_with_stack` on every compile (since v0.92.2);
+a hit becomes a loud per-function decline carrying the needle
+`#1189-class home-register write`. `SYNTH_HOME_ALIAS_AUDIT=verbose` prints one
 `home-alias-audit:` line per audited function. Two writes are EXEMPT, each
 proven ON THE STREAM (never from the op name): a write that IS, or runs
 straight-line into, the inline epilogue `pop {…, pc}` (the epilogue restores
@@ -57,7 +57,7 @@ here. This script compiles the corpus with it armed and asserts:
     flipped by the fix.
 
 LEGS. `select_with_stack` serves (a) every `--relocatable` compile (#197) and
-(b) every self-contained function the optimized selector declines — so both
+(b) every self-contained function, unless `--optimize` is given — so both
 ARM paths are swept, on `cortex-m4` (soft-float: integer homes only) AND on
 `cortex-m4f` (hard-float: f32 params homed in S-registers alias too, #619).
 
@@ -191,10 +191,8 @@ HIT_LINE = re.compile(
 # leg) in BOTH directions: fewer declines -> the detector went quiet; more ->
 # the walk over-reports again. The three fixtures cover the three home kinds:
 # i32 params in r0-r3 (leaf), #390-promoted locals in r4-r8, f32 params and
-# locals in S-registers (cortex-m4f). On the self-contained legs only the
-# functions the optimized selector declines reach the direct selector, so
-# their counts are smaller and may be 0 — the relocatable legs carry the
-# potency for every fixture (asserted: no fixture may be 0 on every leg).
+# locals in S-registers (cortex-m4f). A function that a leg refuses is not
+# counted there; no fixture may be 0 on every leg (asserted).
 PLANT_FIXTURES = [
     "home_alias_class_1189_i32.wat",
     "home_alias_class_1189_promo.wat",
@@ -203,15 +201,17 @@ PLANT_FIXTURES = [
 # (fixture, leg) -> functions that MUST decline under the plant (= the
 # verbose lines with `planted=1`). DERIVED by --print-self-test; a fixture or
 # walk change moves it here, visibly.
+# v0.92.2: images use the direct selector unless --optimize asks for the
+# other one (RQ-93-OPTOFF), so the image legs plant into every function too.
 PLANT_EXPECTED = {
     ("home_alias_class_1189_i32.wat", "m4-reloc"): 58,
-    ("home_alias_class_1189_i32.wat", "m4-self"): 7,
+    ("home_alias_class_1189_i32.wat", "m4-self"): 57,
     ("home_alias_class_1189_i32.wat", "m4f-reloc"): 58,
-    ("home_alias_class_1189_i32.wat", "m4f-self"): 7,
+    ("home_alias_class_1189_i32.wat", "m4f-self"): 57,
     ("home_alias_class_1189_promo.wat", "m4-reloc"): 11,
-    ("home_alias_class_1189_promo.wat", "m4-self"): 9,
+    ("home_alias_class_1189_promo.wat", "m4-self"): 11,
     ("home_alias_class_1189_promo.wat", "m4f-reloc"): 11,
-    ("home_alias_class_1189_promo.wat", "m4f-self"): 9,
+    ("home_alias_class_1189_promo.wat", "m4f-self"): 11,
     ("f32_ops_719.wat", "m4-reloc"): 0,  # soft-float: no VFP home to plant into
     ("f32_ops_719.wat", "m4-self"): 0,
     ("f32_ops_719.wat", "m4f-reloc"): 11,
@@ -268,6 +268,10 @@ def corpus(suite: Path):
     files += sorted((ROOT / "tests" / "wat").glob("*.wat"))
     files += sorted((ROOT / "tests" / "fixtures").rglob("*.wat"))
     files += sorted((ROOT / "scripts" / "repro").glob("*.wat"))
+    # Named, not globbed: the crate's other fixtures are not compiler inputs.
+    # It lives beside its test because --native-pointer-abi refuses it (#707);
+    # without that option it compiles, so it is audited like the others.
+    files.append(ROOT / "crates/synth-cli/tests/fixtures/mem707_three_used_sp.wat")
     return files
 
 

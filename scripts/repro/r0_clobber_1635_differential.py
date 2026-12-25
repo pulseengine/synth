@@ -83,8 +83,8 @@ VARIANTS = [
     ("m7dp-reloc", ["--target", "cortex-m7dp", *_EMB]),
     ("m55-reloc", ["--target", "cortex-m55", *_EMB]),
     ("m7-reloc-noopt", ["--target", "cortex-m7", "--no-optimize", *_EMB]),
-    ("m3-self", ["--target", "cortex-m3"]),
-    ("m7dp-self", ["--target", "cortex-m7dp"]),
+    ("m3-self", ["--target", "cortex-m3", "--optimize"]),
+    ("m7dp-self", ["--target", "cortex-m7dp", "--optimize"]),
 ]
 
 

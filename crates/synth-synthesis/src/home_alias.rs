@@ -61,8 +61,8 @@
 //! by the execution half of the oracle instead.
 //!
 //! The audit is BYTE-INVISIBLE: it reads the finished stream and either
-//! returns nothing or turns the compile into a loud decline (under
-//! `SYNTH_HOME_ALIAS_AUDIT`). It never rewrites an instruction.
+//! returns nothing or turns the compile into a loud decline. It never
+//! rewrites an instruction.
 
 use crate::ArmInstruction;
 use crate::rules::{ArmOp, Reg, VfpReg};
@@ -655,7 +655,7 @@ pub enum Home {
 /// in `ArmOp` (the only `cond`-carrying variants are the branches, `SetCond`,
 /// `I64SetCond` and `SelectMove`) and both encoders emit it unconditionally,
 /// so a `pop` naming `pc` returns whenever it executes.
-fn write_is_terminal(instrs: &[ArmInstruction], k: usize, idx: usize) -> bool {
+pub(crate) fn write_is_terminal(instrs: &[ArmInstruction], k: usize, idx: usize) -> bool {
     if matches!(&instrs[k].op, ArmOp::Pop { regs } if regs.contains(&Reg::PC)) {
         return true;
     }
@@ -733,7 +733,7 @@ fn restore_of(op: &ArmOp) -> Option<(Xfer, Slot)> {
 /// round-trip check: `None` for a non-store, `Some(None)` for a store whose
 /// footprint is not static (register offset — treated as touching every
 /// slot), `Some(Some(slot))` for a static one.
-fn store_footprint(op: &ArmOp) -> Option<Option<Slot>> {
+pub(crate) fn store_footprint(op: &ArmOp) -> Option<Option<Slot>> {
     let at = |addr: &crate::rules::MemAddr, w: i32| -> Option<Slot> {
         addr.offset_reg
             .is_none()
@@ -756,7 +756,7 @@ fn slots_overlap(a: &Slot, b: &Slot) -> bool {
 }
 
 /// Does `home` (a core register or an S-slot) appear among `op`'s writes?
-fn writes_home(op: &ArmOp, home: &Home) -> bool {
+pub(crate) fn writes_home(op: &ArmOp, home: &Home) -> bool {
     match *home {
         Home::Gp(r, _) => gp_defs(op).contains(&r),
         Home::Vfp(s, _, _) => vfp_defs(op).contains(&s),
@@ -774,8 +774,10 @@ fn writes_home(op: &ArmOp, home: &Home) -> bool {
 ///   * a RESTORE `m >= k`: a load of the IDENTICAL register from the
 ///     IDENTICAL slot (`m == k` when the writer is the restore itself);
 ///   * and between them, exclusive, nothing that could make the restored
-///     value differ from the saved one: no label or branch (a `bl`/`call`
-///     is allowed — it is the point), no store whose footprint touches the
+///     value differ from the saved one: no branch out of the stretch or into
+///     it ([`stretch_is_closed`]; a `bl`/`call` is allowed — it is the point,
+///     and so is a guard's branch over its own `udf`, which either goes on or
+///     traps), no store whose footprint touches the
 ///     slot (a register-offset store touches every slot), no write of the
 ///     slot's base register (an SP move re-addresses `[sp, #n]`), no
 ///     `push`/`pop`.
@@ -786,7 +788,7 @@ fn writes_home(op: &ArmOp, home: &Home) -> bool {
 /// This is the caller-save the selector emits around a `bl` for an S/D home
 /// (`vstr s0, [sp, #24] … bl … vldr s0, [sp, #24]`, `f32_ops_719.wat`
 /// `xhome`/`xcall2`), proven on the stream rather than assumed from the op.
-fn write_is_bracketed_by_save_restore(
+pub(crate) fn write_is_bracketed_by_save_restore(
     instrs: &[ArmInstruction],
     k: usize,
     idx: usize,
@@ -811,7 +813,17 @@ fn write_is_bracketed_by_save_restore(
         let Some((xfer, slot)) = save_of(&instrs[j].op) else {
             continue;
         };
-        if !covers(&xfer) || (start..j).any(|i| writes_home(&instrs[i].op, home)) {
+        // A numeric branch counts halfwords, so it skips no more instructions
+        // than its offset plus one.
+        let over_the_save = |i: usize| match instrs[i].op {
+            ArmOp::BOffset { offset } | ArmOp::BCondOffset { offset, .. } => {
+                offset < 0 || i as i64 + 1 + i64::from(offset) >= j as i64
+            }
+            _ => false,
+        };
+        if !covers(&xfer)
+            || (start..j).any(|i| writes_home(&instrs[i].op, home) || over_the_save(i))
+        {
             continue;
         }
         for m in k..=end {
@@ -820,32 +832,69 @@ fn write_is_bracketed_by_save_restore(
             }
             let clean = (j + 1..m).all(|i| {
                 let op = &instrs[i].op;
+                let over_trap = matches!(op, ArmOp::BCondOffset { offset: 0, .. })
+                    && matches!(instrs[i + 1].op, ArmOp::Udf { .. });
                 let control = matches!(
                     op,
-                    ArmOp::Label { .. }
-                        | ArmOp::B { .. }
-                        | ArmOp::BOffset { .. }
+                    ArmOp::BOffset { .. }
                         | ArmOp::BCondOffset { .. }
-                        | ArmOp::Bhs { .. }
-                        | ArmOp::Blo { .. }
-                        | ArmOp::Bcc { .. }
                         | ArmOp::Bx { .. }
                         | ArmOp::BrTable { .. }
                         | ArmOp::Pop { .. }
-                );
+                        | ArmOp::VPushCalleeSavedVfp
+                        | ArmOp::VPopCalleeSavedVfp
+                ) || gp_defs(op).contains(&Reg::PC);
                 let touches_slot = match store_footprint(op) {
                     None => false,
                     Some(None) => true,
                     Some(Some(f)) => slots_overlap(&f, &slot),
                 };
-                !control && !touches_slot && !gp_defs(op).contains(&slot.0)
+                (!control || over_trap) && !touches_slot && !gp_defs(op).contains(&slot.0)
             });
-            if clean {
+            if clean && stretch_is_closed(instrs, j, m) {
                 return true;
             }
         }
     }
     false
+}
+
+/// Do the labels of `instrs` between `save` and `restore` belong to branches
+/// between them only, and the branches to such labels? Then every way from the
+/// save ends at the restore, and none comes in from elsewhere. The saturating
+/// conversions branch like this around their helper call. A label no branch
+/// uses yet refuses: a later operation could still branch to it.
+fn stretch_is_closed(instrs: &[ArmInstruction], save: usize, restore: usize) -> bool {
+    fn target(ins: &ArmInstruction) -> Option<&str> {
+        match &ins.op {
+            ArmOp::B { label }
+            | ArmOp::Bcc { label, .. }
+            | ArmOp::Bhs { label }
+            | ArmOp::Blo { label } => Some(label),
+            _ => None,
+        }
+    }
+    fn name(ins: &ArmInstruction) -> Option<&str> {
+        match &ins.op {
+            ArmOp::Label { name } => Some(name),
+            _ => None,
+        }
+    }
+    let stretch = &instrs[save + 1..restore];
+    let own: Vec<_> = stretch.iter().filter_map(name).collect();
+    let used: Vec<_> = stretch.iter().filter_map(target).collect();
+    if own.is_empty() && used.is_empty() {
+        return true;
+    }
+    own.iter().all(|l| used.contains(l))
+        && used.iter().all(|l| own.contains(l))
+        && own.iter().enumerate().all(|(n, l)| !own[..n].contains(l))
+        && instrs[..=save].iter().chain(&instrs[restore..]).all(|i| {
+            [target(i), name(i)]
+                .iter()
+                .flatten()
+                .all(|l| !own.contains(l))
+        })
 }
 
 /// A #1189-class write: instruction `instr` (index into the stream),
@@ -984,8 +1033,9 @@ pub fn audit(instrs: &[ArmInstruction], wasm_ops: &[WasmOp], homes: &[Home]) -> 
     report
 }
 
-/// The env var that arms the audit inside `select_with_stack`. Any hit turns
-/// the compile into a loud decline naming the write; `verbose` additionally
+/// The flags of the audit inside `select_with_stack`, which runs on every
+/// compile (RQ-93-WRITECHECK). Any hit turns the compile into a loud decline
+/// naming the write; `verbose` additionally
 /// prints one `home-alias-audit:` line per audited function to stderr so a
 /// corpus sweep can pin the number of functions it actually audited (#1113:
 /// a floor on work done, not on green).
@@ -1081,13 +1131,12 @@ pub fn plant_probe(
 }
 
 /// The `select_with_stack` tail hook — the ONLY place the selector touches
-/// this module. Unset `SYNTH_HOME_ALIAS_AUDIT`: returns `Ok(())` at once and
-/// the stream is untouched (byte-invisible). Set: builds the home set (a
+/// this module. It changes no instruction: it builds the home set (a
 /// param or promoted local is homed from op 0; a non-param float local from
 /// its first def, #1069), runs [`audit`] — or, with the `plant` flag, the
 /// [`plant_probe`] copy — prints the `verbose` line, and turns a hit into the
 /// loud decline carrying [`HIT_NEEDLE`]. Flags are comma-separated
-/// (`verbose`, `plant`; anything else = armed, quiet).
+/// (`verbose`, `plant`); unset or anything else is quiet.
 pub fn selector_hook(
     instrs: &[ArmInstruction],
     wasm_ops: &[WasmOp],
@@ -1096,9 +1145,7 @@ pub fn selector_hook(
     f32_home: &std::collections::HashMap<u32, VfpReg>,
     f64_home: &std::collections::HashMap<u32, VfpReg>,
 ) -> Result<(), synth_core::Error> {
-    let Ok(mode) = std::env::var(AUDIT_ENV) else {
-        return Ok(());
-    };
+    let mode = std::env::var(AUDIT_ENV).unwrap_or_default();
     let flags: Vec<&str> = mode.split(',').map(str::trim).collect();
     let verbose = flags.contains(&"verbose");
     let plant = flags.contains(&"plant");
@@ -1152,7 +1199,9 @@ pub fn selector_hook(
     if let Some(h) = report.hits.first() {
         return Err(synth_core::Error::synthesis(format!(
             "{}: op {} ({}) instr {} `{}` writes {} = home of local {}, which is read again \
-             at op {} ({} hit(s) in this function{})",
+             at op {} ({} hit(s) in this function{}). synth's check of its own code found \
+             this; the module is not at fault. The function is not compiled rather than \
+             compiled wrong. Please report it",
             HIT_NEEDLE,
             h.idx,
             h.op,
@@ -1507,6 +1556,386 @@ mod tests {
     /// another slot, the slot overwritten in between, SP moved in between,
     /// the home written BEFORE the save (the saved value is not the
     /// local's), and a save that belongs to a different op.
+    // rivet: verifies RQ-93-WRITECHECK
+    #[test]
+    fn a_guard_over_its_own_trap_does_not_break_a_save_and_restore() {
+        let slot = MemAddr::imm(Reg::SP, 0);
+        let code = |offset, skipped: ArmOp| -> Vec<ArmInstruction> {
+            [
+                ArmOp::Str {
+                    rd: Reg::R0,
+                    addr: slot.clone(),
+                },
+                ArmOp::BCondOffset {
+                    cond: crate::rules::Condition::LO,
+                    offset,
+                },
+                skipped,
+                ArmOp::Blx { rm: Reg::R4 },
+                ArmOp::Ldr {
+                    rd: Reg::R0,
+                    addr: slot.clone(),
+                },
+            ]
+            .into_iter()
+            .map(|op| ArmInstruction {
+                op,
+                source_line: Some(3),
+            })
+            .collect()
+        };
+        let kept = |code: &[ArmInstruction]| {
+            write_is_bracketed_by_save_restore(code, 3, 3, &Home::Gp(Reg::R0, 0))
+        };
+        assert!(kept(&code(0, ArmOp::Udf { imm: 0 })));
+        assert!(!kept(&code(1, ArmOp::Udf { imm: 0 })));
+        assert!(!kept(&code(0, ArmOp::Nop)));
+    }
+
+    /// Short names for the planted sequences. R0 is the home, `[sp]` its slot.
+    mod plant {
+        use super::*;
+        use crate::rules::Condition;
+
+        pub fn save() -> ArmOp {
+            ArmOp::Str {
+                rd: Reg::R0,
+                addr: MemAddr::imm(Reg::SP, 0),
+            }
+        }
+        pub fn restore() -> ArmOp {
+            ArmOp::Ldr {
+                rd: Reg::R0,
+                addr: MemAddr::imm(Reg::SP, 0),
+            }
+        }
+        pub fn call() -> ArmOp {
+            ArmOp::Blx { rm: Reg::R4 }
+        }
+        pub fn label(name: &str) -> ArmOp {
+            ArmOp::Label { name: name.into() }
+        }
+        pub fn b(label: &str) -> ArmOp {
+            ArmOp::B {
+                label: label.into(),
+            }
+        }
+        pub fn bne(label: &str) -> ArmOp {
+            ArmOp::Bcc {
+                cond: Condition::NE,
+                label: label.into(),
+            }
+        }
+        pub fn skip(offset: i32) -> ArmOp {
+            ArmOp::BCondOffset {
+                cond: Condition::NE,
+                offset,
+            }
+        }
+        pub fn trap() -> ArmOp {
+            ArmOp::Udf { imm: 0 }
+        }
+        pub fn add_sp(n: i32) -> ArmOp {
+            ArmOp::Add {
+                rd: Reg::SP,
+                rn: Reg::SP,
+                op2: Operand2::Imm(n),
+            }
+        }
+        /// The verdict on the FIRST call in `code`; every instruction names its operation.
+        pub fn kept_at(code: Vec<(Option<usize>, ArmOp)>) -> bool {
+            let code: Vec<_> = code
+                .into_iter()
+                .map(|(source_line, op)| ArmInstruction { op, source_line })
+                .collect();
+            let k = code
+                .iter()
+                .position(|i| matches!(i.op, ArmOp::Blx { .. }))
+                .unwrap();
+            write_is_bracketed_by_save_restore(&code, k, 3, &Home::Gp(Reg::R0, 0))
+        }
+        /// The same with every instruction in operation 3.
+        pub fn kept(ops: Vec<ArmOp>) -> bool {
+            kept_at(ops.into_iter().map(|op| (Some(3), op)).collect())
+        }
+    }
+
+    // rivet: verifies RQ-93-WRITECHECK
+    #[test]
+    fn planted_restore_missing_on_one_branch_is_refused() {
+        use plant::*;
+        // Branch taken after the call: past the restore.
+        assert!(!kept(vec![save(), call(), bne("x"), restore(), label("x")]));
+        // Two arms, the second one calls and never restores.
+        assert!(!kept(vec![
+            save(),
+            bne("x"),
+            call(),
+            restore(),
+            b("j"),
+            label("x"),
+            call(),
+            label("j"),
+        ]));
+        // The restore stands in the second arm only.
+        assert!(!kept(vec![
+            save(),
+            call(),
+            bne("x"),
+            b("j"),
+            label("x"),
+            restore(),
+            label("j"),
+        ]));
+        // One arm restores from another slot, then both meet.
+        let other = ArmOp::Ldr {
+            rd: Reg::R0,
+            addr: MemAddr::imm(Reg::SP, 4),
+        };
+        assert!(!kept(vec![
+            save(),
+            call(),
+            bne("x"),
+            restore(),
+            b("j"),
+            label("x"),
+            other,
+            label("j"),
+        ]));
+        // One arm returns in the middle, through `bx lr` or `pop {pc}`.
+        let lr = ArmOp::Bx { rm: Reg::LR };
+        assert!(!kept(vec![
+            save(),
+            call(),
+            bne("x"),
+            lr,
+            label("x"),
+            restore()
+        ]));
+        let pop = ArmOp::Pop {
+            regs: vec![Reg::R4, Reg::PC],
+        };
+        assert!(!kept(vec![
+            save(),
+            call(),
+            bne("x"),
+            pop,
+            label("x"),
+            restore()
+        ]));
+        // To a label nobody has, and a label nobody uses.
+        assert!(!kept(vec![save(), bne("x"), call(), restore()]));
+        assert!(!kept(vec![save(), call(), label("x"), restore()]));
+        // A branch back out of the stretch, to before the save: R0 is then the
+        //    call's result and the second save stores that.
+        assert!(!kept(vec![label("x"), save(), call(), bne("x"), restore()]));
+    }
+
+    // rivet: verifies RQ-93-WRITECHECK
+    #[test]
+    fn planted_other_broken_brackets_are_refused() {
+        use plant::*;
+        let store = |rd: Reg, off: i32| ArmOp::Str {
+            rd,
+            addr: MemAddr::imm(Reg::SP, off),
+        };
+        // The save on one branch only.
+        assert!(!kept(vec![bne("x"), save(), label("x"), call(), restore()]));
+        // A save in each arm: correct, but no single save dominates. Refused.
+        assert!(!kept(vec![
+            bne("x"),
+            save(),
+            b("j"),
+            label("x"),
+            save(),
+            label("j"),
+            call(),
+            restore(),
+        ]));
+        // A second store to the slot on one branch.
+        assert!(!kept(vec![
+            save(),
+            bne("x"),
+            store(Reg::R5, 0),
+            label("x"),
+            call(),
+            restore(),
+        ]));
+        // SP moved on one branch.
+        assert!(!kept(vec![
+            save(),
+            bne("x"),
+            add_sp(8),
+            label("x"),
+            call(),
+            restore(),
+        ]));
+        // Pushed on one branch.
+        let push = ArmOp::Push {
+            regs: vec![Reg::R4],
+        };
+        assert!(!kept(vec![
+            save(),
+            bne("x"),
+            push,
+            label("x"),
+            call(),
+            restore()
+        ]));
+        // A numeric branch inside the stretch, forward and unconditional.
+        assert!(!kept(vec![save(), skip(1), call(), restore()]));
+        assert!(!kept(vec![
+            save(),
+            ArmOp::BOffset { offset: 1 },
+            call(),
+            restore()
+        ]));
+        // A jump from another operation, or from code of no operation, inside.
+        for from in [None, Some(2), Some(7)] {
+            let mut code = vec![(from, bne("x"))];
+            let ops = [save(), label("x"), call(), restore()];
+            code.extend(ops.into_iter().map(|op| (Some(3), op)));
+            assert!(!kept_at(code), "{from:?}");
+        }
+        // The save belongs to another operation; so does the restore.
+        let split = |lines: [Option<usize>; 3]| {
+            kept_at(lines.into_iter().zip([save(), call(), restore()]).collect())
+        };
+        assert!(!split([Some(2), Some(3), Some(3)]));
+        assert!(!split([Some(3), Some(3), Some(4)]));
+        // The operation is not in one piece: an unattributed instruction between.
+        assert!(!kept_at(vec![
+            (Some(3), save()),
+            (None, ArmOp::Nop),
+            (Some(3), call()),
+            (Some(3), restore()),
+        ]));
+        // The only restore stands before the save.
+        assert!(!kept(vec![restore(), save(), call()]));
+        // The save stores what the operation already put there.
+        assert!(!kept(vec![
+            ArmOp::Mov {
+                rd: Reg::R0,
+                op2: Operand2::Reg(Reg::R5)
+            },
+            save(),
+            call(),
+            restore(),
+        ]));
+        // A label used twice, the FIRST one outside.
+        assert!(!kept(vec![
+            label("x"),
+            save(),
+            bne("x"),
+            call(),
+            label("x"),
+            restore(),
+        ]));
+    }
+
+    // rivet: verifies RQ-93-WRITECHECK
+    #[test]
+    fn planted_correct_brackets_are_accepted() {
+        use plant::*;
+        // The shape of the saturating conversions: arms that meet at the restore.
+        assert!(kept(vec![
+            save(),
+            bne("hi"),
+            bne("lo"),
+            call(),
+            b("j"),
+            label("hi"),
+            b("j"),
+            label("lo"),
+            label("j"),
+            restore(),
+        ]));
+        // A loop in the stretch.
+        assert!(kept(vec![save(), label("x"), call(), bne("x"), restore()]));
+        // The whole bracket on one branch only.
+        assert!(kept(vec![bne("x"), save(), call(), restore(), label("x")]));
+        // A guard over its own trap next to labelled branches.
+        assert!(kept(vec![
+            save(),
+            skip(0),
+            trap(),
+            bne("x"),
+            call(),
+            label("x"),
+            restore(),
+        ]));
+        // Two restores, two calls.
+        assert!(kept(vec![save(), call(), restore(), call(), restore()]));
+        // Branches elsewhere that do not touch the stretch, one to a label
+        //     that is not emitted yet.
+        assert!(kept(vec![
+            bne("later"),
+            label("a"),
+            bne("a"),
+            save(),
+            call(),
+            restore(),
+            bne("a"),
+        ]));
+    }
+
+    // The check takes the first label of a name; the Thumb resolver
+    // (`place_literal_islands_fixedpoint`) keeps the last one. The branch then
+    // jumps past the restore.
+    // rivet: verifies RQ-93-WRITECHECK
+    #[test]
+    fn planted_label_used_twice_is_refused() {
+        use plant::*;
+        assert!(!kept(vec![
+            save(),
+            call(),
+            bne("x"),
+            label("x"),
+            restore(),
+            label("x"),
+        ]));
+    }
+
+    // `b<cond> +0` skips the 16-bit save; the restore then loads an old slot.
+    // rivet: verifies RQ-93-WRITECHECK
+    #[test]
+    fn planted_numeric_branch_over_the_save_is_refused() {
+        use plant::*;
+        assert!(!kept(vec![skip(0), save(), call(), restore()]));
+    }
+
+    // A load into PC leaves the stretch before the restore.
+    // rivet: verifies RQ-93-WRITECHECK
+    #[test]
+    fn planted_load_into_pc_is_refused() {
+        use plant::*;
+        let jump = ArmOp::Ldr {
+            rd: Reg::PC,
+            addr: MemAddr::imm(Reg::R5, 0),
+        };
+        assert!(!kept(vec![
+            save(),
+            call(),
+            bne("x"),
+            jump,
+            label("x"),
+            restore()
+        ]));
+    }
+
+    // `vpush {d8-d15}` moves SP by 64; the restore then reads another word.
+    // rivet: verifies RQ-93-WRITECHECK
+    #[test]
+    fn planted_vpush_between_is_refused() {
+        use plant::*;
+        assert!(!kept(vec![
+            save(),
+            ArmOp::VPushCalleeSavedVfp,
+            call(),
+            restore()
+        ]));
+    }
+
     #[test]
     fn call_save_restore_round_trip_of_a_vfp_home_is_exempt_every_break_is_not() {
         use WasmOp::*;

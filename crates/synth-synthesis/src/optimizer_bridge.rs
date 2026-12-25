@@ -14,6 +14,7 @@
 use crate::Condition;
 use crate::instruction_selector::BoundsCheckConfig;
 use crate::rules::ArmOp;
+use std::collections::HashMap;
 use synth_cfg::{Cfg, CfgBuilder};
 use synth_core::WasmOp;
 use synth_core::{Error, Result};
@@ -801,6 +802,13 @@ pub struct OptimizerBridge {
     /// fact for the backend, so a caller need not match on the message text.
     /// Reset at the start of every `wasm_to_ir`.
     stack_top_decline: std::cell::Cell<Option<StackTopDecline>>,
+    /// RQ-93-RESULTVREG: the vreg that holds the function's result (an i64's
+    /// high half; `result_vreg_lo` is its low half), as `wasm_to_ir` fixed it before the passes ran. `None` for a
+    /// function without a result, and for an `ir_to_arm` call that no
+    /// `optimize_full` preceded.
+    result_vreg: std::cell::Cell<Option<u32>>,
+    /// The low half of an i64 result; `None` when the result is one register.
+    result_vreg_lo: std::cell::Cell<Option<u32>>,
 }
 
 /// RQ-91-MVDROP: the optimized path's two stack-top declines, as a typed fact
@@ -829,6 +837,8 @@ impl OptimizerBridge {
             linmem_base: BASE_CSE_LINMEM_BASE,
             spill_on_exhaust_fired: std::cell::Cell::new(false),
             stack_top_decline: std::cell::Cell::new(None),
+            result_vreg: std::cell::Cell::new(None),
+            result_vreg_lo: std::cell::Cell::new(None),
         }
     }
 
@@ -842,6 +852,8 @@ impl OptimizerBridge {
             linmem_base: BASE_CSE_LINMEM_BASE,
             spill_on_exhaust_fired: std::cell::Cell::new(false),
             stack_top_decline: std::cell::Cell::new(None),
+            result_vreg: std::cell::Cell::new(None),
+            result_vreg_lo: std::cell::Cell::new(None),
         }
     }
 
@@ -3091,6 +3103,11 @@ impl OptimizerBridge {
                  RQ-91-MVDROP",
             ));
         }
+        self.result_vreg.set(slot_stack.last().copied());
+        self.result_vreg_lo.set(match slot_stack[..] {
+            [.., lo, hi] if i64_halves.contains(&lo) && i64_halves.contains(&hi) => Some(lo),
+            _ => None,
+        });
         let cfg = builder.build();
         Ok((instructions, cfg))
     }
@@ -3104,6 +3121,8 @@ impl OptimizerBridge {
         &self,
         wasm_ops: &[WasmOp],
     ) -> Result<(Vec<Instruction>, Cfg, OptimizationStats)> {
+        self.result_vreg.set(None);
+        self.result_vreg_lo.set(None);
         if wasm_ops.is_empty() {
             return Ok((
                 Vec::new(),
@@ -3120,6 +3139,22 @@ impl OptimizerBridge {
         // wasmparser (which validates); this safety net catches direct
         // callers (fuzz harnesses, hand-built `Vec<WasmOp>`).
         synth_core::wasm_stack_check::check_no_underflow(wasm_ops)?;
+
+        // RQ-93-LOCAL255: the select rewrite keeps a condition in a local 255 of
+        // its own, in R11. A function that has a real one goes to the direct
+        // selector.
+        if wasm_ops.iter().any(|op| {
+            matches!(
+                op,
+                WasmOp::LocalGet(255) | WasmOp::LocalSet(255) | WasmOp::LocalTee(255)
+            )
+        }) {
+            return Err(Error::synthesis(
+                "optimized path: local 255 is used by the path itself \
+                 (RQ-93-LOCAL255); falling back to direct selector"
+                    .to_string(),
+            ));
+        }
 
         // Issue #120: the optimized path (`wasm_to_ir` → `ir_to_arm`) has no
         // handlers for scalar f32/f64 ops — the IR `Opcode` enum has no float
@@ -3401,6 +3436,29 @@ impl OptimizerBridge {
         &self.config
     }
 
+    /// RQ-93-FIXEDREGS: the reserved registers whose fixed meaning this
+    /// function relies on: R9 (globals base) for a global access, R10 (size of
+    /// memory 0) for `memory.size` and, with `--safety-bounds software`, for
+    /// every bounds check. Under `software` R10 is reserved in every function,
+    /// with or without an access of its own. R11 is not here: this path
+    /// addresses memory by an absolute base and reserves R11 itself when it
+    /// keeps that base in it (`base_cse`). `mask` declines every function with
+    /// a memory access; `none` and `mpu` emit no check.
+    fn fixed_registers(&self, instructions: &[Instruction]) -> Vec<crate::rules::Reg> {
+        use crate::rules::Reg;
+        let any = |f: fn(&Opcode) -> bool| instructions.iter().any(|i| f(&i.opcode));
+        let mut fixed = Vec::new();
+        if any(|op| matches!(op, Opcode::GlobalGet { .. } | Opcode::GlobalSet { .. })) {
+            fixed.push(Reg::R9);
+        }
+        if self.bounds_check == BoundsCheckConfig::Software
+            || any(|op| matches!(op, Opcode::MemorySize { .. }))
+        {
+            fixed.push(Reg::R10);
+        }
+        fixed
+    }
+
     /// Convert optimized IR instructions back to ARM instructions
     ///
     /// This function maps the register-based optimizer IR to ARM instructions.
@@ -3597,6 +3655,10 @@ impl OptimizerBridge {
         if base_cse.is_some() {
             param_reserved_regs.push(BASE_CSE_REG);
         }
+        // RQ-93-FIXEDREGS: a register with a fixed meaning in this function is
+        // handed out by no allocator, and the finished code is checked below.
+        let fixed_regs = self.fixed_registers(instructions);
+        param_reserved_regs.extend(fixed_regs.iter().copied());
 
         // Track which ARM register currently holds each local variable
         // This avoids stack spills for simple cases
@@ -4043,8 +4105,42 @@ impl OptimizerBridge {
             std::collections::HashSet::new()
         };
 
+        // RQ-93-VALUEHOME: after each instruction, no register it wrote may hold
+        // a value or local that is read later.
+        let last_reads = LastReads::new(
+            instructions,
+            &[self.result_vreg.get(), self.result_vreg_lo.get()],
+        );
+        let mut held: Option<HeldValues> = None;
+
+        // The register a local has for the whole function: a parameter's own, or
+        // the one the `Load`/`Store` arms give a declared local.
+        let fixed_home = |local: u32| -> Option<Reg> {
+            match (local as usize).checked_sub(num_params) {
+                None => param_regs.get(local as usize).copied(),
+                Some(_) if local == 255 => None,
+                Some(i) => Some(local_regs.get(i).copied().unwrap_or(Reg::R4)),
+            }
+        };
+
         // Second pass: generate ARM instructions
         for (spill_idx, inst) in instructions.iter().enumerate() {
+            if let Some(h) = held.take() {
+                h.check(
+                    &instructions[h.at].opcode,
+                    &arm_instrs,
+                    &vreg_to_arm,
+                    &local_to_reg,
+                )?;
+            }
+            held = Some(HeldValues::new(
+                spill_idx,
+                arm_instrs.len(),
+                &last_reads,
+                &vreg_to_arm,
+                &local_to_reg,
+                fixed_home,
+            ));
             // VCR-RA-001 spill pre-step (#242, #496): with the flag on and the
             // whole function in the modeled subset, make sure the handler below
             // never hits pool exhaustion:
@@ -4448,6 +4544,20 @@ impl OptimizerBridge {
                                             && vreg_to_arm.contains_key(v)
                                     })
                                     .copied();
+                                // RQ-93-CONSTEVICT: only the spill pre-step
+                                // puts an evicted value back for every reader.
+                                // Without it, a value read again goes to the
+                                // direct selector, and so does a function with
+                                // nothing to evict.
+                                let read_again = evict_vreg.is_none_or(|v| {
+                                    last_reads
+                                        .vregs
+                                        .get(&v)
+                                        .is_some_and(|&last| last >= spill_idx)
+                                });
+                                if read_again && (!spill_on_exhaust || evict_vreg.is_none()) {
+                                    r12_exhausted.set(true);
+                                }
                                 if let Some(victim) = evict_vreg {
                                     let victim_reg = vreg_to_arm[&victim];
                                     // Spill: STR victim_reg, [SP, #offset]
@@ -6860,6 +6970,15 @@ impl OptimizerBridge {
             }
         }
 
+        if let Some(h) = held.take() {
+            h.check(
+                &instructions[h.at].opcode,
+                &arm_instrs,
+                &vreg_to_arm,
+                &local_to_reg,
+            )?;
+        }
+
         // ========================================================================
         // Branch Resolution Pass: Patch branch offsets
         // ========================================================================
@@ -6940,6 +7059,61 @@ impl OptimizerBridge {
                 arm_instrs[branch_arm_idx] = ArmOp::BOffset {
                     offset: halfword_offset,
                 };
+            }
+        }
+
+        // RQ-93-RESULTVREG: the epilogue below returns the LAST value produced.
+        // `wasm_to_ir` checked that this is the function's result, but the
+        // passes ran after that check: one that removes the result's own
+        // instruction (a repeated read replaced by the first) leaves another
+        // value last. Decline to the direct selector, which returns its operand
+        // stack's top.
+        if let Some(want) = self.result_vreg.get() {
+            let returned = match self.result_vreg_lo.get() {
+                // Both halves: a `br_if` names a new low half and leaves the
+                // high one. No vreg for the high half means it has a register
+                // of its own.
+                Some(lo) => {
+                    is_i64_result
+                        && last_result_vreg == Some(lo)
+                        && last_result_vreg_hi.is_none_or(|hi| hi == want)
+                }
+                None => {
+                    last_result_vreg == Some(want)
+                        && (!is_i64_result || last_result_vreg_hi.is_none())
+                }
+            };
+            if !returned {
+                return Err(Error::synthesis(
+                    "optimized path: after the optimization passes the last value \
+                     produced is no longer the function's result \
+                     (RQ-93-RESULTVREG); falling back to direct selector"
+                        .to_string(),
+                ));
+            }
+        }
+
+        // RQ-93-FIXEDREGS: nothing in the finished body writes a register whose
+        // fixed meaning the function relies on.
+        if !fixed_regs.is_empty() {
+            let body: Vec<_> = arm_instrs
+                .iter()
+                // `memory.size` reads R10 and writes `rd` only.
+                .filter(
+                    |op| !matches!(op, ArmOp::MemorySize { rd, .. } if !fixed_regs.contains(rd)),
+                )
+                .map(|op| crate::instruction_selector::ArmInstruction {
+                    op: op.clone(),
+                    source_line: None,
+                })
+                .collect();
+            let written = crate::liveness::callee_saved_reserved_defs(&body);
+            if let Some(r) = fixed_regs.iter().find(|r| written.contains(r)) {
+                return Err(Error::synthesis(format!(
+                    "optimized path: {r:?} has a fixed meaning in this function and \
+                     the generated code writes it (RQ-93-FIXEDREGS); falling back to \
+                     direct selector"
+                )));
             }
         }
 
@@ -7409,6 +7583,470 @@ fn spill_pair_partner_map(
         }
     }
     Some(m)
+}
+
+/// RQ-93-VALUEHOME: every vreg `op` reads. No wildcard: a new opcode has to be
+/// added here before the crate builds.
+fn read_vregs(op: &Opcode) -> Vec<u32> {
+    match op {
+        Opcode::Nop => vec![],
+        Opcode::Add { src1, src2, .. }
+        | Opcode::Sub { src1, src2, .. }
+        | Opcode::Mul { src1, src2, .. }
+        | Opcode::DivS { src1, src2, .. }
+        | Opcode::DivU { src1, src2, .. }
+        | Opcode::RemS { src1, src2, .. }
+        | Opcode::RemU { src1, src2, .. }
+        | Opcode::And { src1, src2, .. }
+        | Opcode::Or { src1, src2, .. }
+        | Opcode::Xor { src1, src2, .. }
+        | Opcode::Shl { src1, src2, .. }
+        | Opcode::ShrS { src1, src2, .. }
+        | Opcode::ShrU { src1, src2, .. }
+        | Opcode::Rotl { src1, src2, .. }
+        | Opcode::Rotr { src1, src2, .. }
+        | Opcode::Eq { src1, src2, .. }
+        | Opcode::Ne { src1, src2, .. }
+        | Opcode::LtS { src1, src2, .. }
+        | Opcode::LtU { src1, src2, .. }
+        | Opcode::LeS { src1, src2, .. }
+        | Opcode::LeU { src1, src2, .. }
+        | Opcode::GtS { src1, src2, .. }
+        | Opcode::GtU { src1, src2, .. }
+        | Opcode::GeS { src1, src2, .. }
+        | Opcode::GeU { src1, src2, .. } => vec![src1.0, src2.0],
+        Opcode::Clz { src, .. }
+        | Opcode::Ctz { src, .. }
+        | Opcode::Popcnt { src, .. }
+        | Opcode::Extend8S { src, .. }
+        | Opcode::Extend16S { src, .. }
+        | Opcode::Eqz { src, .. }
+        | Opcode::Store { src, .. }
+        | Opcode::GlobalSet { src, .. }
+        | Opcode::Copy { src, .. }
+        | Opcode::TeeStore { src, .. }
+        | Opcode::I64ExtendI32U { src, .. }
+        | Opcode::I64ExtendI32S { src, .. } => vec![src.0],
+        Opcode::Load { .. }
+        | Opcode::I64Load { .. }
+        | Opcode::GlobalGet { .. }
+        | Opcode::MemorySize { .. }
+        | Opcode::Branch { .. }
+        | Opcode::Call { .. }
+        | Opcode::Label { .. }
+        | Opcode::Const { .. }
+        | Opcode::I64Const { .. } => vec![],
+        Opcode::MemLoad { addr, .. } | Opcode::MemLoadSubword { addr, .. } => vec![addr.0],
+        Opcode::MemStore { src, addr, .. } | Opcode::MemStoreSubword { src, addr, .. } => {
+            vec![src.0, addr.0]
+        }
+        Opcode::MemoryGrow { delta, .. } => vec![delta.0],
+        Opcode::CondBranch { cond, .. } => vec![cond.0],
+        Opcode::Select {
+            val_true,
+            val_false,
+            cond,
+            ..
+        } => vec![val_true.0, val_false.0, cond.0],
+        Opcode::I64Add {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64Sub {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64And {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64Or {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64Xor {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64Eq {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64Ne {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64LtS {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64GtS {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64LeS {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64GeS {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64LtU {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64GtU {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64LeU {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64GeU {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64Mul {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64DivS {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64DivU {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64RemS {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64RemU {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64Shl {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64ShrS {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64ShrU {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64Rotl {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        }
+        | Opcode::I64Rotr {
+            src1_lo,
+            src1_hi,
+            src2_lo,
+            src2_hi,
+            ..
+        } => vec![src1_lo.0, src1_hi.0, src2_lo.0, src2_hi.0],
+        Opcode::I64Eqz { src_lo, src_hi, .. }
+        | Opcode::I64Clz { src_lo, src_hi, .. }
+        | Opcode::I64Ctz { src_lo, src_hi, .. }
+        | Opcode::I64Popcnt { src_lo, src_hi, .. } => vec![src_lo.0, src_hi.0],
+        Opcode::I64Extend8S { src_lo, .. }
+        | Opcode::I64Extend16S { src_lo, .. }
+        | Opcode::I64Extend32S { src_lo, .. }
+        | Opcode::I32WrapI64 { src_lo, .. } => vec![src_lo.0],
+        Opcode::Return { value } => value.iter().map(|v| v.0).collect(),
+    }
+}
+
+/// RQ-93-VALUEHOME: where each vreg and each local is read for the last time,
+/// as instruction positions. A read inside a loop counts at the loop's end,
+/// because the next round reads again, unless the same loop makes the value
+/// anew each round before it is read.
+struct LastReads {
+    vregs: HashMap<u32, usize>,
+    locals: HashMap<u32, usize>,
+    /// The first instruction that reads or writes each local.
+    first_access: HashMap<u32, usize>,
+    /// Where a load defines each vreg. Loads get their registers before the
+    /// lowering starts, so having one does not mean the value exists yet.
+    loaded_at: HashMap<u32, usize>,
+    /// Per instruction, the last one a branch back can lead from: itself
+    /// outside a loop, the end of the outermost loop inside one.
+    reach: Vec<usize>,
+}
+
+impl LastReads {
+    fn new(instructions: &[Instruction], result: &[Option<u32>]) -> Self {
+        let label_at = |want: usize| {
+            instructions
+                .iter()
+                .position(|i| matches!(&i.opcode, Opcode::Label { id } if *id == want))
+        };
+        let loops: Vec<(usize, usize)> = instructions
+            .iter()
+            .enumerate()
+            .filter_map(|(at, i)| match &i.opcode {
+                Opcode::Branch { target } | Opcode::CondBranch { target, .. } => label_at(*target)
+                    .filter(|&start| start <= at)
+                    .map(|start| (start, at)),
+                _ => None,
+            })
+            .collect();
+        // Widen until no loop reaches further: loops can overlap. A loop that
+        // starts at or before `made`, where the value comes from, is no reason.
+        let end_of_read = |mut at: usize, made: Option<usize>| {
+            let outside = |s: usize| made.is_none_or(|d| d < s);
+            while let Some(&(_, end)) = loops
+                .iter()
+                .find(|&&(s, e)| s <= at && at < e && outside(s))
+            {
+                at = end;
+            }
+            at
+        };
+        let (mut vregs, mut locals) = (HashMap::new(), HashMap::new());
+        let mut first_access = HashMap::new();
+        let mut loaded_at = HashMap::new();
+        // Where each vreg is made first; one an operation outside the list of
+        // `spill_exhaust_defs` makes is missing and counts as made outside.
+        let mut made_at: HashMap<u32, usize> = HashMap::new();
+        let mut reach = Vec::with_capacity(instructions.len());
+        for (at, i) in instructions.iter().enumerate() {
+            let until = end_of_read(at, None);
+            reach.push(until);
+            if let Opcode::Load { addr, .. }
+            | Opcode::I64Load { addr, .. }
+            | Opcode::Store { addr, .. }
+            | Opcode::TeeStore { addr, .. } = &i.opcode
+            {
+                first_access.entry(*addr).or_insert(at);
+            }
+            if let Opcode::Load { dest, .. } = &i.opcode {
+                loaded_at.entry(dest.0).or_insert(at);
+            }
+            let note = |m: &mut HashMap<u32, usize>, k: u32, until: usize| {
+                let last = m.entry(k).or_insert(until);
+                *last = (*last).max(until);
+            };
+            for v in read_vregs(&i.opcode) {
+                note(&mut vregs, v, end_of_read(at, made_at.get(&v).copied()));
+            }
+            for v in spill_exhaust_defs(&i.opcode).into_iter().flatten() {
+                made_at.entry(v).or_insert(at);
+            }
+            if let Opcode::Load { addr, .. } | Opcode::I64Load { addr, .. } = &i.opcode {
+                note(&mut locals, *addr, until);
+            }
+        }
+        for v in result.iter().flatten() {
+            vregs.insert(*v, instructions.len());
+        }
+        Self {
+            vregs,
+            locals,
+            first_access,
+            loaded_at,
+            reach,
+        }
+    }
+}
+
+/// RQ-93-VALUEHOME: what the registers held before one instruction was lowered,
+/// as far as something later still reads it.
+struct HeldValues {
+    at: usize,
+    arm_start: usize,
+    vregs: Vec<(u32, crate::rules::Reg)>,
+    locals: Vec<(u32, crate::rules::Reg)>,
+}
+
+impl HeldValues {
+    fn new(
+        at: usize,
+        arm_start: usize,
+        last: &LastReads,
+        vreg_to_arm: &HashMap<u32, crate::rules::Reg>,
+        local_to_reg: &HashMap<u32, crate::rules::Reg>,
+        fixed_home: impl Fn(u32) -> Option<crate::rules::Reg>,
+    ) -> Self {
+        let later = |m: &HashMap<u32, usize>, k: &u32| m.get(k).is_some_and(|&l| l > at);
+        let held = |homes: &HashMap<u32, crate::rules::Reg>,
+                    m: &HashMap<u32, usize>|
+         -> Vec<(u32, crate::rules::Reg)> {
+            homes
+                .iter()
+                .filter(|(k, _)| later(m, k))
+                .map(|(k, r)| (*k, *r))
+                .collect()
+        };
+        // RQ-93-LOOPLOCAL: a local without a home yet can hold a value too: a
+        // parameter does from the start, another local when a loop leads back
+        // here from its assignment further down.
+        let mut locals = held(local_to_reg, &last.locals);
+        for l in last.locals.keys().filter(|l| later(&last.locals, l)) {
+            let holds = |home| match last.first_access.get(l) {
+                _ if local_to_reg.contains_key(l) => false,
+                _ if crate::reg_contract::ARGUMENT.contains(&home) => true,
+                Some(&first) => first <= last.reach[at],
+                None => false,
+            };
+            locals.extend(fixed_home(*l).filter(|&r| holds(r)).map(|r| (*l, r)));
+        }
+        let mut vregs = held(vreg_to_arm, &last.vregs);
+        vregs.retain(|(v, _)| last.loaded_at.get(v).is_none_or(|&d| d < at));
+        Self {
+            at,
+            arm_start,
+            vregs,
+            locals,
+        }
+    }
+
+    /// No code emitted since writes the register of a value that is still read
+    /// later. A value that got another home, or the local this instruction
+    /// assigns, is not one of them. Unknown effects are refused.
+    fn check(
+        &self,
+        op: &Opcode,
+        emitted: &[ArmOp],
+        vreg_to_arm: &HashMap<u32, crate::rules::Reg>,
+        local_to_reg: &HashMap<u32, crate::rules::Reg>,
+    ) -> Result<()> {
+        let refuse = |what: String| {
+            Err(Error::synthesis(format!(
+                "optimized path: {what} (RQ-93-VALUEHOME); falling back to direct selector"
+            )))
+        };
+        let assigned = match op {
+            Opcode::Store { addr, .. } | Opcode::TeeStore { addr, .. } => Some(*addr),
+            _ => None,
+        };
+        for arm in &emitted[self.arm_start..] {
+            if matches!(
+                arm,
+                ArmOp::Label { .. }
+                    | ArmOp::B { .. }
+                    | ArmOp::BOffset { .. }
+                    | ArmOp::BCondOffset { .. }
+                    | ArmOp::Bcc { .. }
+                    | ArmOp::Bhs { .. }
+                    | ArmOp::Blo { .. }
+                    | ArmOp::Udf { .. }
+            ) {
+                continue;
+            }
+            // `memory.size` has no entry in the effect table: it is one shift,
+            // from R10 to `rd`.
+            let defs = match arm {
+                ArmOp::MemorySize { rd, .. } => Some(vec![*rd]),
+                _ => crate::liveness::reg_effect(arm).map(|e| e.defs.to_vec()),
+            };
+            let Some(defs) = defs else {
+                if self.vregs.is_empty() && self.locals.is_empty() {
+                    continue;
+                }
+                return refuse(format!("the registers {arm:?} writes are not known"));
+            };
+            for r in &defs {
+                if let Some((v, _)) = self
+                    .vregs
+                    .iter()
+                    .find(|(v, home)| home == r && vreg_to_arm.get(v) == Some(r))
+                {
+                    return refuse(format!(
+                        "instruction {} writes {r:?}, which holds v{v} for a later read",
+                        self.at
+                    ));
+                }
+                if let Some((l, _)) = self.locals.iter().find(|(l, home)| {
+                    home == r && Some(*l) != assigned && local_to_reg.get(l).is_none_or(|h| h == r)
+                }) {
+                    return refuse(format!(
+                        "instruction {} writes {r:?}, which holds local {l} for a later read",
+                        self.at
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The i64 half vregs (and conversion i32 sources) `op`'s lowering reads from
@@ -8012,6 +8650,58 @@ impl Default for OptimizerBridge {
 mod tests {
     use super::*;
     use crate::rules::Reg;
+
+    // rivet: verifies RQ-93-VALUEHOME
+    #[test]
+    fn a_value_made_in_a_loop_is_needed_until_its_read_only() {
+        use synth_opt::Reg as V;
+        // v0 is loaded before the loop, v1 in it; both are read once, in it.
+        let code = [
+            Opcode::Load {
+                dest: V(0),
+                addr: 1,
+            },
+            Opcode::Label { id: 7 },
+            Opcode::Load {
+                dest: V(1),
+                addr: 1,
+            },
+            Opcode::Add {
+                dest: V(2),
+                src1: V(0),
+                src2: V(1),
+            },
+            Opcode::Store { src: V(2), addr: 1 },
+            Opcode::Const {
+                dest: V(3),
+                value: 10,
+            },
+            Opcode::LtU {
+                dest: V(4),
+                src1: V(2),
+                src2: V(3),
+            },
+            Opcode::CondBranch {
+                cond: V(4),
+                target: 7,
+            },
+        ];
+        let code: Vec<_> = code
+            .into_iter()
+            .enumerate()
+            .map(|(id, opcode)| Instruction {
+                id,
+                opcode,
+                block_id: 0,
+                is_dead: false,
+            })
+            .collect();
+        let last = LastReads::new(&code, &[]);
+        assert_eq!(last.vregs[&0], 7, "the next round reads it again");
+        assert_eq!(last.vregs[&1], 3, "the next round loads it again");
+        assert_eq!(last.vregs[&3], 6, "the next round makes the constant again");
+        assert_eq!(last.locals[&1], 7, "the local itself is read next round");
+    }
 
     /// RQ-65-ALIASCLASS (#1189): the OPTIMIZED selector aliases too — a
     /// `local.get`'s vreg is mapped straight onto the param register
@@ -9792,10 +10482,10 @@ mod tests {
         let err = bridge
             .ir_to_arm(&pressure_ir(), 2)
             .expect_err("6 live values over a 5-reg pool must decline flag-off");
-        assert!(
-            err.to_string().contains("#496"),
-            "decline must be the #496 exhaustion decline; got: {err}"
-        );
+        // The register handed out holds a value that is read later, which
+        // RQ-93-VALUEHOME refuses at that instruction. #496 refuses the same
+        // function at its end.
+        assert!(err.to_string().contains("RQ-93-VALUEHOME"), "got: {err}");
     }
 
     #[test]
@@ -10060,7 +10750,9 @@ mod tests {
         let err = bridge
             .ir_to_arm(&ir, 2)
             .expect_err("unsupported opcode must keep the #496 decline");
-        assert!(err.to_string().contains("#496"), "got: {err}");
+        // Refused as before; RQ-93-VALUEHOME names the write that #496 (at the
+        // end of the function) would refuse it for.
+        assert!(err.to_string().contains("RQ-93-VALUEHOME"), "got: {err}");
     }
 
     // ---- #587: i64 register-PAIR exhaustion — pair-aware Belady eviction ----
@@ -10141,7 +10833,9 @@ mod tests {
         let err = bridge
             .ir_to_arm(&pressure_i64_ir(), 0)
             .expect_err("5 live pairs over 4 candidates must decline flag-off");
-        assert!(err.to_string().contains("#496"), "got: {err}");
+        // Refused as before; RQ-93-VALUEHOME names the write that #496 (at the
+        // end of the function) would refuse it for.
+        assert!(err.to_string().contains("RQ-93-VALUEHOME"), "got: {err}");
     }
 
     #[test]

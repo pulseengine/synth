@@ -61,7 +61,7 @@ def compile_gust(out: str) -> None:
     # Default (optimized) path — NO --relocatable. This is the path issue #390's
     # 816 B / shadow-stack numbers describe.
     cmd = [
-        synth_bin(), "compile", str(FIXTURE),
+        synth_bin(), "compile", str(FIXTURE), "--optimize",
         "-o", out, "-b", "arm", "--target", "cortex-m4", "--all-exports",
     ]
     r = subprocess.run(cmd, capture_output=True, text=True)

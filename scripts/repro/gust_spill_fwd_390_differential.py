@@ -79,7 +79,7 @@ def compile_cfg(out, env_extra):
     env.pop("SYNTH_SPILL_REALLOC", None)
     env.update(env_extra)
     r = subprocess.run(
-        [SYNTH, "compile", str(WASM), "-o", out, "-b", "arm",
+        [SYNTH, "compile", str(WASM), "--optimize", "-o", out, "-b", "arm",
          "--target", "cortex-m4", "--all-exports"],
         capture_output=True, text=True, env=env,
     )

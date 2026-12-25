@@ -87,7 +87,7 @@ SYNTH = os.environ.get("SYNTH", "./target/debug/synth")
 CODE, STK, RET, MEM = 0x100000, 0x900000, 0x300000, 0x20000000
 M32 = 0xFFFFFFFF
 
-LEGS = (("default", []), ("no-optimize", ["--no-optimize"]), ("relocatable", ["--relocatable"]))
+LEGS = (("optimize", ["--optimize"]), ("no-optimize", ["--no-optimize"]), ("relocatable", ["--relocatable"]))
 
 # (export, [args]) — the spec files' own assertion vectors for the spec
 # functions; both branch directions and the out-of-range default for the

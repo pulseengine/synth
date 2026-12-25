@@ -1051,8 +1051,42 @@ impl InstructionSelector {
         let mut vfp_cf_floor: usize = 0;
         // RQ-91-MVDROP: reachability, for the `Drop` underflow check below.
         let mut reachability = synth_core::wasm_stack_check::Reachability::default();
+        let mut write_check: Option<write_check::WriteCheck> = None;
+        let entry_code = instructions.len();
         for (idx, op) in wasm_ops.iter().enumerate() {
+            // RQ-93-WRITECHECK: the arms below leave through `continue`, so the
+            // code of one op is checked before the next one starts.
+            if let Some(check) = write_check.take() {
+                check.after(&instructions, entry_code, &stack)?;
+            }
             let reachable_here = reachability.step(op);
+            // RQ-93-JOINSTATE: what the previous op did to the values waiting
+            // beneath the open constructs, and whether this `end` may close.
+            mark_moved_prefixes(&mut block_labels, &stack);
+            if matches!(op, WasmOp::End)
+                && let Some(bl) = block_labels.last()
+            {
+                check_join_state(bl)?;
+            }
+            let call_args = match op {
+                Call(f) => self
+                    .func_arg_counts
+                    .get(*f as usize)
+                    .map_or(0, |&n| n as usize),
+                CallIndirect { type_index, .. } => {
+                    1 + (self.type_arg_counts.get(*type_index as usize)).map_or(0, |&n| n as usize)
+                }
+                _ => 0,
+            };
+            write_check = write_check::WriteCheck::before(
+                idx,
+                op,
+                reachable_here,
+                call_args,
+                &stack,
+                &block_labels,
+                instructions.len(),
+            );
             // Param registers still live at this op — reserved from temp/pair/
             // reload allocation so a constant/result/reload never clobbers a live
             // param (#193).
@@ -1107,7 +1141,11 @@ impl InstructionSelector {
                     | WasmOp::Br(_)
                     | WasmOp::BrIf(_)
                     | WasmOp::BrTable { .. } => {
-                        if !stack.is_empty() {
+                        // RQ-93-ENDRELOAD: a value beneath the innermost
+                        // construct stays in its slot. Reloading it here, inside
+                        // the arm, moves it on one path only.
+                        let own = block_labels.last().map_or(0, |bl| bl.entry_height);
+                        if stack.len() > own {
                             vfp_reload_spilled(
                                 stack.len() - 1,
                                 &mut stack,
@@ -1217,6 +1255,15 @@ impl InstructionSelector {
                     snapshot_home_reg_aliases(h, skip, st, nt, ins, &mut spill, &live_params, idx)?;
                 }
             }
+            // RQ-93-JOINSTATE: the retry of a function whose waiting values were
+            // moved inside a construct. The construct's own parameters, and an
+            // `if`'s condition, are consumed inside or at the entry and stay.
+            if self.settle_waiting && matches!(op, If | Block | Loop) {
+                let (params, _) = self.block_arity.get(ctrl_ord).copied().unwrap_or((0, 0));
+                let own = params as usize + usize::from(matches!(op, If));
+                let waiting = stack.len().saturating_sub(own);
+                settle_waiting_values(&mut stack[..waiting], &mut instructions, &mut spill, idx)?;
+            }
             // #1069 (RQ-60-VFPPRESSURE increment 1): intercept the AEABI-routed
             // i64<->f32 conversions BEFORE `try_lower_f32` — its arms for these
             // ops run on DOUBLE-precision machinery (D-temps, VCVT.F64), which
@@ -1236,6 +1283,7 @@ impl InstructionSelector {
                     &layout,
                     &local_to_reg,
                     &live_params,
+                    &branch_target_regs(&block_labels),
                     &mut cf,
                 )?;
                 continue;
@@ -3021,8 +3069,8 @@ impl InstructionSelector {
                     )?;
                     // Result goes in R0 if this is the last value-producing op (before End)
                     // Check if next op is End or if we're at the last position
-                    let is_return_value = idx == wasm_ops.len() - 1
-                        || (idx + 1 < wasm_ops.len() && matches!(wasm_ops[idx + 1], End));
+                    let is_return_value =
+                        load_result_goes_in_r0(wasm_ops, idx, &live_params, &stack);
                     let dst = if is_return_value {
                         Reg::R0
                     } else {
@@ -3245,8 +3293,8 @@ impl InstructionSelector {
                         &live_params,
                         idx,
                     )?;
-                    let is_return_value = idx == wasm_ops.len() - 1
-                        || (idx + 1 < wasm_ops.len() && matches!(wasm_ops[idx + 1], End));
+                    let is_return_value =
+                        load_result_goes_in_r0(wasm_ops, idx, &live_params, &stack);
                     let dst = if is_return_value {
                         Reg::R0
                     } else {
@@ -4543,6 +4591,8 @@ impl InstructionSelector {
                         result_slot: None, // ditto, for an f32-carrying block (#1318)
                         param_regs: Vec::new(),
                         entry_height: stack.len().saturating_sub(params as usize),
+                        entry_prefix: stack[..stack.len().saturating_sub(params as usize)].to_vec(),
+                        prefix_moved: false,
                         dead_prefix: None,
                         branched: false,
                     });
@@ -4631,6 +4681,8 @@ impl InstructionSelector {
                         result_slot: None, // #1318
                         param_regs,
                         entry_height: stack.len().saturating_sub(params_n),
+                        entry_prefix: stack[..stack.len().saturating_sub(params_n)].to_vec(),
+                        prefix_moved: false,
                         dead_prefix: None,
                         branched: false,
                     });
@@ -4674,6 +4726,8 @@ impl InstructionSelector {
                         result_slot: None, // #1318
                         param_regs: Vec::new(),
                         entry_height: stack.len().saturating_sub(params as usize),
+                        entry_prefix: stack[..stack.len().saturating_sub(params as usize)].to_vec(),
+                        prefix_moved: false,
                         dead_prefix: None,
                         branched: false,
                     });
@@ -5038,16 +5092,12 @@ impl InstructionSelector {
                                     )?;
                                 } else {
                                     if else_results.len() == then_results.len() {
-                                        for (then_v, else_v) in
-                                            then_results.iter().zip(else_results.iter())
-                                        {
-                                            reconcile_if_result(
-                                                then_v,
-                                                else_v,
-                                                &mut instructions,
-                                                idx,
-                                            )?;
-                                        }
+                                        reconcile_if_results(
+                                            &then_results,
+                                            &else_results,
+                                            &mut instructions,
+                                            idx,
+                                        )?;
                                     } else {
                                         // Arity mismatch between arms with both
                                         // arms live (invalid wasm). Restore what
@@ -6140,6 +6190,7 @@ impl InstructionSelector {
                                 &mut instructions,
                                 &preserved,
                                 &stack_live_regs(&stack),
+                                &branch_target_regs(&block_labels),
                                 &local_to_reg,
                                 &layout,
                                 &mut spill,
@@ -6427,6 +6478,7 @@ impl InstructionSelector {
                             &mut instructions,
                             &preserved,
                             &stack_live_regs(&stack),
+                            &branch_target_regs(&block_labels),
                             &local_to_reg,
                             &layout,
                             &mut spill,
@@ -9303,6 +9355,9 @@ impl InstructionSelector {
                 bl.dead_prefix = Some(stack[..bl.entry_height].to_vec());
             }
         }
+        if let Some(check) = write_check.take() {
+            check.after(&instructions, entry_code, &stack)?;
+        }
 
         // Function epilogue: place the AAPCS return value in R0 (if the last
         // expression result isn't already there), deallocate the local frame,
@@ -9461,9 +9516,8 @@ impl InstructionSelector {
         // of a register-homed local pushes the HOME REGISTER uncopied, so any
         // instruction that writes that register while the local is still read
         // — other than the local's own set/tee — is the #677/#989/#1189 class.
-        // Armed by `SYNTH_HOME_ALIAS_AUDIT` (the corpus sweep and the
-        // per-opcode oracle run with it); a hit is a LOUD DECLINE naming the
-        // write, never a rewrite. Unset, this call is byte-invisible. The home
+        // It runs for every function (RQ-93-WRITECHECK); a hit is a LOUD
+        // DECLINE naming the write, never a rewrite. The home
         // set, the walk, the `plant` potency probe and the decline text all
         // live in `home_alias.rs` — this call is the selector's only contact.
         crate::home_alias::selector_hook(
@@ -9605,18 +9659,12 @@ fn write_i64_param_home(
     let target_hi = i64_pair_hi(target)?;
     let val_hi = i64_pair_hi(val)?;
     let mut rsv = live_params.to_vec();
-    rsv.push(val);
-    rsv.push(val_hi);
-    snapshot_home_reg_aliases(
-        target,
-        skip,
-        stack,
-        next_temp,
-        instructions,
-        spill,
-        &rsv,
-        idx,
-    )?;
+    // RQ-93-PAIRHOME: both registers of the home are written, so a value waiting
+    // in either is copied out first, and into neither.
+    rsv.extend([val, val_hi, target, target_hi]);
+    for half in [target, target_hi] {
+        snapshot_home_reg_aliases(half, skip, stack, next_temp, instructions, spill, &rsv, idx)?;
+    }
     let moves = if val_hi == target {
         [(target_hi, val_hi), (target, val)]
     } else {

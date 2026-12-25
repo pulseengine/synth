@@ -218,7 +218,7 @@ def unicorn_run(mode, syms, text, base, fn, x):
 
 LEGS = [
     # (name, target, extra flags, expect_optimized, unicorn mode, check r11 after)
-    ("thumb-optimized", "cortex-m4", [], True, UC_MODE_THUMB, True),
+    ("thumb-optimized", "cortex-m4", ["--optimize"], True, UC_MODE_THUMB, True),
     ("thumb-direct", "cortex-m4", ["--no-optimize"], False, UC_MODE_THUMB, True),
     ("a32-direct", "cortex-r5", ["--relocatable", "--no-optimize"], False, UC_MODE_ARM, True),
 ]

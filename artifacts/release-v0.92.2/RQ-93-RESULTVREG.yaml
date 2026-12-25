@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-RESULTVREG
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "the optimized path returns the function's result after its passes"
+    description: >
+      The optimized ARM path shall return the value on top of the operand stack at the function's end. When its passes leave another value last, the function shall go to the direct selector.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "the passes ran after the check that the result is the last value produced, and could remove the instruction that produced it"
+      done-when: >
+        manual:2027-03-31 a function that reads its result again after other values agrees with the reference.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        the_result_is_the_top_of_the_stack runs the functions on kiln and, as the emitted code, under
+        unicorn: in self-contained images.

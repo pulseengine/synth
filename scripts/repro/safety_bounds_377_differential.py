@@ -112,7 +112,7 @@ def pattern():
 
 def compile_elves():
     outs = {}
-    for name, extra in (("optimized", []), ("direct", ["--no-optimize"])):
+    for name, extra in (("optimized", ["--optimize"]), ("direct", ["--no-optimize"])):
         elf = f"/tmp/sb377_{name}.elf"
         env = dict(os.environ, SYNTH_PATH_DEBUG="1")
         r = subprocess.run(

@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-LOOPLOCAL
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a local in a loop is protected before its first assignment in text order"
+    description: >
+      The check of RQ-93-VALUEHOME shall cover a parameter from the start of the function, and a declared local at every instruction that a loop can reach after the local was assigned, also when the assignment stands further down.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "the check knew a local only from its first access in text order on, and in the second round an earlier instruction overwrote it"
+      done-when: >
+        manual:2027-03-31 the functions of the test agree with the reference on every leg.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        a_local_keeps_its_value_around_a_loop runs the functions on kiln and, as the emitted code, under
+        unicorn.

@@ -277,8 +277,9 @@ unrepresentable."*
 That is the means. The end it buys: **match native code generation, and beat it
 where a verified compiler can do something an unverified one cannot.**
 
-Measured today (`artifacts/parity-benchmark.md`, regenerable): the default path
-is **1.64×–3.48× larger** than native C/Rust at `-Os`. Supplied with a *proven
+Measured on the optimizing path (`artifacts/parity-benchmark.md`, regenerable),
+which needs `--optimize` and is not trusted yet: code is **1.64×–3.48× larger**
+than native C/Rust at `-Os`. Supplied with a *proven
 premise* as a certificate, the same kernels reach **0.54×** on the clamp shape —
 below `gcc -Os`, within two bytes of the LLVM floor — and **1.00×** on software
 bounds, where the guarded build equals the *unguarded* one and the guard tax is

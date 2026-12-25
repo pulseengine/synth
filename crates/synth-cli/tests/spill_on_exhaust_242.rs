@@ -40,6 +40,7 @@ fn compile(out: &str, spill_on_exhaust: bool) -> String {
     let out = cmd
         .args([
             "compile",
+            "--optimize",
             fixture().to_str().unwrap(),
             "-o",
             out,

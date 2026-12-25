@@ -5,6 +5,171 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.92.2] - 2026-12-25
+
+This patch repairs wrong code. For ARM, 0.92.1 and older versions can compile a valid module without
+an error to code that returns a wrong result. We ran 159 published versions, 0.3.1 to 0.92.1, and
+all are affected; for the four older ones we have no program to run. The causes are in the use of
+registers, in the stack frame and in start values that were left out. Rebuild ARM code with
+0.92.2. The optimizing path, where part of the causes were, is now off unless you ask for it.
+We do not claim that no such fault is left.
+
+### Who should act
+
+- **You build for ARM (Cortex-M or Cortex-R5), images or `--relocatable` objects:** rebuild with
+  0.92.2 and test again. We found no older version and no option that is free of these faults.
+- **You run a self-contained image (Cortex-M, or RISC-V linked with our start file) on a board:** the
+  start code does not clear RAM. Wasm memory that your module never wrote then holds whatever was in
+  RAM, not 0. **0.92.2 does not repair this**; 0.92.3 will. Clear RAM before the image starts, for
+  example in your boot loader, also after a warm reset. An object (`--relocatable`) leaves this to
+  the program it is linked into: that program must clear the memory too. We ran a Cortex-M image
+  of 159 published versions (0.3.1 to 0.92.1) and of 0.92.2 in an emulator with RAM filled with a
+  pattern: all read the pattern. For RISC-V we ran 0.92.1 and 0.92.2; the start file has been like
+  this since 0.2.0, from reading the source.
+- **You use `--safety-bounds software`, or a value from outside decides how much a function
+  computes:** read the security advisory
+  (https://github.com/pulseengine/synth/security/advisories). Two of the faults can write or read outside the
+  memory they belong to.
+- **You build an image for a Cortex-R5:** in one image, two functions could use different
+  addresses for the start of linear memory, so one did not find what the other had stored. Every
+  published version from 0.17.0 to 0.92.1 does this by default (93 of 93 run with one test program).
+  `--no-optimize` avoided it.
+- **You build for RISC-V:** rebuild if your module has a data segment with a computed address, or
+  if you compile one function with `--func-name` or `--func-index` and the module has data segments.
+- **You build for RISC-V, AArch64 or x86-64:** the register and stack faults are in ARM code. We did
+  not test the other targets for similar ones. The new refusals for start values apply.
+
+To get it: `cargo install synth-cli --version 0.92.2`, or the archives below. `synth --version` must
+print 0.92.2.
+
+### Evidence
+
+| Claim | Evidence | Record |
+|---|---|---|
+| Values in registers were overwritten or not brought back | `value_homes_oracle.rs`: 17 tests for these faults, each run on kiln (our wasm engine) and, as synth's machine code, in an emulator. 0.92.1 fails all 17, 0.92.2 none. An 18th test keeps a valid function from being refused. All 159 older releases we could run (0.3.1 to 0.92.1) fail at least 5 | RQ-93-VALUEHOME and the records under "Changes" |
+| Each listed kind of start value is placed, refused, or left to the embedder as documented | a table of output kinds and start values, each cell compiled | RQ-93-STARTMATRIX |
+| The tests can see each fault | Eleven repairs were taken out one at a time, and the test went red each time. A twelfth shows only when a second one is taken out too; that run was red as well | the same |
+| Real modules still compile | 886 module files of our projects relay, meld, loom and gale, at most 4 MB each: no function that 0.92.1 compiled is refused, in five ARM modes without `--native-pointer-abi` | RQ-93-NEWREFUSAL |
+| No difference in random programs | Three generators, six to eight modes each, about 259,700 functions compared with wasmtime, none different. On the same programs of one generator, 0.92.1 returned a wrong value for 183 of 522 functions in images | RQ-93-WRITECHECK |
+| The official test suite | 11,666 checks of the suite run on Cortex-M4 and 24,123 on Cortex-M7 with a double-precision unit. All give the expected result except 27 on each, which all need `memory.grow` to succeed (see "Known limitations"); 0.92.1 has the same 27. The rest of the 57,588 checks could not run, mostly because synth refuses the module | RQ-93-NEWREFUSAL |
+
+All figures come from emulation, not from hardware. We put 11 faults back on purpose. The new
+checks in the compiler refused the test program for four of them. Of the other seven, random
+programs found two on their own, and six when they started from the programs that belong to these
+faults. One was not found. So "none different" does not prove that no fault is left.
+
+Three separate AI reviewers read and ran the change and found no wrong result that is new. They did
+not cover `--optimize`, the bounds modes `mask` and `mpu`, x86-64 or real hardware.
+
+### Changes
+
+#### What may change for you
+
+- **The optimizing path is off by default.** Self-contained ARM images are built with direct
+  instruction selection, as `--relocatable` objects always were. `--optimize` switches the path on
+  and prints that it is not trusted yet. (RQ-93-OPTOFF)
+- **Size:** four flight modules (43 to 105 KB each) grew by 4 to 12 bytes. Over 207 of our own test
+  programs the total went from 140,854 to 139,062 bytes; one program can be between about 0.3 and 1.4
+  times its old size. We did not measure run time.
+- **`--optimize` with a self-contained Cortex-R5 image is refused.** Leave the option out.
+  (RQ-93-OPTOFF)
+- **`f32` without a float unit:** a few functions that only pass an `f32` through compiled on the
+  optimizing path alone. They are refused by default now; `--optimize` still compiles them. In our
+  own and the official test files these are 6 functions, in relay, meld, loom and gale none.
+- **Some modules are refused that compiled before.** The message names the reason and, where there
+  is one, the way out. Do not use the old object of such a module without checking it.
+- **Some functions that need more registers than the target has are refused although 0.92.1 compiled
+  them correctly.** We found none in relay, meld, loom and gale. In random programs built to run
+  out of registers it was about 110 of 7,000; in programs shaped like compiler output, 2 of 5,580.
+  The message then speaks of `register exhaustion`, a `spilled` value or a function that is `too
+  complex`. Split the function. We advise against staying on 0.92.1 for it: the repaired faults occur
+  in just such functions, without a message.
+
+#### ARM code
+
+- A value that waits while a block, an `if` or a loop runs is found where the code after it looks
+  for it, on every path. (RQ-93-JOINSTATE, RQ-93-PARAMIF, RQ-93-ENDRELOAD, RQ-93-BACKEDGE)
+- The result of a load, a call or an `if` no longer overwrites a register that is still in use.
+  (RQ-93-ENDRESULT, RQ-93-CALLRESULT, RQ-93-PAIRMOVE)
+- Assigning a local, also a 64-bit parameter, keeps the other values. (RQ-93-VALUEHOME,
+  RQ-93-PAIRHOME, RQ-93-LOOPLOCAL, RQ-93-LOCAL255)
+- A local that a path reads before it is set is zero. (RQ-93-UNSETLOCAL)
+- A function returns its result, both halves of a 64-bit one. (RQ-93-RESULTVREG, RQ-93-RESULTLOW)
+- When registers run out, waiting values go only into stack space that the function reserved.
+  (RQ-93-SPILLAREA, RQ-93-CONSTEVICT)
+- The register with the memory size is not used for other values, so a software bounds check
+  compares with the right size. (RQ-93-FIXEDREGS)
+
+#### New checks in the compiler
+
+- synth checks its ARM code while it writes it and refuses a function when a value that is still
+  needed is overwritten. It reads the finished code again and refuses a function when a store
+  through the stack pointer goes outside its stack frame.
+  (RQ-93-WRITECHECK, RQ-93-FRAMECHECK)
+
+#### Start values
+
+- A data segment whose address is computed is placed at the right address, or the module is
+  refused when the address depends on an import. (RQ-93-SEGOFFSET)
+- A Cortex-R5 image and a RISC-V object of one function cannot carry data segments. They refuse a
+  module that has one, unless `--embedder-data-init` says that you write the data. (RQ-93-DATADROP)
+- An image that cannot carry a global's start value refuses a function that reads it.
+  (RQ-93-GLOBALDROP)
+- A table with a start value for all entries, and an element segment outside its table, are
+  refused. The official test file `elem.wast` is refused for this reason. Use an element
+  segment to fill the table. (RQ-93-TABLEINIT)
+
+#### Native pointers and test files
+
+- With `--native-pointer-abi`, a constant between the stack pointer's start and the end of memory 0
+  is refused where a number is expected, or in a comparison with a value synth cannot trace to an
+  address. 0.92.1 turned such numbers into addresses without an error. This also refuses some
+  correct modules that compare or align addresses; compile those without the option.
+  (RQ-93-NPANUMBER)
+- A `.wast` file with several modules is refused for ARM when a function calls an import that
+  returns an `i64`. (RQ-93-WASTWIDECALL)
+
+#### Docs
+
+- Both embedding documents say that linear memory must be cleared before an object's code runs.
+- `docs/embedder-abi-relocatable-arm.md` says what R9, R10 and R11 must hold in interrupt handlers
+  and host functions, that R10 must be a power of two with `--safety-bounds mask`, and that
+  `synth verify-embedder` refuses a correct object with a signed 64-bit division.
+
+### Known limitations
+
+- The start code of a self-contained image does not clear RAM (see "Who should act").
+- Linear memory in a self-contained ARM image has a fixed size: `memory.grow` by more than 0 pages always
+  returns -1. The WebAssembly specification allows this.
+- The new checks cannot see everything: an address computed from the stack pointer into another
+  register, two values that share a place inside the frame, and the scratch registers of a single
+  operation.
+- The optimizing path is tested far less than the default.
+- With `--native-pointer-abi`, a number in the range named above that is only returned, stored,
+  passed on or added still becomes an address without an error.
+- `synth verify-embedder` can refuse a correct object (signed 64-bit division and remainder).
+- Do not pass a list from scry 1.10.0 to 3.4.0 to `--proven-safe`
+  (https://github.com/pulseengine/scry/issues/284).
+- The modules of one `.wast` file share one linear memory of the largest size. Compile them one by
+  one if they must not see each other's data.
+- With `--native-pointer-abi`, a data segment past the end of memory 0 is not refused.
+- synth guesses the width of some locals. When the guess is wrong, it refuses a valid function, in
+  some cases with the untrue words `invalid wasm`, as 0.92.1 did.
+- A Cortex-R5 image only warns about an exported global whose start value it does not carry.
+- The default embedded build still emits no out-of-bounds trap.
+
+### Verify
+
+    cosign verify-blob --bundle SHA256SUMS.txt.cosign.bundle \
+      --certificate-identity 'https://github.com/pulseengine/synth/.github/workflows/release.yml@refs/tags/v0.92.2' \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS.txt
+
+### Falsification statement
+
+This release is wrong if a valid module that 0.92.2 compiles for ARM without an error returns
+another result than a wasm engine, in a case that "Known limitations" does not name, if one of the
+18 tests in `value_homes_oracle.rs` fails, or if `synth --version` does not print 0.92.2.
+
 ## [0.92.1] - 2026-12-19
 
 This patch fixes three results that were wrong without any error. With `--native-pointer-abi`,

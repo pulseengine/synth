@@ -254,6 +254,11 @@ BUCKETS = [
 # as `(memory 1 8)` and its one compiled export, `grow`, executed on the
 # pre-fix objects returns 0 (aarch64) and -1 (riscv) for `grow(0)`, where the
 # spec asserts 1 — memory 0 was sized as ZERO bytes.
+# RQ-93-TABLEINIT (v0.92.2): a table with a start value refuses the file, also
+# when it is one module of several. EXACTLY two files move, diffed against the
+# 0.92.1 binary: elem.wast and table.wast all_declined -> module_decline (table.wast
+# only on aarch64, where elem.wast was a module_decline before). i31.wast stays a
+# module_decline and changes its message. No `ok` and no `partial` moves.
 # RQ-93-MULTISP (v0.92.1): a global's start value is evaluated whole, not by its
 # first operator. array_copy.wast and array_fill.wast start a global with
 # `array.new`, whose first operand was read as the value; riscv and aarch64 now
@@ -261,7 +266,7 @@ BUCKETS = [
 # emitted for either file before. No other file moves on these two legs, and the
 # arm counts stay the same.
 PINS = {
-    "arm": dict(ok=16, partial=27, all_declined=92, module_decline=103,
+    "arm": dict(ok=16, partial=27, all_declined=90, module_decline=105,
                 no_module=9, no_exports=9, parse_fail=1, panic=0,
                 other_error=0),
     # v0.92 VCR-RA-003 (#1803): riscv ok 9 -> 10, partial 30 -> 29 — EXACTLY
@@ -271,7 +276,7 @@ PINS = {
     # validator's false positive (`SpillSlotAliased { slot: 0, .. }`, slot 0
     # being `$i1`'s frame home); it now compiles and is executed against kiln
     # in crates/synth-oracle/tests/rv32_local_home_redef_ra003.rs.
-    "riscv": dict(ok=10, partial=29, all_declined=92, module_decline=107,
+    "riscv": dict(ok=10, partial=29, all_declined=90, module_decline=109,
                   no_module=9, no_exports=9, parse_fail=1, panic=0,
                   other_error=0),
     # RQ-91-A64BELOW (#1740): aarch64 ok 21 -> 22, partial 20 -> 19 — EXACTLY
@@ -303,7 +308,7 @@ PINS = {
     # memory_fill.wast partial -> ok (bulk memory 0 -> 1) and
     # memory-multi.wast all_declined -> partial (its memory-0 functions use
     # memory.fill/memory.copy, which now lower). Nothing else moves.
-    "aarch64": dict(ok=25, partial=17, all_declined=75, module_decline=121,
+    "aarch64": dict(ok=25, partial=17, all_declined=74, module_decline=122,
                     no_module=9, no_exports=9, parse_fail=1, panic=0,
                     other_error=0),
     # RQ-89-CENSUSFLOAT (#1609): measured on 7e170d62. Against `arm`, EXACTLY
@@ -312,7 +317,7 @@ PINS = {
     #                    f32, float_misc all_declined -> partial
     #                    (float_misc/f32 keep VRINT trunc/nearest + f64 declines)
     #   arm_m4f -> arm_m7dp: f64, f64_bitwise, f64_cmp all_declined -> ok
-    "arm_m4f": dict(ok=19, partial=28, all_declined=88, module_decline=103,
+    "arm_m4f": dict(ok=19, partial=28, all_declined=86, module_decline=105,
                     no_module=9, no_exports=9, parse_fail=1, panic=0,
                     other_error=0),
     # PARAMI64 (#1714): arm_m7dp ok 23 -> 26, partial 27 -> 24 — local_get,
@@ -326,7 +331,7 @@ PINS = {
     # an i64 call argument was marshalled as an AAPCS register pair). Diffed
     # file by file against the pre-fix binary on all three ARM legs: the only
     # moves are the newly compiling exports listed at SKIPPED_FUNCTION_PINS.
-    "arm_m7dp": dict(ok=27, partial=23, all_declined=85, module_decline=103,
+    "arm_m7dp": dict(ok=27, partial=23, all_declined=83, module_decline=105,
                      no_module=9, no_exports=9, parse_fail=1, panic=0,
                      other_error=0),
 }
@@ -380,7 +385,10 @@ PINS = {
 # params is not marshalled). spec_exec_1636 executes its assert_return on
 # both legs (+2 directives, both pass). No file bucket moves; aarch64 and
 # riscv do not move.
-SKIPPED_FUNCTION_PINS = {"arm_m4f": 1481, "arm_m7dp": 1386}
+# RQ-93-TABLEINIT (v0.92.2): 1481 -> 1466 (arm_m4f) and 1386 -> 1371 (arm_m7dp).
+# elem.wast (10 skipped exports) and table.wast (5) are refused when they are
+# read, so their exports are no longer counted. Nothing new compiles.
+SKIPPED_FUNCTION_PINS = {"arm_m4f": 1466, "arm_m7dp": 1371}
 
 # Doc-cited derived figure, re-asserted at runtime against the pins above so
 # this comment line cannot rot: at-least-one-export (ok+partial) per backend:

@@ -124,7 +124,8 @@ SHAPES = [
 ]
 
 LEGS = {
-    "arm-sc": ["--all-exports", "--target", "cortex-m4", "--safety-bounds", "software"],
+    "arm-sc": ["--all-exports", "--target", "cortex-m4", "--optimize",
+               "--safety-bounds", "software"],
     "arm-sc-noopt": ["--all-exports", "--target", "cortex-m4", "--no-optimize",
                      "--safety-bounds", "software"],
     "arm-reloc": ["--all-exports", "--target", "cortex-m4", "--relocatable",

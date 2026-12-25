@@ -11,8 +11,8 @@ RQ-65-ALIASCLASS: `local.get` of a register-homed local pushes THE HOME
 REGISTER uncopied on the ARM direct selector; #677, #989 and #1189 were
 three consumers that wrote it, each a silent wrong answer found one at a
 time. `synth_synthesis::home_alias::audit` (exhaustive over all 222
-`ArmOp` variants, no wildcard) runs inside `select_with_stack` under
-`SYNTH_HOME_ALIAS_AUDIT` and turns any write to a LIVE local's home
+`ArmOp` variants, no wildcard) runs inside `select_with_stack` on every
+compile (RQ-93-WRITECHECK; `SYNTH_HOME_ALIAS_AUDIT` holds its flags) and turns any write to a LIVE local's home
 (other than that local's own set/tee, a write that IS or runs straight
 into the inline epilogue `pop {…, pc}`, or the save/restore round trip
 of a VFP home around a `bl` — calls carry the AAPCS VFP clobber, so a

@@ -22,7 +22,7 @@ programs, not just rejected shapes).
 
 This is the execution-side evidence the cargo gate (wcet_bound_gate.rs) cannot
 produce in-CI (no unicorn dep there); the gate pins the same fixtures analytically
-(exact composed literals 19/51/136, call-in-loop >= 10x leaf, trip floor, decline
+(exact composed literals 14/46/126, call-in-loop >= 10x leaf, trip floor, decline
 matrix). Observed at authoring (v0.48 branch, debug build): see the printed lines.
 
 Usage:
@@ -123,7 +123,7 @@ def main():
     rep = compile_wat(p, e)
     # root/mid/leaf all bounded and composed.
     # #1063: internal functions are keyed by their name-section names now
-    for nm, cyc_expect in [("leaf", 19), ("mid", 51), ("root", 136)]:
+    for nm, cyc_expect in [("leaf", 14), ("mid", 46), ("root", 126)]:
         f = sidecar_entry(rep, nm)
         assert f["status"] == "bounded" and f["cycles"] == cyc_expect, \
             f"{nm}: {f} (expected composed {cyc_expect})"

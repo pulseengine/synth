@@ -221,7 +221,7 @@ const LEGS: &[Leg] = &[
     Leg {
         name: "m4-default",
         cpu: Cpu::CortexM4,
-        flags: &["--target", "cortex-m4", "--all-exports"],
+        flags: &["--target", "cortex-m4", "--all-exports", "--optimize"],
         rv32: false,
     },
     Leg {

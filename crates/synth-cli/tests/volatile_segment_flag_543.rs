@@ -58,6 +58,7 @@ fn compile_text(
     let elf_str = elf.to_str().unwrap();
     let mut args = vec![
         "compile",
+        "--optimize",
         path.to_str().unwrap(),
         "-o",
         elf_str,

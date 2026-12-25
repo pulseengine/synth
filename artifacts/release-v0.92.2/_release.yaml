@@ -1,0 +1,11 @@
+# v0.92.2 patch release scope: COMMENTS ONLY, no statistics.
+#
+# WHY A PATCH. ARM code could return a wrong result without an error: values in
+# registers and in the stack frame were overwritten or not brought back, and
+# start values of a module (data segments, table entries, globals) were left
+# out or placed wrongly by some outputs.
+#
+# WHAT IT IS NOT. It adds no lowering and closes no issue: a case is compiled
+# right or refused. The optimizing path is off unless --optimize asks for it;
+# it is not free of faults. RQ-93-TABLEINIT and RQ-93-GLOBALDROP each name one
+# case that is not finished. The lanes planned for v0.93 stay there.

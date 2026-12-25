@@ -196,8 +196,8 @@ fn scan(wasm: &[u8]) -> Result<Scan> {
                         if memory_index != 0 {
                             continue; // multi-memory declines self-contained anyway
                         }
-                        // Only a lone `i32.const`: the decoder places a segment
-                        // by its first operator, so a computed offset is refused.
+                        // Only a lone `i32.const` is read here; a computed
+                        // offset is refused.
                         let mut ops = offset_expr.get_operators_reader();
                         match (ops.read(), ops.read()) {
                             (Ok(Operator::I32Const { value }), Ok(Operator::End)) => {
@@ -860,9 +860,8 @@ mod tests {
         }
     }
 
-    /// The decoder places a data segment by the first operator of its offset, so
-    /// binding the arena must refuse every other form, as v0.92.0 did for a
-    /// global. An offset of -1 is past every arena.
+    /// Binding the arena reads only a lone `i32.const` offset, so it must refuse
+    /// every other form, as v0.92.0 did for a global. An offset of -1 is past every arena.
     // rivet: verifies RQ-93-MULTISP
     #[test]
     fn computed_data_offsets_are_refused() {

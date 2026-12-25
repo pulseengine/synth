@@ -989,8 +989,9 @@ support_levels:
         - scripts/repro/a32_i64_615_differential.py
       declines:
         - crates/synth-backend/tests/a32_no_silent_nop_615.rs
-    # L3: fails L2's loud-decline rule (RQ-91-R5DATAINIT). Promoted only when
-    # the image builder places data segments and global inits, or refuses.
+    # L3: no start code, no data segments, no global start values; refused
+    # unless the embedder writes them (RQ-93-DATADROP). Promoted only when
+    # the image builder places them (RQ-91-R5DATAINIT).
     - id: cortex-r5-image
       row: "Cortex-R5 self-contained image (`--target cortex-r5`)"
       level: L3
@@ -1512,7 +1513,7 @@ claims:
         glob: ['scripts/spec_compile_census.py']
         expect: 1
       - kind: count-eq                       # function-level pin (file buckets miss in-file float moves)
-        pattern: 'SKIPPED_FUNCTION_PINS = \{"arm_m4f": 1481, "arm_m7dp": 1386\}'
+        pattern: 'SKIPPED_FUNCTION_PINS = \{"arm_m4f": 1466, "arm_m7dp": 1371\}'
         glob: ['scripts/spec_compile_census.py']
         expect: 1
       - kind: count-min                      # the job runs the census (all legs by default)
@@ -2277,9 +2278,40 @@ claims:
         # baseline, so bound below.
         # GUARDRESHAPE (bounds guard, re-derived on main eed99a86): 21617 ->
         # 21728, waived below.
-        value: 21728
+        # JOINSTATE and ENDRESULT (RQ-93): 21728 -> 21844 (+116), waived below.
+        # PAIRMOVE (RQ-93): 21844 -> 21863 (+19), waived below.
+        value: 22288
         baseline: 17897
         waivers:
+          - to: 22288
+            reason: >-
+              v0.92.2: 21863 -> 22288 (+425). No arm lowers anything new. The
+              largest part is `instruction_selector/write_check.rs`, one check
+              over the emitted instructions of every operation: no register or
+              frame slot whose value is read later is written, and a moved value
+              arrives on every way. It refuses, it never rewrites. The rest is
+              the stored-value area, the header copies of a back edge, the
+              registers a call result may take, and 5 lines that keep a
+              param's declared width. Executed:
+              crates/synth-oracle/tests/value_homes_oracle.rs (18 tests, each
+              fault it covers planted back and seen red).
+          - to: 21863
+            reason: >-
+              RQ-93-PAIRMOVE: 21844 -> 21863 (+19). The per-result copy loop
+              and its helper are replaced by one parallel move over all
+              results, ordered or refused (`order_parallel_moves`). One
+              wildcard arm fell with them (52 -> 51). Executed:
+              crates/synth-oracle/tests/value_homes_oracle.rs.
+          - to: 21844
+            reason: >-
+              RQ-93-JOINSTATE and RQ-93-ENDRESULT: 21728 -> 21844 (+116).
+              New soundness decisions, none with a hand-written twin to
+              delete: each open construct records where the values waiting
+              beneath it live, `check_join_state` refuses to close one that
+              moved them on one path only, the retry stores them before the
+              construct opens, and `load_result_goes_in_r0` replaces the two
+              copies of the end-of-function test. No wildcard arm added.
+              Executed: crates/synth-oracle/tests/value_homes_oracle.rs.
           - to: 21728
             reason: >-
               GUARDRESHAPE: 21617 -> 21728 (+111, re-derived after
@@ -3961,7 +3993,10 @@ claims:
         # growth waived on selector_lines_code, the rest the test module (the
         # guard-shape, floor, trap-pad and immediate-predicate unit tests). No
         # waiver.
-        value: 33191
+        # JOINSTATE and ENDRESULT (RQ-93): 33191 -> 33307 (+116 code, see
+        # selector_lines_code; no test-module lines).
+        # PAIRMOVE (RQ-93): 33307 -> 33340 (+19 code, +14 test module).
+        value: 34076
       # RQ-58-WILDCARD's real denominator, and THE directed wildcard pin. 62
       # absorbing arms are in the lowering code; the other 43 of the plan's 105
       # are assertion helpers in the test module, where a `_ =>` is not a
@@ -4025,9 +4060,20 @@ claims:
         # `VFP_S_FILE`. Below the baseline, so the baseline moves with it.
         # RQ-91-NPAMODEL: 53 -> 52, the deleted constant-address guard's
         # `_ => continue` per-op match.
-        value: 52
-        baseline: 52
+        # PAIRMOVE (RQ-93): 52 -> 51.
+        value: 60
+        baseline: 51
         waivers:
+          - to: 60
+            reason: >-
+              v0.92.2: 51 -> 60, eight arms in
+              `instruction_selector/write_check.rs` and one `_ => 0` beside its
+              call (the operand count, read for the two call ops only). Of the
+              eight, six answer "not proven", which refuses the function, or do
+              nothing. The other two were compared with the full lists:
+              `always_reached`'s `_ => true` with every `ArmOp` that can branch,
+              `homes`'s `_ => Vec::new()` with every `StackVal`; the three it
+              takes are the frame slots, which `slot_of` checks.
           - to: 56
             reason: >-
               v0.88 native-pointer constant address (Refs #1563): +1, the
@@ -4083,7 +4129,8 @@ claims:
         # PARAMI64 (#1714): 92 -> 93, the `_ => None` of the unit test
         # `narrow_param_set_writes_the_aapcs_home_1714`'s MOV filter (test
         # region; the directed code-region count is unchanged).
-        value: 93
+        # PAIRMOVE (RQ-93): 93 -> 92.
+        value: 101
       # RQ-91-LEVELGATE (maintainer decision): the RV32 and AArch64 selectors
       # get the ceiling the ARM selector has had since RQ-58-METRIC, measured
       # over the non-test region by the same derivation. Baseline = the value at
@@ -5447,7 +5494,7 @@ claims:
       - kind: file-exists
         path: crates/synth-oracle/tests/aarch64_data_segments_kiln_oracle.rs
       - kind: count-min                      # the oracle's summary line is CI-pinned
-        pattern: 'ORACLE aarch64-kiln data-segments: 8615 steps'
+        pattern: 'ORACLE aarch64-kiln data-segments: 9246 steps'
         glob: ['.github/workflows/oracle-kiln.yml']
         min: 1
 
@@ -6295,14 +6342,14 @@ claims:
   # ---------------------------------------------------------------------------
   - id: SYNTH-STATUS-EVIDENCE-ANCHOR-1183
     doc: scripts/status_evidence_check.py
-    text: 'ANCHOR_TAG = "v0.92.0"'
+    text: 'ANCHOR_TAG = "v0.92.1"'
     evidence:
       - kind: count-eq                       # the two anchored counts, verbatim
         pattern: '(?m)^ANCHOR_DELIVERY = 135$'
         glob: ['scripts/status_evidence_check.py']
         expect: 1
       - kind: count-eq
-        pattern: '(?m)^ANCHOR_PROGRAMME = 1377$'
+        pattern: '(?m)^ANCHOR_PROGRAMME = 1383$'
         glob: ['scripts/status_evidence_check.py']
         expect: 1
       - kind: count-eq                       # the waiver channel is EMPTY

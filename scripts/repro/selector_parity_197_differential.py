@@ -174,7 +174,7 @@ RET = 0x00F0_0000  # return sentinel: LR points here, emu_start stops here
 INSN_LIMIT = 4_000_000
 ARG_REGS = [UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3]
 
-LEGS = (("optimized", []), ("direct", ["--no-optimize"]))
+LEGS = (("optimized", ["--optimize"]), ("direct", ["--no-optimize"]))
 
 # ---------------------------------------------------------------------------
 # FLOORS — non-vacuity. See the module docstring. Measured on the corpus at
@@ -202,9 +202,15 @@ LEGS = (("optimized", []), ("direct", ["--no-optimize"]))
 # note), stated where it is measurable. The floor moves DOWN here exactly
 # once, with this reason; a further fall without one is scan rot and stays
 # red.
+# RE-DERIVED for v0.92.2 (RQ-93-VALUEHOME and the records beside it): the
+# optimizing path hands a function to the direct one where it used to
+# overwrite a value. On the same corpus 5 functions moved from "bytes differ"
+# (1,353 -> 1,348) to "byte-identical" (744 -> 749), and 1,150 functions stay
+# on the optimizing path. The floor for differing functions moves down for
+# that reason only; the one for optimized functions stays.
 # ---------------------------------------------------------------------------
 FLOORS_FULL = dict(modules_both=250, assertions_compared=14_500,
-                   optimized_funcs=1_150, differing_funcs=1_350)
+                   optimized_funcs=1_150, differing_funcs=1_320)
 FLOORS_LOCAL = dict(modules_both=20, assertions_compared=200,
                     optimized_funcs=30, differing_funcs=20)
 # RQ-65-MVPCORE (#1017): start-function modules that must be both-accepted
@@ -328,9 +334,8 @@ KNOWN: dict[tuple[str, int, str, str], tuple[str, int]] = {
     # Wasm 2.0 extended-const grammar) fell through to "unverifiable", which
     # poisons the WHOLE TABLE's closed-world type check and ships every slot
     # null, so the dispatch executes the null word (`UC_ERR_INSN_INVALID`,
-    # not a clean trap). FIXED by `eval_extended_const_i32_offset`, a small
-    # evaluator for `i32.const`/`i32.add`/`i32.sub`/`i32.mul` (no
-    # `global.get` — stays unverifiable). All 6 pins / 10 assertions are `ok`.
+    # not a clean trap). FIXED by a small evaluator,
+    # today `eval_const_expr` (an imported global stays unverifiable). All 6 pins / 10 assertions are `ok`.
     #
     # memory.grow in a fixed-SRAM self-contained image returns -1 — a spec-LEGAL
     # failure (#539 lineage), while wasmtime grows; the later `memory.size` and

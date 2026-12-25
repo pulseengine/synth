@@ -1,0 +1,28 @@
+artifacts:
+  - id: RQ-93-BACKEDGE
+    type: system-req
+    release: v0.92.2
+    status: implemented
+    title: "a branch back to a loop keeps the values that wait"
+    description: >
+      Before a branch to a loop writes the registers of the loop's parameters, the direct selector shall copy every value that still waits in one of them elsewhere.
+    tags: [arm, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "the registers are written before the branch is decided, so a branch that was not taken changed a waiting parameter"
+      done-when: >
+        manual:2027-03-31 the functions of the test agree with the reference on every leg.
+      landed: "the pull request 'v0.92.2: ARM code generation, start values and version'; first ships in v0.92.2."
+      verified-by: >
+        DELIVERED.
+        crates/synth-oracle/tests/value_homes_oracle.rs:
+        a_back_edge_not_taken_changes_nothing runs the functions on kiln and, as the emitted code, under
+        unicorn.

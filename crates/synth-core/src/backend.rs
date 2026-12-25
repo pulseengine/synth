@@ -128,7 +128,8 @@ pub struct CompileConfig {
     pub embedder_protects: bool,
     /// Hardware profile name (e.g. "nrf52840", "stm32f407")
     pub hardware: String,
-    /// Skip optimization passes (direct instruction selection)
+    /// Skip optimization passes (direct instruction selection). `true` by
+    /// default: the optimizing path is not trusted yet (RQ-93-OPTOFF).
     pub no_optimize: bool,
     /// Use Loom-compatible optimization preset
     pub loom_compat: bool,
@@ -764,7 +765,7 @@ impl Default for CompileConfig {
             safety_bounds: SafetyBounds::None,
             embedder_protects: false,
             hardware: String::new(),
-            no_optimize: false,
+            no_optimize: true,
             loom_compat: false,
             num_imports: 0,
             func_arg_counts: Vec::new(),
@@ -1438,7 +1439,8 @@ mod tests {
         assert_eq!(config.opt_level, 2);
         assert!(!config.bounds_check);
         assert_eq!(config.safety_bounds, SafetyBounds::None);
-        assert!(!config.no_optimize);
+        // rivet: verifies RQ-93-OPTOFF
+        assert!(config.no_optimize);
     }
 
     #[test]

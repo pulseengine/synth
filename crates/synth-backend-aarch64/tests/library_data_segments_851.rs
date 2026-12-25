@@ -79,13 +79,7 @@ fn compile_module_refuses_what_it_cannot_place() {
     .unwrap_err();
     assert!(e.contains("past memory 0's initial size"), "{e}");
     let e = compile(
-        r#"(module (memory 1) (data (i32.add (i32.const 1) (i32.const 2)) "ab")
-  (func (export "f") (result i32) i32.const 0))"#,
-    )
-    .unwrap_err();
-    assert!(e.contains("not a single `i32.const`"), "{e}");
-    let e = compile(
-        r#"(module (global i32 (i32.const 4)) (memory 1) (data (global.get 0) "ab")
+        r#"(module (import "m" "g" (global i32)) (memory 1) (data (global.get 0) "ab")
   (func (export "f") (result i32) i32.const 0))"#,
     )
     .unwrap_err();
@@ -96,4 +90,25 @@ fn compile_module_refuses_what_it_cannot_place() {
     )
     .unwrap_err();
     assert!(e.contains("spelled `__synth_init_memory`"), "{e}");
+}
+
+/// A computed offset is placed at the value of the whole expression.
+#[test]
+fn compile_module_places_computed_offsets() {
+    for (module, address) in [
+        (
+            r#"(module (memory 1) (data (i32.add (i32.const 1) (i32.const 2)) "abcd")
+  (func (export "f") (result i32) i32.const 0))"#,
+            3u8,
+        ),
+        (
+            r#"(module (global i32 (i32.const 4)) (memory 1) (data (global.get 0) "abcd")
+  (func (export "f") (result i32) i32.const 0))"#,
+            4,
+        ),
+    ] {
+        let obj = compile(module).unwrap();
+        let record = [address, 0, 0, 0, 4, 0, 0, 0, b'a', b'b', b'c', b'd'];
+        assert!(obj.windows(record.len()).any(|w| w == record), "{module}");
+    }
 }
