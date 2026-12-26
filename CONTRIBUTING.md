@@ -2,6 +2,11 @@
 
 Welcome! We're glad you're interested in contributing to Synth.
 
+Using AI tools is fine; the same rules apply to every change, see our [AI policy](https://pulseengine.eu/ai-policy/).
+
+Every fix comes with a test that is red without it. Please report a security problem as
+[SECURITY.md](SECURITY.md) describes, not in a public issue.
+
 ## Development Setup
 
 ### Prerequisites
