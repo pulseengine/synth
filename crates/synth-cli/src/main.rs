@@ -11094,10 +11094,14 @@ fn build_relocatable_elf(
     // so a debugger reaches the line table via the NORMAL `.debug_info` → CU walk.
     // Composed from `func_offsets[i] + machine_offset → op_offsets[op_idx] → src`.
     if let Some((input_dwarf, text_base_name)) = debug_text_base {
-        use synth_core::dwarf_line::{SourceLoc, op_offsets_to_source};
+        use synth_core::dwarf_line::{SourceLoc, line_table_rows, op_offsets_to_source};
         // (arm_addr, source line, GLOBAL file index into input_dwarf.files).
         let mut table: Vec<(u64, u32, u32)> = Vec::new();
         for (i, func) in funcs.iter().enumerate() {
+            // Line 0 ("no source") at every function's start: the line of the
+            // function before must not extend over this one's prologue. A real
+            // line at the same address wins (`line_table_rows`).
+            table.push((func_offsets[i] as u64, 0, 0));
             if func.line_map.is_empty() || func.op_offsets.is_empty() {
                 continue; // RISC-V (empty line_map) or a func with no op offsets
             }
@@ -11108,18 +11112,18 @@ fn build_relocatable_elf(
                 // None entries (prologue / literal pool) carry no source.
                 let Some(op_idx) = op_idx else { continue };
                 // Carry the real source FILE through (was dropped, forcing every
-                // stop to the fabricated `synth.wasm`); emit reproduces it.
-                if let Some(Some(SourceLoc { line, file })) = locs.get(op_idx)
-                    && *line != 0
-                {
-                    let arm_addr = (func_offsets[i] + machine_off) as u64;
-                    table.push((arm_addr, *line, *file));
-                }
+                // stop to the fabricated `synth.wasm`); emit reproduces it. An op
+                // the input gives no source gets line 0, which ends the line
+                // before it.
+                let (line, file) = match locs.get(op_idx) {
+                    Some(Some(SourceLoc { line, file })) => (*line, *file),
+                    _ => (0, 0),
+                };
+                table.push(((func_offsets[i] + machine_off) as u64, line, file));
             }
         }
         // One address-ordered, de-duped sequence covering every function.
-        table.sort_by_key(|&(a, _, _)| a);
-        table.dedup_by_key(|&mut (a, _, _)| a);
+        let table = line_table_rows(table);
 
         // A dedicated GLOBAL symbol at `.text + 0` that the DWARF `.rel.debug_*`
         // records resolve against (R_ARM_ABS32, REL: S=`.text` base + in-place

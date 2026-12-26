@@ -306,6 +306,13 @@ const R_ARM_ABS32: u32 = 2;
 /// program) over a section-name → bytes map, returning every `(address, line)`
 /// row. Shared by the un-relocated and relocated parses in Oracle C.
 fn line_rows(secs: &HashMap<String, Vec<u8>>) -> Vec<(u64, u64)> {
+    let mut rows = line_rows_with_gaps(secs);
+    rows.retain(|&(_, line)| line != 0);
+    rows
+}
+
+/// [`line_rows`] including the rows with line 0, which mark code without source.
+fn line_rows_with_gaps(secs: &HashMap<String, Vec<u8>>) -> Vec<(u64, u64)> {
     let empty: &[u8] = &[];
     let load = |id: SectionId| -> Result<EndianSlice<'_, LittleEndian>, gimli::Error> {
         let data = secs.get(id.name()).map_or(empty, |v| v.as_slice());
@@ -324,9 +331,7 @@ fn line_rows(secs: &HashMap<String, Vec<u8>>) -> Vec<(u64, u64)> {
             if row.end_sequence() {
                 continue;
             }
-            if let Some(line) = row.line() {
-                rows.push((row.address(), line.get()));
-            }
+            rows.push((row.address(), row.line().map_or(0, |l| l.get())));
         }
     }
     rows
@@ -631,6 +636,40 @@ fn emitted_debug_line_carries_real_source_filenames_394() {
         "[dbg394-oracleE] input rows reference {expected:?}; emitted file table {emitted:?} \
          (real names propagated, synth.wasm gone)"
     );
+}
+
+/// A line must not extend over code the input gives no source. In
+/// `msgq_put_359.wasm` only the panic helpers carry line info, so a lookup in
+/// any other function must find line 0 or no row, never `panicking.rs:175`.
+#[test]
+fn code_without_line_info_gets_no_line() {
+    let wasm = repro("msgq_put_359.wasm");
+    let dbg = compile(&wasm, "/tmp/dbg394_msgq_gap.o", true);
+    let secs = section_data(&dbg);
+    let mut rows = line_rows_with_gaps(&secs);
+    rows.sort();
+    let line_at = |addr: u64| {
+        rows.iter()
+            .rev()
+            .find(|r| r.0 <= addr)
+            .map_or(0, |&(_, line)| line)
+    };
+    let (mut helpers, mut others) = (0, 0);
+    for sp in collect_subprograms(&secs) {
+        let name = sp.name.expect("subprogram name");
+        let mut lines = (sp.low_pc..sp.high_pc).step_by(2).map(line_at);
+        if name.contains("panicking") {
+            assert!(lines.any(|l| l != 0), "{name} lost its source line");
+            helpers += 1;
+        } else {
+            assert!(
+                lines.all(|l| l == 0),
+                "{name} has no line info in the input but got a source line"
+            );
+            others += 1;
+        }
+    }
+    assert!(helpers > 0 && others > 0, "fixture no longer covers both");
 }
 
 /// One emitted `DW_TAG_subprogram` DIE: its `DW_AT_name` and the object-relative
