@@ -23,7 +23,8 @@
 
 /// One `.debug_line` row: a code-section-relative address and its source line.
 /// `file` is an opaque caller-supplied id (e.g. an index into the line
-/// program's file table) so this stays gimli-free.
+/// program's file table) so this stays gimli-free. `line` 0 is DWARF's "no
+/// source": from `addr` on, no line applies until the next row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LineRow {
     /// Code-section-relative address (the DWARF-for-wasm address space).
@@ -46,7 +47,9 @@ pub struct SourceLoc {
 ///
 /// Returns one entry per `op_offsets` element (parallel to a function's ops).
 /// `None` where the op precedes `code_base` (shouldn't happen for real code) or
-/// no row covers it (an op before the first line-table address).
+/// no row covers it: an op before the first line-table address, or one whose
+/// covering row has line 0 (past the end of a sequence, in code that was built
+/// without line info). Of two rows at one address the later in `rows` wins.
 pub fn op_offsets_to_source(
     op_offsets: &[u32],
     code_base: u32,
@@ -63,6 +66,7 @@ pub fn op_offsets_to_source(
                 .iter()
                 .rev()
                 .find(|r| r.addr <= a)
+                .filter(|r| r.line != 0)
                 .map(|r| SourceLoc {
                     line: r.line,
                     file: r.file,
@@ -170,6 +174,10 @@ fn parse_debug_line_rows(sections: &HashMap<String, Vec<u8>>) -> Result<LineTabl
     let dwarf = Dwarf::load(load)?;
 
     let mut rows = Vec::new();
+    // One line-0 row where each sequence ends. Without it the sequence's last
+    // line would cover all code up to the next sequence, although a module
+    // linked from objects without line info has such gaps.
+    let mut ends = Vec::new();
     let mut files: Vec<(String, String)> = Vec::new();
     let mut units = dwarf.units();
     while let Some(header) = units.next()? {
@@ -181,8 +189,23 @@ fn parse_debug_line_rows(sections: &HashMap<String, Vec<u8>>) -> Result<LineTabl
         // in `rows()` while still resolving file indices afterwards.
         let line_header = program.header().clone();
         let mut state = program.rows();
+        // Index in `rows` of the current sequence's first row.
+        let mut seq_start = rows.len();
         while let Some((_, row)) = state.next_row()? {
             if row.end_sequence() {
+                // A sequence at address 0 describes a function the linker
+                // dropped: offset 0 of the code section is the function count,
+                // never an instruction. Its range would overlap live code.
+                if rows.get(seq_start).is_some_and(|r: &LineRow| r.addr == 0) {
+                    rows.truncate(seq_start);
+                } else {
+                    ends.push(LineRow {
+                        addr: row.address() as u32,
+                        line: 0,
+                        file: 0,
+                    });
+                }
+                seq_start = rows.len();
                 continue;
             }
             // Resolve this row's per-unit file index to a real (dir, name) and
@@ -197,7 +220,30 @@ fn parse_debug_line_rows(sections: &HashMap<String, Vec<u8>>) -> Result<LineTabl
             });
         }
     }
-    Ok((rows, files))
+    // Ends first: where a sequence starts at the address another one ends, the
+    // starting row must win (`op_offsets_to_source` takes the later row).
+    ends.append(&mut rows);
+    Ok((ends, files))
+}
+
+/// Turn composed `(address, line, file)` entries into the rows to emit: ordered
+/// by address, one per address, and line 0 ("no source") only where it ends the
+/// range of a real line.
+///
+/// A line-table row applies until the next row, so code without a source line
+/// needs its own line-0 row; leaving it out would extend the previous line over
+/// it. At one address a real line wins over line 0. Empty when no entry has a
+/// real line.
+pub fn line_table_rows(mut entries: Vec<(u64, u32, u32)>) -> Vec<(u64, u32, u32)> {
+    entries.sort_by_key(|&(addr, line, _)| (addr, line == 0));
+    entries.dedup_by_key(|&mut (addr, _, _)| addr);
+    let mut prev_line = 0;
+    entries.retain(|&(_, line, _)| {
+        let keep = line != 0 || prev_line != 0;
+        prev_line = line;
+        keep
+    });
+    entries
 }
 
 /// Resolve a line-program `file_index` to `(directory, file name)` strings using
@@ -606,5 +652,37 @@ mod tests {
         }];
         let got = op_offsets_to_source(&[50], 100, &rows);
         assert_eq!(got[0], None);
+    }
+
+    /// Code past the end of a sequence has no source line, and a sequence that
+    /// starts where another ends keeps its own first line.
+    #[test]
+    fn op_past_end_of_sequence_is_none() {
+        let row = |addr, line| LineRow {
+            addr,
+            line,
+            file: 0,
+        };
+        // Sequences [0, 8) and [8, 12), then a gap, then [20, ..).
+        let rows = [row(8, 0), row(12, 0), row(0, 10), row(8, 11), row(20, 12)];
+        let got: Vec<_> = op_offsets_to_source(&[4, 8, 11, 12, 19, 20], 0, &rows)
+            .into_iter()
+            .map(|l| l.map(|l| l.line))
+            .collect();
+        assert_eq!(got, [Some(10), Some(11), Some(11), None, None, Some(12)]);
+    }
+
+    #[test]
+    fn line_table_rows_end_each_line_once() {
+        let got = line_table_rows(vec![
+            (0, 0, 0),
+            (4, 7, 1),
+            (8, 0, 0),
+            (10, 0, 0),
+            (12, 0, 0),
+            (12, 9, 1),
+        ]);
+        assert_eq!(got, [(4, 7, 1), (8, 0, 0), (12, 9, 1)]);
+        assert!(line_table_rows(vec![(0, 0, 0), (4, 0, 0)]).is_empty());
     }
 }
