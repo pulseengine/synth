@@ -192,20 +192,24 @@ fn func_sizes(elf: &[u8]) -> HashMap<String, usize> {
 /// `Reset_Handler` on zeroed RAM and compared against wasmtime; that oracle
 /// passes on this tree. Re-recording a golden without an execution oracle
 /// behind it is what this repo refuses.
+///
+/// RQ-93-CLEARRAM: all four re-recorded, each 32 bytes longer. The start code
+/// now clears linear memory; every function's bytes are the same as before.
+/// The boot sweep named above fills RAM with a pattern since then and passes.
 const GOLDENS: [(&str, &str, usize, &str, usize); 2] = [
     (
         "scripts/repro/redundant_base_materialization.wat",
-        "3ed316e7602f29510431f7834d3a007db7c1ef4ba5f2f8b276325bb056faae25",
-        226,
-        "1ffdcd7de5750f26411c9e2b07a0bfa48365df6d7bcd67aa1d2976c061f13881",
-        328,
+        "7ab824c85c02154e32721c08a0f9e64c6ea0f0c1cc67c8297cd367d7e0f888a0",
+        258,
+        "3b50eaf5fd9007b96242fc0d14901da5dd6ca06ccc4283b2384530b2c953f9c5",
+        360,
     ),
     (
         "scripts/repro/volatile_segment_543.wat",
-        "904b0ff32276e89b14c4f89bc4b4dae32f9687ab0cac72ffd44be7d04a67fddd",
-        200,
-        "eeedd0984e632da91095577ba68f06752ec60e400027b3a7f2942a56adfcbce6",
-        258,
+        "8afb0445c7a7483bc2dea26365b6f681a8e779d096155f4584876f2d7ca7cdf2",
+        232,
+        "6f794cdd47828ee07b3ce4d5a4c530152b40907170557e463465828e8a49b153",
+        290,
     ),
 ];
 
