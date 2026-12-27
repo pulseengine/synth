@@ -101,7 +101,7 @@ def load(elf):
 
 class ImageRunner:
     """The DEFAULT self-contained image, startup included — one persistent
-    unicorn instance on ZEROED RAM (only the image's own reset path populates
+    unicorn instance on 0xA5-FILLED RAM (only the image's own reset path populates
     it: R11/linmem init + the #758 ROM->RAM data copy)."""
 
     def __init__(self, code, base, syms):

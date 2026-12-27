@@ -26,7 +26,7 @@ What this harness proves, per backend leg, on the .wast fixture beside it:
                   wasmtime for 7 vectors (entry(x) = 7x+8 depends on the whole
                   transitive closure being compiled in AND every internal call
                   patched to the emitted callee). The self-contained leg runs
-                  its OWN Reset_Handler startup on zeroed RAM.
+                  its OWN Reset_Handler startup on 0xA5-filled RAM.
 
 Symbols are read from the ELF SYMBOL TABLE by section TYPE (SHT_SYMTAB) —
 never by name (synth's ARM objects name their symtab with an EMPTY string) and
@@ -266,7 +266,7 @@ def run_a64(text, base, addr, x):
 
 class ImageRunner:
     """The DEFAULT self-contained image, startup included (the #275 harness
-    shape): one persistent unicorn instance on ZEROED RAM; the artifact's own
+    shape): one persistent unicorn instance on 0xA5-FILLED RAM; the artifact's own
     Reset_Handler runs up to its `LDR r0,[pc,#4]; BLX r0` scaffold."""
 
     FLASH, RAM, RAM_SIZE = 0x0000_0000, 0x2000_0000, 0x40000

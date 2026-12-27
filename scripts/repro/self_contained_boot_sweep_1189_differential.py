@@ -31,7 +31,7 @@ objects executed here are the objects the survey byte-triages):
      own triage owns decline movement; this oracle's non-vacuity is a FLOOR
      on images actually booted.
   2. BOOT. unicorn maps the `.text` PT_LOAD (which carries the ROM image) and
-     a ZEROED RAM — no PT_LOAD population, the harness fabricates nothing:
+     a 0xA5-FILLED RAM — no PT_LOAD population, the harness fabricates nothing:
      whatever linear memory and the globals table hold afterwards is what the
      ARTIFACT's own reset path put there. The shipped `Reset_Handler` runs
      from the reset vector up to (not including) the entry `blx r0`, and the

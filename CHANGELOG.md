@@ -16,14 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`--func-name` and `--func-index` images reserve the whole memory.** A Cortex-M image of one
   function always reserved 64 KiB. With a larger memory, addresses above that were in the stack or
   outside the image's RAM.
-- **The RAM program header of a Cortex-M image covers all the RAM below the stack or, with
-  `--stack-layout low`, including it.** It ended 256 bytes too low, and with the low layout by the
-  size of the stack as well.
+- **The RAM program header of a Cortex-M image covers all of linear memory and the globals.** It
+  ended 256 bytes too low, and with `--stack-layout low` by the size of the stack as well. A
+  `--func-name` or `--func-index` image had no such header; it has one now, and the symbol
+  `__linear_memory_base`.
 
 ### Changed
 
-- A Cortex-M image that needs more RAM than the 512 MiB from `0x20000000` is refused. The addresses
-  wrapped around without a message before.
+- A Cortex-M image that needs more RAM than the 512 MiB from `0x20000000` is refused, because the
+  start code would clear addresses that belong to peripherals. Before, the initial stack pointer of
+  such an image was outside that RAM. With `--stack-layout low`, or `--func-name`, it was inside, and
+  a module that used only low addresses could run.
 - **Check your board's RAM:** the start code now writes to all of the declared memory. A module that
   declares more memory than the board has, and never used the upper part, now stops with a fault at the start.
 - With your own linker script for `synth riscv-runtime`'s `startup.c`, define `__linear_memory_end`.

@@ -248,7 +248,7 @@ def symtab(f):
 
 class ArmImage:
     """The self-contained image, booted through its own Reset_Handler up to
-    the startup's call scaffold (the #275 harness), on zeroed RAM."""
+    the startup's call scaffold (the #275 harness), on 0xA5-filled RAM."""
     FLASH, RAM, RAM_SIZE, RET = 0x0, 0x2000_0000, 0x40000, 0x000F_0000
 
     def __init__(self, path):

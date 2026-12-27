@@ -93,6 +93,21 @@ fn wrong_bytes(img: &BootedImage, m: &Module) -> Option<String> {
     ))
 }
 
+/// The startup must write nothing but linear memory, the globals table right
+/// above it, and at most 64 bytes of stack: the rest still holds the pattern.
+fn written_outside(img: &BootedImage, m: &Module) -> Option<String> {
+    let (lo, ram) = img.all_booted_ram();
+    let base = u64::from(img.contract.r11_linear_memory_base);
+    let globals = if m.body.contains("(global") { 4 } else { 0 };
+    let own = base..base + u64::from(m.pages) * 65536 + globals;
+    let sp = u64::from(img.contract.sp);
+    let at = ram.iter().enumerate().position(|(i, &b)| {
+        let a = lo + i as u64;
+        b != RAM_FILL && !own.contains(&a) && !(sp - 64..sp).contains(&a)
+    })?;
+    Some(format!("wrote outside its memory at {:#x}", lo + at as u64))
+}
+
 #[test]
 fn linear_memory_is_zero_after_the_shipped_startup() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
@@ -127,13 +142,7 @@ fn linear_memory_is_zero_after_the_shipped_startup() {
                     let out = dir.join(format!("{}.elf", leg.replace([' ', '='], "_")));
                     let run = compile(&src, &flags, &out).unwrap();
                     assert!(run.status.success(), "{leg}: {}", run.stderr);
-                    let booted = if single {
-                        let base = if low { 0x2000_1100 } else { 0x2000_0100 };
-                        BootedImage::boot_single(&out, cpu, fpu, (base, m.pages * 65536))
-                    } else {
-                        BootedImage::boot(&out, cpu, fpu)
-                    };
-                    let mut img = match booted {
+                    let mut img = match BootedImage::boot(&out, cpu, fpu) {
                         Ok(img) => img,
                         Err(e) => {
                             failures.push(format!("{leg}: {e:?}"));
@@ -145,6 +154,9 @@ fn linear_memory_is_zero_after_the_shipped_startup() {
                         one_page_start = img.boot_instructions;
                     }
                     if let Some(e) = wrong_bytes(&img, m) {
+                        failures.push(format!("{leg}: first start: {e}"));
+                    }
+                    if let Some(e) = written_outside(&img, m) {
                         failures.push(format!("{leg}: first start: {e}"));
                     }
                     // Dirty the first and the last word, then reset warm.
@@ -165,6 +177,25 @@ fn linear_memory_is_zero_after_the_shipped_startup() {
                 }
             }
         }
+    }
+    // Control: one pass of the clearing loop more or less must be seen. The
+    // count is the start code's only MOVW R2, #2048.
+    let elf = std::fs::read(dir.join("plain_cortex-m3_low_false_single_false.elf")).unwrap();
+    let movw = [0x40, 0xF6, 0x00, 0x02];
+    let found: Vec<_> = (0..elf.len() - 4)
+        .filter(|&i| elf[i..i + 4] == movw)
+        .collect();
+    assert_eq!(found.len(), 1, "the loop count of a one-page image");
+    let one_page = &modules()[0];
+    for (count, over) in [
+        ([0x40, 0xF6, 0x01, 0x02], true),
+        ([0x40, 0xF2, 0xFF, 0x72], false),
+    ] {
+        let mut bad = elf.clone();
+        bad[found[0]..found[0] + 4].copy_from_slice(&count);
+        let img = BootedImage::boot_bytes(&bad, Cpu::CortexM3, false).unwrap();
+        assert_eq!(written_outside(&img, one_page).is_some(), over);
+        assert_eq!(wrong_bytes(&img, one_page).is_some(), !over);
     }
     assert!(
         failures.is_empty(),

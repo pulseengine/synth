@@ -26,7 +26,7 @@ WHY BOTH PATHS
 
 ANTI-VACUOUS
   Ground truth is wasmtime (not a re-derivation of synth's own output). The
-  self-contained side executes the REAL reset path on ZEROED RAM, so a compiler
+  self-contained side executes the REAL reset path on 0xA5-FILLED RAM, so a compiler
   that ships no init data goes RED (reads 0). The relocatable side maps .text at
   a base far from the R11 memory base so any baked-absolute static offset lands
   in unmapped space (fault) rather than accidentally resolving.
@@ -152,7 +152,7 @@ def wasm_init_image(size):
 
 
 # ---------------------------------------------------------------------------
-# Self-contained image: zeroed RAM, real reset path (ROM->RAM copy).
+# Self-contained image: 0xA5-filled RAM, real reset path (ROM->RAM copy).
 # ---------------------------------------------------------------------------
 FLASH, RAM, RAM_SIZE = 0x0000_0000, 0x2000_0000, 0x40000
 RET = 0x000F_0000
@@ -251,7 +251,7 @@ def main():
     compile_synth(sc_elf, [])
     _, code, base, syms = load_syms(sc_elf)
     sc_fails = run_path(
-        "self-contained --cortex-m (zeroed RAM, real reset ROM->RAM copy)",
+        "self-contained --cortex-m (0xA5-filled RAM, real reset ROM->RAM copy)",
         SelfContainedRunner(code, base, syms), truth)
 
     # RQ-59-DATASEG (#1041): the full module must REFUSE on plain

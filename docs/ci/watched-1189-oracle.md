@@ -31,7 +31,7 @@ in the RQ-66-WATCHED PR.
                                   the one harness that did never asserted
                                   the boot FINISHED). Its first run found
                                   #1240 and #1241.
-Each image boots on ZEROED RAM: the harness fabricates no memory
+Each image boots on RAM filled with a pattern: the harness fabricates no memory
 contents, so what the exports read is what the artifact's reset path
 copied. Known-open findings are pinned by EXACT count inside each
 script (#1204, #1211, #1240, #1241, the memory.grow envelope); a pin

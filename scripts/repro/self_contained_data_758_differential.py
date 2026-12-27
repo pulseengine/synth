@@ -15,7 +15,7 @@ This oracle runs the DEFAULT self-contained image (`--cortex-m`, no
 --relocatable, no native-pointer ABI) END TO END, ARTIFACT-derived — modelled
 on the #649 startup oracle:
 
-  1. unicorn maps a ZEROED FLASH + ZEROED RAM (no PT_LOAD population — inits
+  1. unicorn maps a ZEROED FLASH + 0xA5-FILLED RAM (no PT_LOAD population — inits
      must come from the reset path), writes ONLY `.text` (which carries the ROM
      image after the fix), and executes the REAL `Reset_Handler` up to — not
      including — the `LDR r0,[pc,#4]; BLX r0` call scaffold. With the fix the
@@ -81,7 +81,7 @@ def load(elf):
 
 class ImageRunner:
     """The DEFAULT self-contained image, startup included: one persistent
-    unicorn instance on ZEROED RAM. Whatever ends up in linear memory is only
+    unicorn instance on 0xA5-FILLED RAM. Whatever ends up in linear memory is only
     what the ARTIFACT's own reset path copied there — the harness fabricates
     nothing."""
 

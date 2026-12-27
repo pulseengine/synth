@@ -76,7 +76,7 @@ def load(elf):
 
 class ImageRunner:
     """The DEFAULT self-contained image, startup included: one persistent
-    unicorn instance on ZEROED RAM. Only what the ARTIFACT's own reset path
+    unicorn instance on 0xA5-FILLED RAM. Only what the ARTIFACT's own reset path
     copies to RAM is there — the harness fabricates nothing."""
 
     def __init__(self, code, base, syms):

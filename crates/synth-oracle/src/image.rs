@@ -122,29 +122,6 @@ impl BootedImage {
     }
 
     pub fn boot_bytes(data: &[u8], cpu: Cpu, fpu: bool) -> Result<Self, EmuError> {
-        Self::boot_checked(data, cpu, fpu, None)
-    }
-
-    /// Boot a single-function image (`--func-name`). It has no
-    /// `__linear_memory_base` symbol, so the caller states what R11 and R10
-    /// must hold: the memory's address and its size.
-    pub fn boot_single(
-        path: &Path,
-        cpu: Cpu,
-        fpu: bool,
-        r11_r10: (u32, u32),
-    ) -> Result<Self, EmuError> {
-        let data =
-            std::fs::read(path).map_err(|e| EmuError::Abi(format!("{}: {e}", path.display())))?;
-        Self::boot_checked(&data, cpu, fpu, Some(r11_r10))
-    }
-
-    fn boot_checked(
-        data: &[u8],
-        cpu: Cpu,
-        fpu: bool,
-        stated: Option<(u32, u32)>,
-    ) -> Result<Self, EmuError> {
         if cpu.machine() != Machine::Arm {
             return Err(EmuError::Abi(
                 "a linked image is a Cortex-M image; RISC-V has none".into(),
@@ -225,17 +202,10 @@ impl BootedImage {
         uc(emu.mem_write(text_va, &text), "write text")?;
         // RAM: every other segment, up to the initial SP.
         let others: Vec<_> = segs.iter().skip(1).collect();
-        // A single-function image has no segment for RAM: map the stated
-        // memory and a page for the globals table above it.
-        let stated_ram = stated.map(|(base, size)| {
-            let base = u64::from(base);
-            (page_down(base), u64::from(size) + 0x1000)
-        });
         let ram_lo = page_down(
             others
                 .iter()
                 .map(|s| s.0)
-                .chain(stated_ram.map(|(lo, _)| lo.min(sp0.saturating_sub(0x1000))))
                 .min()
                 .unwrap_or(sp0.saturating_sub(0x2_0000)),
         );
@@ -243,7 +213,6 @@ impl BootedImage {
             others
                 .iter()
                 .map(|s| s.0 + s.1)
-                .chain(stated_ram.map(|(lo, len)| lo + len + 0x1000))
                 .chain([sp0])
                 .max()
                 .unwrap_or(sp0),
@@ -336,27 +305,14 @@ impl BootedImage {
         // against the ELF, not just recorded (REVIEW_17 finding 4). A startup
         // that skips or corrupts the memory contract, or would jump to
         // anything but a function, is refused here.
-        let symbol = file
+        let mem = file
             .symbols()
             .find(|s| s.name() == Ok("__linear_memory_base"))
-            .map(|m| {
-                (
-                    m.elf_symbol().st_value(endian),
-                    m.elf_symbol().st_size(endian),
-                )
-            });
-        let (want_r11, want_r10) = match (symbol, stated) {
-            (Some(s), None) => s,
-            (None, Some(s)) => s,
-            (None, None) => {
-                return Err(bad(
-                    "no __linear_memory_base symbol: the boot contract cannot be checked".into(),
-                ));
-            }
-            (Some(_), Some(_)) => {
-                return Err(bad("the image has the symbol; do not state it".into()));
-            }
-        };
+            .ok_or_else(|| {
+                bad("no __linear_memory_base symbol: the boot contract cannot be checked".into())
+            })?;
+        let want_r11 = mem.elf_symbol().st_value(endian);
+        let want_r10 = mem.elf_symbol().st_size(endian);
         let r0 = r(RegisterARM::R0, &emu);
         let sp = r(RegisterARM::SP, &emu);
         let mut broken = Vec::new();
@@ -462,6 +418,11 @@ impl BootedImage {
     /// The linked function symbols (name -> (address, size)).
     pub fn funcs(&self) -> &BTreeMap<String, (u64, u64)> {
         &self.funcs
+    }
+
+    /// All mapped RAM right after the last boot: its address and its bytes.
+    pub fn all_booted_ram(&self) -> (u64, &[u8]) {
+        (self.ram.0, &self.ram.1)
     }
 
     /// `len` bytes of RAM as the last boot left them.

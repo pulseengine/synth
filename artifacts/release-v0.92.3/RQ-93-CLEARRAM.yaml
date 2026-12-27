@@ -26,7 +26,9 @@ artifacts:
         images (four targets, both stack layouts, all exports and one function,
         one and three pages, with and without data and globals) and compares
         every byte of linear memory at the first start and after two warm
-        resets; on 0.92.2 all 64 are wrong.
+        resets; on 0.92.2 none passes. It also checks that the start code
+        writes nothing outside linear memory, the globals and 64 bytes of
+        stack, and that one pass of the loop more or less is caught.
         scripts/repro/rv32_data_798_boot_differential.py does the same for the
         first start of an RV32 firmware; on 0.92.2 16,380 of 16,384 bytes are
         wrong. Not covered: a warm reset on RV32, RV64, and a run on a board.

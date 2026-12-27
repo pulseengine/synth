@@ -2501,6 +2501,13 @@ fn resolve_stack_layout(
             "--stack-size {stack_size} must be a multiple of 8 (AAPCS SP alignment, #687)"
         );
     }
+    let sram = (CORTEX_M_SRAM_END - 0x2000_0000) as u32;
+    if stack_size >= sram {
+        anyhow::bail!(
+            "--stack-size {stack_size} does not fit into the {sram} bytes of SRAM \
+             from 0x20000000 (RQ-93-CLEARRAM)"
+        );
+    }
     Ok(StackLayout::Low { stack_size })
 }
 
@@ -12004,51 +12011,14 @@ fn build_multi_func_cortex_m_elf(
 
     elf_builder.add_section(text_section);
 
-    // Add linear memory section (BSS-like, no file data)
-    // This section tells the loader about the RAM region for WASM linear memory
     if linear_memory_size > 0 {
-        // #649: cover the R9 globals table (just above linear memory) too, so
-        // a loader that maps by program header reserves it.
-        // RQ-93-CLEARRAM: the region starts at the SRAM start, so it also
-        // holds what lies below WASM byte 0: the 0x100 gap and, under
-        // --stack-layout=low, the stack. Without them its end was too low and
-        // the startup would clear memory the header does not reserve.
-        let ram_region_size =
-            func_visible_linmem_base - ram_base + linear_memory_size + globals_table_bytes;
-        // Program header for linear memory (READ | WRITE, no EXEC)
-        // Use load_nobits since there's no file data, just memory allocation
-        let ram_phdr = ProgramHeader::load_nobits(
+        add_linear_memory_region(
+            &mut elf_builder,
             ram_base,
-            ram_region_size,
-            ProgramFlags::READ | ProgramFlags::WRITE,
+            func_visible_linmem_base,
+            linear_memory_size,
+            globals_table_bytes,
         );
-        elf_builder.add_program_header(ram_phdr);
-
-        // NoBits section (like .bss) - no file data, just reserves address space
-        let linear_memory_section = Section::new(".linear_memory", ElfSectionType::NoBits)
-            .with_flags(SectionFlags::ALLOC | SectionFlags::WRITE)
-            .with_addr(ram_base)
-            .with_align(4)
-            .with_size(ram_region_size);
-
-        elf_builder.add_section(linear_memory_section);
-
-        // Add symbol for linear memory base (useful for debugging).
-        // RQ-65-PARITY (#1203): the symbol is WASM BYTE 0 as the compiled
-        // functions address it — the function-visible base the startup now
-        // seeds into R11 — not the SRAM start the `.linear_memory` RAM
-        // reservation begins at (0x100 below it under the default layout).
-        // The #418 oracle boots the shipped startup and requires
-        // `R11 == __linear_memory_base`; with the raw SRAM start here that
-        // assertion encoded the pre-#1203 contract.
-        let mem_sym = Symbol::new("__linear_memory_base")
-            .with_value(func_visible_linmem_base)
-            .with_size(linear_memory_size)
-            .with_binding(SymbolBinding::Global)
-            .with_type(SymbolType::Object)
-            .with_section(5); // Section 5 will be .linear_memory after .text (section 4)
-        elf_builder.add_symbol(mem_sym);
-
         info!(
             "Added .linear_memory section: 0x{:08x} ({} bytes, {} pages)",
             ram_base, linear_memory_size, linear_memory_pages
@@ -13432,6 +13402,16 @@ fn build_cortex_m_elf(
 
     elf_builder.add_section(text_section);
 
+    if linear_memory_size > 0 {
+        add_linear_memory_region(
+            &mut elf_builder,
+            ram_base,
+            func_visible_linmem_base,
+            linear_memory_size,
+            globals_words.len() as u32 * 4,
+        );
+    }
+
     // Add symbols
     let reset_sym = Symbol::new("Reset_Handler")
         .with_value(startup_addr | 1)
@@ -13764,6 +13744,45 @@ fn startup_clear_ram(base: u32, bytes: u32) -> Vec<u8> {
 /// RQ-93-CLEARRAM: the end of the Cortex-M SRAM region, which starts at
 /// `0x2000_0000`. Above it are external RAM and the peripherals.
 const CORTEX_M_SRAM_END: u64 = 0x4000_0000;
+
+/// Reserve RAM in a self-contained Cortex-M image: a program header and a
+/// NoBits section (no file data), for loaders that map by program header, and
+/// the `__linear_memory_base` symbol. The region starts at the SRAM start and
+/// covers everything below the end of the globals table (#649): the 0x100 gap,
+/// the stack of --stack-layout=low, and linear memory, which the startup clears
+/// (RQ-93-CLEARRAM). `.linear_memory` must be the section after `.text`.
+fn add_linear_memory_region(
+    elf_builder: &mut ElfBuilder,
+    ram_base: u32,
+    linmem_base: u32,
+    linear_memory_size: u32,
+    globals_table_bytes: u32,
+) {
+    let size = linmem_base - ram_base + linear_memory_size + globals_table_bytes;
+    elf_builder.add_program_header(ProgramHeader::load_nobits(
+        ram_base,
+        size,
+        ProgramFlags::READ | ProgramFlags::WRITE,
+    ));
+    elf_builder.add_section(
+        Section::new(".linear_memory", ElfSectionType::NoBits)
+            .with_flags(SectionFlags::ALLOC | SectionFlags::WRITE)
+            .with_addr(ram_base)
+            .with_align(4)
+            .with_size(size),
+    );
+    // RQ-65-PARITY (#1203): the symbol is WASM BYTE 0 as the compiled functions
+    // address it, the value the startup loads into R11, not the SRAM start. The
+    // #418 oracle boots the shipped startup and requires them to be equal.
+    elf_builder.add_symbol(
+        Symbol::new("__linear_memory_base")
+            .with_value(linmem_base)
+            .with_size(linear_memory_size)
+            .with_binding(SymbolBinding::Global)
+            .with_type(SymbolType::Object)
+            .with_section(5),
+    );
+}
 
 /// The RAM a self-contained Cortex-M image needs, rounded up to 64 KiB (at
 /// least 128 KiB), or an error when it does not fit into the SRAM region: the
