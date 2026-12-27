@@ -268,6 +268,23 @@ artifacts:
       why: "0.91.0 indexed the nop-free decoded stream with a raw pc, so a later same-width access could lose its guard (fixed by #1850); neither 0.91.0 nor 0.92.0 reads `op`, so the key is checked by width alone"
       partner: "loom: nop-function exclusion kept in v1 lists; schema v2 choice is loom's owner card 20261217T131442-897c94"
 
+  - id: RQ-93-SMALLPAGES
+    type: system-req
+    status: draft
+    title: "A self-contained Cortex-M image accepts a memory with (pagesize 1), so it fits a chip with less than 64 KiB of RAM"
+    description: >
+      synth shall compile a module whose memory declares `(pagesize 1)` into a self-contained Cortex-M image that reserves and clears exactly the declared bytes. Today only a relocatable object accepts it; the image is sized in 64 KiB pages.
+    tags: [linear-memory, startup, line-perf, draft-v0.93]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: could
+      verification-track: execution
+      issue: "#1441"
+      why: "the start code clears the declared memory, so one 64 KiB page does not start on an 8 KiB chip. Open before any work: whether the compilers our users have can emit such a memory"
+
   - id: RQ-93-OUTLINETRAPS
     type: system-req
     status: draft

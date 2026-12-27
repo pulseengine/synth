@@ -1,0 +1,32 @@
+artifacts:
+  - id: RQ-93-RAMSIZE
+    type: system-req
+    release: v0.92.3
+    status: implemented
+    title: "synth says how much RAM a self-contained Cortex-M image needs, and refuses it for a smaller chip"
+    description: >
+      For a self-contained Cortex-M image with a memory synth shall print the RAM it needs from 0x20000000, counting the stack, linear memory and the globals. With `--ram-size <bytes>` it shall print nothing and shall refuse, with a non-zero exit and no output file, an image that needs more. The option shall not change the image, and shall be refused where synth does not choose the memory layout (a relocatable object, another architecture).
+    tags: [startup, linear-memory, cli, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "The start code clears all of the declared memory (RQ-93-CLEARRAM). One page is 64 KiB, so on a chip with less RAM an image with a memory stops with a fault at the start, also one that ran with 0.92.2, and synth does not know the chip"
+      done-when: >
+        manual:2027-03-31 the exact need compiles, one byte less is refused, and
+        the need equals the highest RAM address the image uses.
+      verified-by: >
+        DELIVERED, execution-verified. crates/synth-cli/tests/ram_size_93.rs
+        checks eight images (both stack layouts, one function and all exports,
+        with and without memory and globals, and one image of pulseengine/jess
+        for an 8 KiB chip) at the exact need and one byte below. The need is
+        read back from the finished image. For six images it was compared once,
+        in the emulator, with the highest RAM address used between reset and the
+        function: equal in all six. Not covered: the stack depth of the functions,
+        a RISC-V image, and a run on a board.
