@@ -764,7 +764,8 @@ enum Commands {
         /// The chip's RAM in BYTES, counted from 0x20000000. A self-contained
         /// Cortex-M image that needs more is refused. Its start code clears all
         /// of the declared memory, so on such a chip it would stop with a fault
-        /// at the start.
+        /// at the start. This checks what the image reserves, not that the
+        /// reserved stack is deep enough for the functions.
         #[arg(long, value_name = "BYTES")]
         ram_size: Option<u32>,
 
@@ -13887,8 +13888,8 @@ fn check_chip_ram(
     let Some(ram_size) = ram_size else {
         if has_memory {
             eprintln!(
-                "note: the image needs {kib} KiB of RAM from 0x20000000; the chip must have that \
-                 much (--ram-size checks it)"
+                "note: the image needs {kib} KiB of RAM from 0x20000000; the chip must have at \
+                 least that much (--ram-size checks it)"
             );
         }
         return Ok(());

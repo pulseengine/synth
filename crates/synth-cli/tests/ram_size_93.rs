@@ -19,7 +19,7 @@ const WITH_GLOBALS: &str = r#"(module (memory 2)
     (global.set $a (i32.add (global.get $a) (i32.const 1))) (global.get $a)))"#;
 const NO_MEMORY: &str = r#"(module (func (export "f") (param i32) (result i32)
     (i32.add (local.get 0) (i32.const 1))))"#;
-/// The STM32F100 pass-through image of pulseengine/jess
+/// A test program of pulseengine/jess for the STM32F100
 /// (hardware/renode/gust-m3/passthrough_mem.wat); that chip has 8 KiB of RAM.
 const JESS_PASSTHROUGH: &str = r#"(module
   (memory (export "memory") 1)
