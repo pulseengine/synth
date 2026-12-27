@@ -31,7 +31,7 @@ objects executed here are the objects the survey byte-triages):
      own triage owns decline movement; this oracle's non-vacuity is a FLOOR
      on images actually booted.
   2. BOOT. unicorn maps the `.text` PT_LOAD (which carries the ROM image) and
-     a ZEROED RAM — no PT_LOAD population, the harness fabricates nothing:
+     a 0xA5-FILLED RAM — no PT_LOAD population, the harness fabricates nothing:
      whatever linear memory and the globals table hold afterwards is what the
      ARTIFACT's own reset path put there. The shipped `Reset_Handler` runs
      from the reset vector up to (not including) the entry `blx r0`, and the
@@ -252,7 +252,8 @@ class Image:
         text_lo = text_va & ~0xFFF
         mu.mem_map(text_lo, ((text_va + len(text) + 0xFFF) & ~0xFFF) - text_lo)
         mu.mem_write(text_va, text)
-        mu.mem_map(self.ram_lo, self.ram_hi - self.ram_lo)  # zeroed
+        mu.mem_map(self.ram_lo, self.ram_hi - self.ram_lo)
+        mu.mem_write(self.ram_lo, b"\xa5" * (self.ram_hi - self.ram_lo))  # RAM is not zero at power-on
         mu.mem_map(RET & ~0xFFF, 0x1000)
         mu.mem_map(0xE000E000, 0x1000)  # SCS page (an FPU-target startup writes CPACR)
         self.trapped = False

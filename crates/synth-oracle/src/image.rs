@@ -41,8 +41,12 @@ pub const RETURN_ADDR: u64 = 0x7FF0_0000;
 /// The SCB page (CPACR lives at 0xE000ED88); the FPU targets' startup does an
 /// RMW of CPACR, so the page is mapped.
 const SCB_PAGE: u64 = 0xE000_E000;
-/// Boot budget: the startup copies `.data` and zeroes `.bss`.
+/// Boot budget: the startup clears linear memory and copies `.data`.
 const BOOT_BUDGET: usize = 2_000_000;
+/// What RAM holds before the first boot. A chip gives no promise about RAM
+/// after power-on, and keeps it over a warm reset, so the image must not rely
+/// on zeros. The emulator maps fresh memory as zero and would hide that.
+pub const RAM_FILL: u8 = 0xA5;
 
 fn uc<T>(r: Result<T, unicorn_engine::uc_error>, what: &str) -> Result<T, EmuError> {
     r.map_err(|e| EmuError::Unicorn(format!("{what}: {e:?}")))
@@ -91,6 +95,10 @@ pub struct BootedImage {
     /// Function symbols by name: linked address (Thumb bit cleared), size.
     funcs: BTreeMap<String, (u64, u64)>,
     sp0: u64,
+    /// `Reset_Handler` and its `blx r0`: where a boot starts and stops.
+    boot_range: (u64, u64),
+    /// Instructions the first boot executed (loop iterations included).
+    pub boot_instructions: u64,
     /// R9, R10, R11 after the shipped startup ran.
     pub boot_r9_r11: [u32; 3],
     /// The boot contract, each register ASSERTED against the ELF.
@@ -218,6 +226,8 @@ impl BootedImage {
             emu.mem_map(ram_lo, ram_hi - ram_lo, Prot::READ | Prot::WRITE),
             "map RAM",
         )?;
+        let fill = vec![RAM_FILL; (ram_hi - ram_lo) as usize];
+        uc(emu.mem_write(ram_lo, &fill), "fill RAM")?;
         for (va, _, bytes) in &others {
             if !bytes.is_empty() {
                 uc(emu.mem_write(*va, bytes), "write segment")?;
@@ -266,10 +276,17 @@ impl BootedImage {
             }
         };
         uc(emu.reg_write(RegisterARM::SP as i32, sp0), "boot SP")?;
+        let steps = Rc::new(Cell::new(0u64));
+        let s2 = Rc::clone(&steps);
+        let counter = uc(
+            emu.add_code_hook(1, 0, move |_, _, _| s2.set(s2.get() + 1)),
+            "boot counter",
+        )?;
         uc(
             emu.emu_start(reset | 1, blx, 0, BOOT_BUDGET),
             "boot through Reset_Handler",
         )?;
+        uc(emu.remove_hook(counter), "remove boot counter")?;
         let now = uc(emu.reg_read(RegisterARM::PC as i32), "boot PC")? & !1;
         if now != blx {
             return Err(bad(format!(
@@ -381,6 +398,8 @@ impl BootedImage {
             cpu,
             funcs,
             sp0,
+            boot_range: (reset, blx),
+            boot_instructions: steps.get(),
             boot_r9_r11,
             contract,
             text: (text_va, text.clone()),
@@ -399,6 +418,33 @@ impl BootedImage {
     /// The linked function symbols (name -> (address, size)).
     pub fn funcs(&self) -> &BTreeMap<String, (u64, u64)> {
         &self.funcs
+    }
+
+    /// All mapped RAM right after the last boot: its address and its bytes.
+    pub fn all_booted_ram(&self) -> (u64, &[u8]) {
+        (self.ram.0, &self.ram.1)
+    }
+
+    /// `len` bytes of RAM as the last boot left them.
+    pub fn booted_ram(&self, addr: u32, len: usize) -> Option<&[u8]> {
+        let off = usize::try_from(u64::from(addr).checked_sub(self.ram.0)?).ok()?;
+        self.ram.1.get(off..off.checked_add(len)?)
+    }
+
+    /// Reset without power loss: RAM keeps what the last call left in it, the
+    /// shipped `Reset_Handler` runs again, and later calls start from there.
+    pub fn warm_reset(&mut self) -> Result<(), EmuError> {
+        let (reset, blx) = self.boot_range;
+        let emu = &mut self.emu;
+        uc(emu.reg_write(RegisterARM::SP as i32, self.sp0), "boot SP")?;
+        uc(emu.emu_start(reset | 1, blx, 0, BOOT_BUDGET), "warm reset")?;
+        let now = uc(emu.reg_read(RegisterARM::PC as i32), "boot PC")? & !1;
+        if now != blx {
+            return Err(EmuError::Abi(format!(
+                "warm reset stopped at {now:#x}, not the `blx r0` at {blx:#x}"
+            )));
+        }
+        uc(emu.mem_read(self.ram.0, &mut self.ram.1), "snapshot RAM")
     }
 
     /// Overwrite bytes of the mapped image (for planted negative controls).

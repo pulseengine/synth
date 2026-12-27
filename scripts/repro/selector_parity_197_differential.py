@@ -635,6 +635,7 @@ class Image:
         mu.mem_map(text_va & ~0xFFF, ((text_va + len(text) + 0xFFF) & ~0xFFF) - (text_va & ~0xFFF))
         mu.mem_write(text_va, text)
         mu.mem_map(ram_lo, ram_hi - ram_lo)
+        mu.mem_write(ram_lo, b"\xa5" * (ram_hi - ram_lo))  # RAM is not zero at power-on
         for va, _, data in segs:
             if va != text_va and data:
                 mu.mem_write(va, data)

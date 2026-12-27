@@ -2501,6 +2501,13 @@ fn resolve_stack_layout(
             "--stack-size {stack_size} must be a multiple of 8 (AAPCS SP alignment, #687)"
         );
     }
+    let sram = (CORTEX_M_SRAM_END - 0x2000_0000) as u32;
+    if stack_size >= sram {
+        anyhow::bail!(
+            "--stack-size {stack_size} does not fit into the {sram} bytes of SRAM \
+             from 0x20000000 (RQ-93-CLEARRAM)"
+        );
+    }
     Ok(StackLayout::Low { stack_size })
 }
 
@@ -2863,6 +2870,9 @@ fn compile_command(
     // #1826: the same size EXACT (a 65536-page memory is 2^32 bytes, which
     // the u32 above saturates); read on the aarch64 path only.
     let mut single_func_memory0_bytes: u64 = 0;
+    // RQ-93-CLEARRAM: memory 0 of the self-contained Cortex-M image, imported
+    // or defined; `None` when the module has no memory.
+    let mut single_func_image_memory0_bytes: Option<u32> = None;
     let mut current_func_block_arity: Vec<(u8, u8)> = Vec::new(); // #509: value-carrying branches
     let mut current_func_declared_i64_locals: Vec<bool> = Vec::new(); // #1214: declared local widths
     let mut current_func_declared_float_locals: Vec<u8> = Vec::new(); // #1594: declared f32/f64 locals
@@ -2999,8 +3009,8 @@ fn compile_command(
             // limits — `refuse_unpinned_imported_memory` above refused the
             // rest); it used to read the DEFINED list only and size an
             // imported-only module as 0 bytes. ARM keeps the defined-list
-            // reading: this path's Cortex-M image reserves one page whatever
-            // the module says, and its only other reader is the mask gate.
+            // reading, whose only reader is the mask gate; the Cortex-M image
+            // is sized by `single_func_image_memory0_bytes`.
             let single_func_memory0 = if backend_name == "arm" {
                 module.memories.first()
             } else {
@@ -3008,6 +3018,11 @@ fn compile_command(
                 // already partially moved here.
                 module.imported_memories.first().or(module.memories.first())
             };
+            single_func_image_memory0_bytes = module
+                .imported_memories
+                .first()
+                .or(module.memories.first())
+                .map(|m| m.initial_bytes());
             single_func_linear_memory_bytes =
                 single_func_memory0.map(|m| m.initial_bytes()).unwrap_or(0);
             single_func_memory0_bytes = single_func_memory0
@@ -3433,6 +3448,7 @@ fn compile_command(
             target_spec,
             &startup_globals_words,
             stack_layout,
+            single_func_image_memory0_bytes,
         )?
     } else {
         // #1645 (the #871/#1017 class): the single-function A32 image holds
@@ -11487,13 +11503,15 @@ fn build_multi_func_cortex_m_elf(
     let needed = match stack_layout {
         StackLayout::High => {
             let min_stack_headroom: u32 = 8 * 1024;
-            func_visible_gap + linear_memory_size + globals_table_bytes + min_stack_headroom
+            [func_visible_gap, globals_table_bytes, min_stack_headroom]
         }
-        StackLayout::Low { stack_size } => {
-            stack_size + func_visible_gap + linear_memory_size + globals_table_bytes
-        }
-    };
-    let ram_size: u32 = std::cmp::max(128 * 1024, (needed + 0xFFFF) & !0xFFFF);
+        StackLayout::Low { stack_size } => [stack_size, func_visible_gap, globals_table_bytes],
+    }
+    .iter()
+    .fold(u64::from(linear_memory_size), |sum, part| {
+        sum + u64::from(*part)
+    });
+    let ram_size = cortex_m_ram_size(ram_base, needed)?;
 
     // #687: initial SP — vector-table word 0. Top of RAM (high) or top of the
     // reserved bottom-of-SRAM stack region (low).
@@ -11551,6 +11569,12 @@ fn build_multi_func_cortex_m_elf(
         // #1017: BL the start function from the startup when the module
         // declares one (the displacement is patched after layout below).
         start_function.is_some(),
+        // No declared memory: the 64 KiB reserved below are never accessed.
+        if memories.is_empty() {
+            0
+        } else {
+            linear_memory_size
+        },
     );
     let startup_size = startup_code.len() as u32;
 
@@ -11987,47 +12011,14 @@ fn build_multi_func_cortex_m_elf(
 
     elf_builder.add_section(text_section);
 
-    // Add linear memory section (BSS-like, no file data)
-    // This section tells the loader about the RAM region for WASM linear memory
     if linear_memory_size > 0 {
-        // #649: cover the R9 globals table (just above linear memory) too, so
-        // a loader that maps by program header reserves it. 0 when no globals
-        // — the region stays byte-identical.
-        let ram_region_size = linear_memory_size + globals_table_bytes;
-        // Program header for linear memory (READ | WRITE, no EXEC)
-        // Use load_nobits since there's no file data, just memory allocation
-        let ram_phdr = ProgramHeader::load_nobits(
+        add_linear_memory_region(
+            &mut elf_builder,
             ram_base,
-            ram_region_size,
-            ProgramFlags::READ | ProgramFlags::WRITE,
+            func_visible_linmem_base,
+            linear_memory_size,
+            globals_table_bytes,
         );
-        elf_builder.add_program_header(ram_phdr);
-
-        // NoBits section (like .bss) - no file data, just reserves address space
-        let linear_memory_section = Section::new(".linear_memory", ElfSectionType::NoBits)
-            .with_flags(SectionFlags::ALLOC | SectionFlags::WRITE)
-            .with_addr(ram_base)
-            .with_align(4)
-            .with_size(ram_region_size);
-
-        elf_builder.add_section(linear_memory_section);
-
-        // Add symbol for linear memory base (useful for debugging).
-        // RQ-65-PARITY (#1203): the symbol is WASM BYTE 0 as the compiled
-        // functions address it — the function-visible base the startup now
-        // seeds into R11 — not the SRAM start the `.linear_memory` RAM
-        // reservation begins at (0x100 below it under the default layout).
-        // The #418 oracle boots the shipped startup and requires
-        // `R11 == __linear_memory_base`; with the raw SRAM start here that
-        // assertion encoded the pre-#1203 contract.
-        let mem_sym = Symbol::new("__linear_memory_base")
-            .with_value(func_visible_linmem_base)
-            .with_size(linear_memory_size)
-            .with_binding(SymbolBinding::Global)
-            .with_type(SymbolType::Object)
-            .with_section(5); // Section 5 will be .linear_memory after .text (section 4)
-        elf_builder.add_symbol(mem_sym);
-
         info!(
             "Added .linear_memory section: 0x{:08x} ({} bytes, {} pages)",
             ram_base, linear_memory_size, linear_memory_pages
@@ -13202,7 +13193,7 @@ fn build_simple_elf(
 ///
 /// Single-function twin of [`build_multi_func_cortex_m_elf`] — see the
 /// self-contained SRAM layout contract (#687) documented there; both layouts
-/// apply identically here (fixed 64KB linear memory, 128KB minimum RAM).
+/// apply identically here (128KB minimum RAM).
 fn build_cortex_m_elf(
     code: &[u8],
     // #1831: `CompiledFunction::data_ranges` of `code` (for the mapping symbols).
@@ -13214,25 +13205,28 @@ fn build_cortex_m_elf(
     globals_words: &[u32],
     // #687: resolved --stack-layout (see the SRAM layout contract).
     stack_layout: StackLayout,
+    // RQ-93-CLEARRAM: bytes of the module's memory 0, `None` without a memory.
+    memory0_bytes: Option<u32>,
 ) -> Result<Vec<u8>> {
     // Memory layout for generic Cortex-M (works with QEMU/Renode)
     let flash_base: u32 = 0x0000_0000;
     let ram_base: u32 = 0x2000_0000;
 
-    // Default linear memory size (1 WASM page = 64KB) for single-function mode
-    let linear_memory_size: u32 = 64 * 1024;
+    // Without a memory: 1 WASM page (64KB), as in the multi-function builder.
+    let linear_memory_size: u32 = memory0_bytes.unwrap_or(64 * 1024);
 
     // #687: high keeps the historical fixed 128KB RAM (SP init at its top);
     // low reserves the stack at the SRAM bottom and shifts linmem/globals up,
     // growing RAM past 128KB only if stack + linmem + globals demand it.
-    let ram_size: u32 = std::cmp::max(
-        128 * 1024,
-        (stack_layout.stack_reserve()
-            + linear_memory_size
-            + (globals_words.len() as u32) * 4
-            + 0xFFFF)
-            & !0xFFFF,
-    );
+    // The layout contract's 0x100 gap and, for high, 8 KiB of stack headroom.
+    let above_memory = match stack_layout {
+        StackLayout::High => 0x100 + 8 * 1024,
+        StackLayout::Low { stack_size } => u64::from(stack_size) + 0x100,
+    };
+    let ram_size = cortex_m_ram_size(
+        ram_base,
+        above_memory + u64::from(linear_memory_size) + globals_words.len() as u64 * 4,
+    )?;
     let sp_init = match stack_layout {
         StackLayout::High => ram_base + ram_size,
         StackLayout::Low { stack_size } => ram_base + stack_size,
@@ -13264,6 +13258,7 @@ fn build_cortex_m_elf(
         // #1017: the single-function path refuses a (start ...) module
         // (#1046 stays), so no start call is ever emitted here.
         false,
+        memory0_bytes.unwrap_or(0),
     );
     let startup_size = startup_code.len() as u32;
 
@@ -13407,6 +13402,16 @@ fn build_cortex_m_elf(
 
     elf_builder.add_section(text_section);
 
+    if linear_memory_size > 0 {
+        add_linear_memory_region(
+            &mut elf_builder,
+            ram_base,
+            func_visible_linmem_base,
+            linear_memory_size,
+            globals_words.len() as u32 * 4,
+        );
+    }
+
     // Add symbols
     let reset_sym = Symbol::new("Reset_Handler")
         .with_value(startup_addr | 1)
@@ -13536,8 +13541,12 @@ fn generate_minimal_startup(
     // FIRST `blx r0` halfword, so a register-indirect start call would stop
     // the boot before the start function ran.
     call_start: bool,
+    // RQ-93-CLEARRAM: bytes of linear memory to set to zero, from
+    // `func_visible_linmem_base` up. 0 when the module has no memory.
+    clear_bytes: u32,
 ) -> (Vec<u8>, Option<usize>, Option<usize>, Option<usize>) {
     // This startup code:
+    // 00. (RQ-93-CLEARRAM) Sets linear memory to zero, before the data copy.
     // 0. (#758) When there are active data segments, copy `data_copy_bytes`
     //    from the flash ROM image (appended to `.text`) into linear memory —
     //    the classic crt0 `.data` init, since the self-contained image has no
@@ -13562,11 +13571,11 @@ fn generate_minimal_startup(
     //   B .                ; Infinite loop
     //   .word func_addr    ; Literal pool
 
-    let mut code: Vec<u8> = Vec::new();
+    let mut code: Vec<u8> = startup_clear_ram(func_visible_linmem_base, clear_bytes);
 
-    // #758: ROM→RAM data-copy loop, emitted FIRST (before any other block) so
-    // the src-address MOVW sits at a deterministic offset (0) and runs before
-    // user code. Uses only integer ops — no PC-relative literal load, so it
+    // #758: ROM→RAM data-copy loop, emitted right after the clearing (which
+    // would wipe the data) and before user code; the caller patches the src
+    // address at the returned offset. Uses only integer ops — no PC-relative literal load, so it
     // cannot collide with the `01 48 80 47` (`LDR r0,[pc,#4]; BLX r0`) scaffold
     // the reset-path harnesses locate. All addresses via MOVW/MOVT (like R9/
     // R10/R11), so the src-patch is a MOVW/MOVT immediate rewrite, not a new
@@ -13577,7 +13586,7 @@ fn generate_minimal_startup(
     //   R2 = count = data_copy_bytes
     // copy: LDRB R3,[R0],#1 ; STRB R3,[R1],#1 ; SUBS R2,R2,#1 ; BNE copy
     let src_patch_off: Option<usize> = if data_copy_bytes > 0 {
-        let off = code.len(); // 0 — copy block is first
+        let off = code.len();
         // MOVW/MOVT R0, #0 (src placeholder; patched with the ROM flash addr)
         code.extend_from_slice(&encode_thumb2_movw(0, 0));
         code.extend_from_slice(&encode_thumb2_movt(0, 0));
@@ -13700,6 +13709,95 @@ fn generate_minimal_startup(
     // Literal pool placeholder — LAST word, patched with func_addr | 1
     code.extend_from_slice(&[0x91, 0x00, 0x00, 0x00]);
     (code, src_patch_off, r9_movw_off, start_bl_off)
+}
+
+/// RQ-93-CLEARRAM: startup code that sets `[base, base + bytes)` to zero.
+///
+/// WebAssembly memory starts as zero, but a chip's RAM holds anything after
+/// power-on and keeps its contents over a warm reset. The loop writes 32 bytes
+/// per pass; a memory is whole 64 KiB pages here (other page sizes are refused
+/// for an image, #1441). It needs no stack, uses R1-R6 (nothing is live yet)
+/// and its length is a multiple of 4, which the literal load at the end of the
+/// startup relies on.
+fn startup_clear_ram(base: u32, bytes: u32) -> Vec<u8> {
+    let mut code = Vec::new();
+    if bytes == 0 {
+        return code;
+    }
+    code.extend_from_slice(&encode_thumb2_movw(1, (base & 0xFFFF) as u16));
+    code.extend_from_slice(&encode_thumb2_movt(1, (base >> 16) as u16));
+    for movs_zero in [0x2300u16, 0x2400, 0x2500, 0x2600] {
+        code.extend_from_slice(&movs_zero.to_le_bytes()); // MOVS R3..R6, #0
+    }
+    assert_eq!(bytes % 32, 0, "linear memory is whole pages");
+    let passes = bytes / 32;
+    code.extend_from_slice(&encode_thumb2_movw(2, (passes & 0xFFFF) as u16));
+    code.extend_from_slice(&encode_thumb2_movt(2, (passes >> 16) as u16));
+    // STMIA R1!, {R3-R6} twice; SUBS R2, #1; BNE back to the first STMIA
+    // (6 bytes before the BNE: 6 + 4 for the PC = -10, imm8 = -5).
+    for hw in [0xC178u16, 0xC178, 0x3A01, 0xD1FB] {
+        code.extend_from_slice(&hw.to_le_bytes());
+    }
+    code
+}
+
+/// RQ-93-CLEARRAM: the end of the Cortex-M SRAM region, which starts at
+/// `0x2000_0000`. Above it are external RAM and the peripherals.
+const CORTEX_M_SRAM_END: u64 = 0x4000_0000;
+
+/// Reserve RAM in a self-contained Cortex-M image: a program header and a
+/// NoBits section (no file data), for loaders that map by program header, and
+/// the `__linear_memory_base` symbol. The region starts at the SRAM start and
+/// covers everything below the end of the globals table (#649): the 0x100 gap,
+/// the stack of --stack-layout=low, and linear memory, which the startup clears
+/// (RQ-93-CLEARRAM). `.linear_memory` must be the section after `.text`.
+fn add_linear_memory_region(
+    elf_builder: &mut ElfBuilder,
+    ram_base: u32,
+    linmem_base: u32,
+    linear_memory_size: u32,
+    globals_table_bytes: u32,
+) {
+    let size = linmem_base - ram_base + linear_memory_size + globals_table_bytes;
+    elf_builder.add_program_header(ProgramHeader::load_nobits(
+        ram_base,
+        size,
+        ProgramFlags::READ | ProgramFlags::WRITE,
+    ));
+    elf_builder.add_section(
+        Section::new(".linear_memory", ElfSectionType::NoBits)
+            .with_flags(SectionFlags::ALLOC | SectionFlags::WRITE)
+            .with_addr(ram_base)
+            .with_align(4)
+            .with_size(size),
+    );
+    // RQ-65-PARITY (#1203): the symbol is WASM BYTE 0 as the compiled functions
+    // address it, the value the startup loads into R11, not the SRAM start. The
+    // #418 oracle boots the shipped startup and requires them to be equal.
+    elf_builder.add_symbol(
+        Symbol::new("__linear_memory_base")
+            .with_value(linmem_base)
+            .with_size(linear_memory_size)
+            .with_binding(SymbolBinding::Global)
+            .with_type(SymbolType::Object)
+            .with_section(5),
+    );
+}
+
+/// The RAM a self-contained Cortex-M image needs, rounded up to 64 KiB (at
+/// least 128 KiB), or an error when it does not fit into the SRAM region: the
+/// startup clears linear memory and must not write to a peripheral.
+fn cortex_m_ram_size(ram_base: u32, needed: u64) -> Result<u32> {
+    let size = needed.next_multiple_of(0x1_0000).max(128 * 1024);
+    if u64::from(ram_base) + size > CORTEX_M_SRAM_END {
+        anyhow::bail!(
+            "the module needs {needed} bytes of RAM (linear memory, globals and stack), but a \
+             self-contained Cortex-M image has at most {} bytes from {ram_base:#010x}. Declare a \
+             smaller memory, or use --relocatable and place the memory in your own linker script.",
+            CORTEX_M_SRAM_END - u64::from(ram_base)
+        );
+    }
+    Ok(size as u32)
 }
 
 /// Encode Thumb-2 MOVW instruction (move 16-bit immediate to low half of register)
@@ -14978,6 +15076,7 @@ mod tests {
             &TargetSpec::cortex_m3(),
             &[],
             StackLayout::High,
+            None,
         )
         .unwrap();
 
@@ -15006,6 +15105,7 @@ mod tests {
             &TargetSpec::cortex_m3(),
             &[],
             StackLayout::High,
+            None,
         )
         .unwrap();
 
@@ -15268,6 +15368,7 @@ mod tests {
             &TargetSpec::cortex_m3(),
             &[],
             StackLayout::High,
+            None,
         )
         .unwrap();
 
@@ -15302,8 +15403,16 @@ mod tests {
         let memory_size: u32 = 64 * 1024;
         // #758: no data segments ⇒ data_copy_bytes = 0, no copy loop, and the
         // src-patch offset is None — the blob is byte-identical to before.
-        let (startup, patch, r9_off, start_bl) =
-            generate_minimal_startup(memory_size, &[], 0x2000_0000, false, 0, 0x2000_0100, false);
+        let (startup, patch, r9_off, start_bl) = generate_minimal_startup(
+            memory_size,
+            &[],
+            0x2000_0000,
+            false,
+            0,
+            0x2000_0100,
+            false,
+            0,
+        );
         assert!(
             start_bl.is_none(),
             "no start BL when the module declares no start function"
@@ -15340,6 +15449,49 @@ mod tests {
         assert_eq!(startup[21], 0xe7);
     }
 
+    /// RQ-93-CLEARRAM: the clearing comes first, before the data copy, and is
+    /// absent without a memory. What it does is executed in
+    /// synth-oracle/tests/startup_clears_ram_oracle.rs.
+    #[test]
+    fn startup_clears_linear_memory_before_the_data_copy() {
+        let blob = |data, clear| {
+            generate_minimal_startup(
+                65536,
+                &[],
+                0x2000_0100,
+                false,
+                data,
+                0x2000_0100,
+                false,
+                clear,
+            )
+        };
+        let clear = startup_clear_ram(0x2000_0100, 65536);
+        assert_eq!(clear.len(), 32);
+        assert_eq!(clear[16..20], encode_thumb2_movw(2, 2048)); // 65536 / 32
+        for data in [0, 5] {
+            let (with, src, _, _) = blob(data, 65536);
+            let (without, src_without, _, _) = blob(data, 0);
+            assert_eq!(with[..32], clear);
+            assert_eq!(with[32..], without, "the rest is unchanged");
+            assert_eq!(src, src_without.map(|o| o + 32));
+        }
+        assert!(startup_clear_ram(0x2000_0100, 0).is_empty());
+    }
+
+    /// RQ-93-CLEARRAM: an image never clears outside the SRAM region.
+    #[test]
+    fn an_image_that_does_not_fit_into_sram_is_refused() {
+        let ram = 0x2000_0000;
+        assert_eq!(cortex_m_ram_size(ram, 1).unwrap(), 128 * 1024);
+        assert_eq!(cortex_m_ram_size(ram, 0x2_0001).unwrap(), 0x3_0000);
+        assert_eq!(cortex_m_ram_size(ram, 0x2000_0000).unwrap(), 0x2000_0000);
+        for needed in [0x2000_0001, u64::from(u32::MAX) + 0x2100] {
+            let e = cortex_m_ram_size(ram, needed).unwrap_err().to_string();
+            assert!(e.contains("Declare a smaller memory"), "{e}");
+        }
+    }
+
     /// #649: the startup globals-table materializer — R9 points just above
     /// linear memory and every captured init word (BOTH words of an i64) is
     /// stored before the user function runs. The pre/post scaffolding stays
@@ -15357,9 +15509,19 @@ mod tests {
             0,
             0x2000_0100,
             false,
+            0,
         );
-        let empty =
-            generate_minimal_startup(memory_size, &[], 0x2000_0000, false, 0, 0x2000_0100, false).0;
+        let empty = generate_minimal_startup(
+            memory_size,
+            &[],
+            0x2000_0000,
+            false,
+            0,
+            0x2000_0100,
+            false,
+            0,
+        )
+        .0;
 
         // #761: the read-back decoder recovers the emitted R9 base = the
         // function-visible base (0x2000_0100) + memory_size (64KB) = 0x2001_0100.
@@ -15406,9 +15568,18 @@ mod tests {
         let words = [0x0C0FFEE1u32];
 
         let low =
-            generate_minimal_startup(memory_size, &words, base_low, false, 0, base_low, false).0;
-        let high =
-            generate_minimal_startup(memory_size, &words, base_high, false, 0, base_high, false).0;
+            generate_minimal_startup(memory_size, &words, base_low, false, 0, base_low, false, 0).0;
+        let high = generate_minimal_startup(
+            memory_size,
+            &words,
+            base_high,
+            false,
+            0,
+            base_high,
+            false,
+            0,
+        )
+        .0;
         assert_eq!(low.len(), high.len(), "same shape, shifted constants");
 
         // R10 (memory size) identical.
@@ -15436,6 +15607,7 @@ mod tests {
             &TargetSpec::cortex_m3(),
             &[],
             StackLayout::High,
+            None,
         )
         .unwrap();
         let low = build_cortex_m_elf(
@@ -15445,6 +15617,7 @@ mod tests {
             &TargetSpec::cortex_m3(),
             &[],
             StackLayout::Low { stack_size: 4096 },
+            None,
         )
         .unwrap();
 

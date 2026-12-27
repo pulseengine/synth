@@ -176,7 +176,8 @@ impl RiscVLinkerScriptGenerator {
             out.push_str("    PROVIDE(__linear_memory_end = .);\n");
             out.push_str("  } > ram\n\n");
         } else {
-            out.push_str("  PROVIDE(__linear_memory_base = _bss_end);\n\n");
+            out.push_str("  PROVIDE(__linear_memory_base = _bss_end);\n");
+            out.push_str("  PROVIDE(__linear_memory_end = _bss_end);\n\n");
         }
 
         // ── Stack ────────────────────────────────────────────────

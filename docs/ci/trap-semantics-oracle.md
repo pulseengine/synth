@@ -708,7 +708,7 @@ so every load from an initialized region read 0 (silent miscompile of
 any string/lookup/const table). The fix appends the segment bytes to
 `.text` as a flash ROM image and copies ROM->RAM in Reset_Handler (crt0
 `.data` init), copy dst = the same optimized_linmem_base() the functions
-address. The oracle maps ZEROED RAM (inits must come from startup),
+address. The oracle fills RAM with a pattern (inits must come from startup),
 executes the REAL reset path, and checks two segments at distinct
 offsets, a byte load mid-segment, an unaligned segment, and a zero-init
 region (must stay 0). RED on v0.43.0 (4/5 read 0) -> GREEN.
@@ -754,7 +754,7 @@ paths, segments at varied offsets — low, an UNALIGNED segment
 straddling a 4 KiB internal page boundary (0x1000), an overlapping
 later-wins pair, a HIGH segment near the top of a 2-page memory (0x1FF0,
 approaching the globals boundary), and a long multi-word ROM->RAM copy.
-Self-contained side runs the REAL reset path on ZEROED RAM (a dropped/
+Self-contained side runs the REAL reset path on RAM filled with a pattern (a dropped/
 short/mis-based copy — the #758/#746/#739 family — reads 0 and goes
 RED); relocatable side maps memory 0 at R11 with an embedder-populated
 init image and .text far away (baked-absolute offsets fault). Ground

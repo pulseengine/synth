@@ -101,7 +101,7 @@ def load(elf):
 
 class ImageRunner:
     """The DEFAULT self-contained image, startup included — one persistent
-    unicorn instance on ZEROED RAM (only the image's own reset path populates
+    unicorn instance on 0xA5-FILLED RAM (only the image's own reset path populates
     it: R11/linmem init + the #758 ROM->RAM data copy)."""
 
     def __init__(self, code, base, syms):
@@ -109,6 +109,7 @@ class ImageRunner:
         self.mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         self.mu.mem_map(FLASH, 0x100000)
         self.mu.mem_map(RAM, RAM_SIZE)
+        self.mu.mem_write(RAM, b"\xa5" * RAM_SIZE)  # RAM is not zero at power-on
         self.mu.mem_map(0xE000E000, 0x1000)  # SCS page
         self.mu.mem_write(base, code)
         self.sp = int.from_bytes(code[0:4], "little")

@@ -1,0 +1,5 @@
+# v0.92.3 patch release scope: COMMENTS ONLY, no statistics.
+#
+# WHY A PATCH. The start code of an image did not clear RAM, so linear memory
+# that a module never wrote held whatever was in RAM instead of 0. The 0.92.2
+# notes say so and announce this repair.

@@ -99,22 +99,34 @@ def main():
             for s in ef.get_section_by_name(".symtab").iter_symbols() if s.name}
     mu = Uc(UC_ARCH_RISCV, UC_MODE_RISCV32)
     mu.mem_map(0x0, 0x10000)          # flash
-    mu.mem_map(0x80000000, 0x10000)   # ram (presented zeroed — the scheme's assumption)
+    mu.mem_map(0x80000000, 0x10000)   # ram
+    mu.mem_write(0x80000000, b"\xa5" * 0x10000)  # RAM is not zero at power-on
     for seg in ef.iter_segments():
         if seg["p_type"] == "PT_LOAD" and seg["p_filesz"]:
             mu.mem_write(seg["p_paddr"], seg.data())  # LMA: flash-resident images
-    try:
-        mu.emu_start(ef.header.e_entry, 0xFFFFFFFC, count=100_000)
-    except UcError as e:
-        print(f"RV32 #798 BOOT ORACLE: FAIL — boot faulted: {e} "
-              f"pc=0x{mu.reg_read(UC_RISCV_REG_PC):x}")
-        sys.exit(1)
+    # Linear memory is zero except the two segments, at the first start and
+    # after a restart that finds it overwritten (RQ-93-CLEARRAM).
+    base, size, wrong = syms["__linear_memory_base"], 16384, 0
+    want = bytearray(size)
+    want[16:20] = bytes.fromhex("aabb1122")
+    for start in ("first start", "restart"):
+        try:
+            mu.emu_start(ef.header.e_entry, 0xFFFFFFFC, count=100_000)
+        except UcError as e:
+            print(f"RV32 #798 BOOT ORACLE: FAIL — boot faulted: {e} "
+                  f"pc=0x{mu.reg_read(UC_RISCV_REG_PC):x}")
+            sys.exit(1)
+        bad = sum(a != b for a, b in zip(mu.mem_read(base, size), want))
+        print(f"linear memory, {start}: {bad} of {size} bytes wrong")
+        wrong += bad
+        if start == "first start":
+            mu.mem_write(base, b"\x5a" * size)
 
     lin = bytes(mu.mem_read(syms["__linear_memory_base"] + 16, 4))
     res = int.from_bytes(mu.mem_read(syms["result"], 4), "little")
     print(f"linmem[16..20] after reset copy = {lin.hex()} (later-wins: aabb1122)")
     print(f"get() via full boot = 0x{res:08x}  wasmtime = 0x{gt:08x}")
-    ok = lin == bytes.fromhex("aabb1122") and res == gt
+    ok = lin == bytes.fromhex("aabb1122") and res == gt and wrong == 0
     print("RV32 #798 BOOT ORACLE: PASS — the generated startup's record-copy "
           "loop serves the later-wins image" if ok
           else "RV32 #798 BOOT ORACLE: FAIL")

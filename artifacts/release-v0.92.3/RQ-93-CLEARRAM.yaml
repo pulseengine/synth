@@ -1,0 +1,36 @@
+artifacts:
+  - id: RQ-93-CLEARRAM
+    type: system-req
+    release: v0.92.3
+    status: implemented
+    title: "the start code sets linear memory to zero, whatever RAM held"
+    description: >
+      The start code synth emits (the Reset_Handler of a self-contained Cortex-M image and the startup.c of `synth riscv-runtime`) shall set every byte of linear memory to zero before it copies the data segments and before any function runs, after power-on and after a warm reset. The image shall reserve the whole declared memory, also when one function is selected with `--func-name` or `--func-index`, and its RAM program header shall cover it. An image whose memory, globals and stack do not fit between 0x20000000 and 0x40000000 shall be refused. A module without a memory gets no such code. A relocatable object and a Cortex-R5 image carry no start code of synth's: there the clearing stays with the embedder.
+    tags: [startup, linear-memory, soundness, line-verify]
+    links:
+      - type: derives-from
+        target: BR-001
+    fields:
+      req-type: functional
+      priority: must
+      verification-track: execution
+      effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
+      why: "WebAssembly memory starts as zero. Up to 0.92.2 the start code copied the data segments and stored the globals, but left the rest of linear memory as RAM held it. The tests did not see it, because the emulator maps fresh memory as zero"
+      done-when: >
+        manual:2027-03-31 with RAM filled with a pattern before the first start,
+        linear memory is zero plus the module's data in every kind of image, at
+        the first start and after a warm reset.
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-oracle/tests/startup_clears_ram_oracle.rs boots 64 Cortex-M
+        images (four targets, both stack layouts, all exports and one function,
+        one and three pages, with and without data and globals) and compares
+        every byte of linear memory at the first start and after two warm
+        resets; on 0.92.2 none passes. It also checks that the start code
+        writes nothing outside linear memory, the globals and 64 bytes of
+        stack, and that one pass of the loop more or less is caught.
+        scripts/repro/rv32_data_798_boot_differential.py does the same for an
+        RV32 firmware, at the first start and after a restart; on 0.92.2 16,380
+        of 16,384 bytes are wrong. Not covered: RV64, and a run on a board.

@@ -15,7 +15,8 @@
 //! 4. Initialize `mtvec` to point at the trap handler (direct mode).
 //! 5. Copy `.data` from flash to RAM.
 //! 6. Zero `.bss`.
-//! 7. Jump to `main()`.
+//! 7. Zero the wasm linear memory, then copy the active data segments into it.
+//! 8. Jump to `main()`.
 //!
 //! The trap handler is intentionally minimal — it saves the architectural
 //! state, marshals `mcause` / `mepc` into args, and calls a C function
@@ -79,7 +80,7 @@ impl RiscVStartupGenerator {
         // Symbols the linker script must define.
         out.push_str("extern uint32_t _stack_top;\n");
         out.push_str("extern uint32_t __global_pointer$;\n");
-        out.push_str("extern uint32_t __linear_memory_base;\n");
+        out.push_str("extern uint32_t __linear_memory_base, __linear_memory_end;\n");
         out.push_str("extern uint32_t _data_start, _data_end, _data_load;\n");
         out.push_str("extern uint32_t _bss_start, _bss_end;\n");
         out.push_str("/* #798: wasm active-segment records (.wasm_data, flash) */\n");
@@ -148,6 +149,20 @@ impl RiscVStartupGenerator {
         out.push_str("        \"addi t0, t0, 4\\n\"\n");
         out.push_str("        \"j 3b\\n\"\n");
         out.push_str("        \"4:\\n\"\n");
+        out.push('\n');
+        // RQ-93-CLEARRAM: wasm memory starts as zero; RAM does not, and it
+        // keeps its contents over a warm reset. The generated linker script
+        // aligns what follows the memory to 16, so the last word store stays
+        // out of it for any size.
+        out.push_str("        /* Zero the wasm linear memory. */\n");
+        out.push_str("        \"la t0, __linear_memory_base\\n\"\n");
+        out.push_str("        \"la t1, __linear_memory_end\\n\"\n");
+        out.push_str("        \"12:\\n\"\n");
+        out.push_str("        \"bgeu t0, t1, 13f\\n\"\n");
+        out.push_str("        \"sw zero, 0(t0)\\n\"\n");
+        out.push_str("        \"addi t0, t0, 4\\n\"\n");
+        out.push_str("        \"j 12b\\n\"\n");
+        out.push_str("        \"13:\\n\"\n");
         out.push('\n');
         // #798: apply the wasm active data segments. The object's `.wasm_data`
         // section (placed in flash by the generated linker script) holds
@@ -297,6 +312,16 @@ mod tests {
         assert!(code.contains("la t0, _data_load"));
         assert!(code.contains("_bss_start"));
         assert!(code.contains("_bss_end"));
+    }
+
+    /// RQ-93-CLEARRAM: linear memory is zeroed after `.bss` and before the data
+    /// segments are copied into it.
+    #[test]
+    fn zeroes_linear_memory_before_the_data_segments() {
+        let code = RiscVStartupGenerator::new(rv32imac_caps()).generate();
+        let at = |t: &str| code.find(t).unwrap_or_else(|| panic!("no {t}"));
+        assert!(at("Zero .bss") < at("la t1, __linear_memory_end"));
+        assert!(at("la t1, __linear_memory_end") < at("la t0, __wasm_data_records_start"));
     }
 
     /// #798: the reset path walks the `.wasm_data` records and byte-copies
