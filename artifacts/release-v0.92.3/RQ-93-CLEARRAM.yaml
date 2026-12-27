@@ -15,6 +15,8 @@ artifacts:
       priority: must
       verification-track: execution
       effect: behaviour
+      issue: "#242"
+      issue-scope: outlives
       why: "WebAssembly memory starts as zero. Up to 0.92.2 the start code copied the data segments and stored the globals, but left the rest of linear memory as RAM held it. The tests did not see it, because the emulator maps fresh memory as zero"
       done-when: >
         manual:2027-03-31 with RAM filled with a pattern before the first start,
