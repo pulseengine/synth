@@ -109,6 +109,7 @@ class ImageRunner:
         self.mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         self.mu.mem_map(FLASH, 0x100000)
         self.mu.mem_map(RAM, RAM_SIZE)
+        self.mu.mem_write(RAM, b"\xa5" * RAM_SIZE)  # RAM is not zero at power-on
         self.mu.mem_map(0xE000E000, 0x1000)  # SCS page
         self.mu.mem_write(base, code)
         self.sp = int.from_bytes(code[0:4], "little")

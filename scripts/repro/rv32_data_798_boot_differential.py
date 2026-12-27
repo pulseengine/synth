@@ -99,7 +99,8 @@ def main():
             for s in ef.get_section_by_name(".symtab").iter_symbols() if s.name}
     mu = Uc(UC_ARCH_RISCV, UC_MODE_RISCV32)
     mu.mem_map(0x0, 0x10000)          # flash
-    mu.mem_map(0x80000000, 0x10000)   # ram (presented zeroed — the scheme's assumption)
+    mu.mem_map(0x80000000, 0x10000)   # ram
+    mu.mem_write(0x80000000, b"\xa5" * 0x10000)  # RAM is not zero at power-on
     for seg in ef.iter_segments():
         if seg["p_type"] == "PT_LOAD" and seg["p_filesz"]:
             mu.mem_write(seg["p_paddr"], seg.data())  # LMA: flash-resident images
@@ -114,7 +115,13 @@ def main():
     res = int.from_bytes(mu.mem_read(syms["result"], 4), "little")
     print(f"linmem[16..20] after reset copy = {lin.hex()} (later-wins: aabb1122)")
     print(f"get() via full boot = 0x{res:08x}  wasmtime = 0x{gt:08x}")
-    ok = lin == bytes.fromhex("aabb1122") and res == gt
+    # Linear memory is zero except the two segments (RQ-93-CLEARRAM).
+    base, size = syms["__linear_memory_base"], 16384
+    want = bytearray(size)
+    want[16:20] = bytes.fromhex("aabb1122")
+    wrong = sum(a != b for a, b in zip(mu.mem_read(base, size), want))
+    print(f"linear memory: {wrong} of {size} bytes wrong")
+    ok = lin == bytes.fromhex("aabb1122") and res == gt and wrong == 0
     print("RV32 #798 BOOT ORACLE: PASS — the generated startup's record-copy "
           "loop serves the later-wins image" if ok
           else "RV32 #798 BOOT ORACLE: FAIL")

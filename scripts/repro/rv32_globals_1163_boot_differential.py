@@ -236,7 +236,8 @@ class Booted:
         }
         mu = Uc(UC_ARCH_RISCV, UC_MODE_RISCV32)
         mu.mem_map(FLASH, FLASH_SIZE)
-        mu.mem_map(RAM, RAM_SIZE)  # presented zeroed — the scheme's assumption
+        mu.mem_map(RAM, RAM_SIZE)
+        mu.mem_write(RAM, b"\xa5" * RAM_SIZE)  # RAM is not zero at power-on
         mu.mem_map(RET & ~0xFFF, 0x1000)
         for seg in self.ef.iter_segments():
             if seg["p_type"] == "PT_LOAD" and seg["p_filesz"]:

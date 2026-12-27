@@ -41,8 +41,12 @@ pub const RETURN_ADDR: u64 = 0x7FF0_0000;
 /// The SCB page (CPACR lives at 0xE000ED88); the FPU targets' startup does an
 /// RMW of CPACR, so the page is mapped.
 const SCB_PAGE: u64 = 0xE000_E000;
-/// Boot budget: the startup copies `.data` and zeroes `.bss`.
+/// Boot budget: the startup clears linear memory and copies `.data`.
 const BOOT_BUDGET: usize = 2_000_000;
+/// What RAM holds before the first boot. A chip gives no promise about RAM
+/// after power-on, and keeps it over a warm reset, so the image must not rely
+/// on zeros. The emulator maps fresh memory as zero and would hide that.
+pub const RAM_FILL: u8 = 0xA5;
 
 fn uc<T>(r: Result<T, unicorn_engine::uc_error>, what: &str) -> Result<T, EmuError> {
     r.map_err(|e| EmuError::Unicorn(format!("{what}: {e:?}")))
@@ -91,6 +95,10 @@ pub struct BootedImage {
     /// Function symbols by name: linked address (Thumb bit cleared), size.
     funcs: BTreeMap<String, (u64, u64)>,
     sp0: u64,
+    /// `Reset_Handler` and its `blx r0`: where a boot starts and stops.
+    boot_range: (u64, u64),
+    /// Instructions the first boot executed (loop iterations included).
+    pub boot_instructions: u64,
     /// R9, R10, R11 after the shipped startup ran.
     pub boot_r9_r11: [u32; 3],
     /// The boot contract, each register ASSERTED against the ELF.
@@ -114,6 +122,29 @@ impl BootedImage {
     }
 
     pub fn boot_bytes(data: &[u8], cpu: Cpu, fpu: bool) -> Result<Self, EmuError> {
+        Self::boot_checked(data, cpu, fpu, None)
+    }
+
+    /// Boot a single-function image (`--func-name`). It has no
+    /// `__linear_memory_base` symbol, so the caller states what R11 and R10
+    /// must hold: the memory's address and its size.
+    pub fn boot_single(
+        path: &Path,
+        cpu: Cpu,
+        fpu: bool,
+        r11_r10: (u32, u32),
+    ) -> Result<Self, EmuError> {
+        let data =
+            std::fs::read(path).map_err(|e| EmuError::Abi(format!("{}: {e}", path.display())))?;
+        Self::boot_checked(&data, cpu, fpu, Some(r11_r10))
+    }
+
+    fn boot_checked(
+        data: &[u8],
+        cpu: Cpu,
+        fpu: bool,
+        stated: Option<(u32, u32)>,
+    ) -> Result<Self, EmuError> {
         if cpu.machine() != Machine::Arm {
             return Err(EmuError::Abi(
                 "a linked image is a Cortex-M image; RISC-V has none".into(),
@@ -194,10 +225,17 @@ impl BootedImage {
         uc(emu.mem_write(text_va, &text), "write text")?;
         // RAM: every other segment, up to the initial SP.
         let others: Vec<_> = segs.iter().skip(1).collect();
+        // A single-function image has no segment for RAM: map the stated
+        // memory and a page for the globals table above it.
+        let stated_ram = stated.map(|(base, size)| {
+            let base = u64::from(base);
+            (page_down(base), u64::from(size) + 0x1000)
+        });
         let ram_lo = page_down(
             others
                 .iter()
                 .map(|s| s.0)
+                .chain(stated_ram.map(|(lo, _)| lo.min(sp0.saturating_sub(0x1000))))
                 .min()
                 .unwrap_or(sp0.saturating_sub(0x2_0000)),
         );
@@ -205,6 +243,7 @@ impl BootedImage {
             others
                 .iter()
                 .map(|s| s.0 + s.1)
+                .chain(stated_ram.map(|(lo, len)| lo + len + 0x1000))
                 .chain([sp0])
                 .max()
                 .unwrap_or(sp0),
@@ -218,6 +257,8 @@ impl BootedImage {
             emu.mem_map(ram_lo, ram_hi - ram_lo, Prot::READ | Prot::WRITE),
             "map RAM",
         )?;
+        let fill = vec![RAM_FILL; (ram_hi - ram_lo) as usize];
+        uc(emu.mem_write(ram_lo, &fill), "fill RAM")?;
         for (va, _, bytes) in &others {
             if !bytes.is_empty() {
                 uc(emu.mem_write(*va, bytes), "write segment")?;
@@ -266,10 +307,17 @@ impl BootedImage {
             }
         };
         uc(emu.reg_write(RegisterARM::SP as i32, sp0), "boot SP")?;
+        let steps = Rc::new(Cell::new(0u64));
+        let s2 = Rc::clone(&steps);
+        let counter = uc(
+            emu.add_code_hook(1, 0, move |_, _, _| s2.set(s2.get() + 1)),
+            "boot counter",
+        )?;
         uc(
             emu.emu_start(reset | 1, blx, 0, BOOT_BUDGET),
             "boot through Reset_Handler",
         )?;
+        uc(emu.remove_hook(counter), "remove boot counter")?;
         let now = uc(emu.reg_read(RegisterARM::PC as i32), "boot PC")? & !1;
         if now != blx {
             return Err(bad(format!(
@@ -288,14 +336,27 @@ impl BootedImage {
         // against the ELF, not just recorded (REVIEW_17 finding 4). A startup
         // that skips or corrupts the memory contract, or would jump to
         // anything but a function, is refused here.
-        let mem = file
+        let symbol = file
             .symbols()
             .find(|s| s.name() == Ok("__linear_memory_base"))
-            .ok_or_else(|| {
-                bad("no __linear_memory_base symbol: the boot contract cannot be checked".into())
-            })?;
-        let want_r11 = mem.elf_symbol().st_value(endian);
-        let want_r10 = mem.elf_symbol().st_size(endian);
+            .map(|m| {
+                (
+                    m.elf_symbol().st_value(endian),
+                    m.elf_symbol().st_size(endian),
+                )
+            });
+        let (want_r11, want_r10) = match (symbol, stated) {
+            (Some(s), None) => s,
+            (None, Some(s)) => s,
+            (None, None) => {
+                return Err(bad(
+                    "no __linear_memory_base symbol: the boot contract cannot be checked".into(),
+                ));
+            }
+            (Some(_), Some(_)) => {
+                return Err(bad("the image has the symbol; do not state it".into()));
+            }
+        };
         let r0 = r(RegisterARM::R0, &emu);
         let sp = r(RegisterARM::SP, &emu);
         let mut broken = Vec::new();
@@ -381,6 +442,8 @@ impl BootedImage {
             cpu,
             funcs,
             sp0,
+            boot_range: (reset, blx),
+            boot_instructions: steps.get(),
             boot_r9_r11,
             contract,
             text: (text_va, text.clone()),
@@ -399,6 +462,28 @@ impl BootedImage {
     /// The linked function symbols (name -> (address, size)).
     pub fn funcs(&self) -> &BTreeMap<String, (u64, u64)> {
         &self.funcs
+    }
+
+    /// `len` bytes of RAM as the last boot left them.
+    pub fn booted_ram(&self, addr: u32, len: usize) -> Option<&[u8]> {
+        let off = usize::try_from(u64::from(addr).checked_sub(self.ram.0)?).ok()?;
+        self.ram.1.get(off..off.checked_add(len)?)
+    }
+
+    /// Reset without power loss: RAM keeps what the last call left in it, the
+    /// shipped `Reset_Handler` runs again, and later calls start from there.
+    pub fn warm_reset(&mut self) -> Result<(), EmuError> {
+        let (reset, blx) = self.boot_range;
+        let emu = &mut self.emu;
+        uc(emu.reg_write(RegisterARM::SP as i32, self.sp0), "boot SP")?;
+        uc(emu.emu_start(reset | 1, blx, 0, BOOT_BUDGET), "warm reset")?;
+        let now = uc(emu.reg_read(RegisterARM::PC as i32), "boot PC")? & !1;
+        if now != blx {
+            return Err(EmuError::Abi(format!(
+                "warm reset stopped at {now:#x}, not the `blx r0` at {blx:#x}"
+            )));
+        }
+        uc(emu.mem_read(self.ram.0, &mut self.ram.1), "snapshot RAM")
     }
 
     /// Overwrite bytes of the mapped image (for planted negative controls).

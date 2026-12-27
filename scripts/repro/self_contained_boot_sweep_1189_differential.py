@@ -252,7 +252,8 @@ class Image:
         text_lo = text_va & ~0xFFF
         mu.mem_map(text_lo, ((text_va + len(text) + 0xFFF) & ~0xFFF) - text_lo)
         mu.mem_write(text_va, text)
-        mu.mem_map(self.ram_lo, self.ram_hi - self.ram_lo)  # zeroed
+        mu.mem_map(self.ram_lo, self.ram_hi - self.ram_lo)
+        mu.mem_write(self.ram_lo, b"\xa5" * (self.ram_hi - self.ram_lo))  # RAM is not zero at power-on
         mu.mem_map(RET & ~0xFFF, 0x1000)
         mu.mem_map(0xE000E000, 0x1000)  # SCS page (an FPU-target startup writes CPACR)
         self.trapped = False

@@ -91,6 +91,7 @@ class ImageRunner:
         self.mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         self.mu.mem_map(FLASH, 0x100000)
         self.mu.mem_map(RAM, RAM_SIZE)  # NOTHING below RAM is mapped (#687)
+        self.mu.mem_write(RAM, b"\xa5" * RAM_SIZE)  # RAM is not zero at power-on
         # GI-FPU-002 (#619): FPU-target startup writes SCB->CPACR (0xE000ED88)
         # to enable CP10/CP11 — map the System Control Space page so the
         # reset-path replay does not fault on it (real silicon has this reg).

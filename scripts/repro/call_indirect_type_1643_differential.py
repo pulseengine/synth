@@ -261,6 +261,7 @@ class ArmImage:
         self.mu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         self.mu.mem_map(self.FLASH, 0x100000)
         self.mu.mem_map(self.RAM, self.RAM_SIZE)
+        self.mu.mem_write(self.RAM, b"\xa5" * self.RAM_SIZE)  # RAM is not zero at power-on
         self.mu.mem_map(0xE000E000, 0x1000)
         self.mu.mem_write(self.base, self.code)
         self.sp = int.from_bytes(self.code[0:4], "little")
