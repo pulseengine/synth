@@ -178,6 +178,12 @@ fn linear_memory_is_zero_after_the_shipped_startup() {
             }
         }
     }
+    assert!(
+        failures.is_empty(),
+        "{} failures:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
     // Control: one pass of the clearing loop more or less must be seen. The
     // count is the start code's only MOVW R2, #2048.
     let elf = std::fs::read(dir.join("plain_cortex-m3_low_false_single_false.elf")).unwrap();
@@ -197,12 +203,6 @@ fn linear_memory_is_zero_after_the_shipped_startup() {
         assert_eq!(written_outside(&img, one_page).is_some(), over);
         assert_eq!(wrong_bytes(&img, one_page).is_some(), !over);
     }
-    assert!(
-        failures.is_empty(),
-        "{} failures:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
     assert_eq!(images, 64);
     // 2,048 passes of 4 instructions, plus the setup.
     assert!(
