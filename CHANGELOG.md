@@ -5,35 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Fixed
-
-- **The start code clears linear memory.** WebAssembly memory starts as zero, but the start code of a
-  self-contained Cortex-M image, and the `startup.c` of `synth riscv-runtime`, left RAM as it was
-  after power-on or a warm reset. Both now set all of linear memory to zero before they copy the
-  data segments. A Cortex-M image with a memory grows by 32 bytes. (RQ-93-CLEARRAM)
-- **`--func-name` and `--func-index` images reserve the whole memory.** A Cortex-M image of one
-  function always reserved 64 KiB. With a larger memory, addresses above that were in the stack or
-  outside the image's RAM.
-- **The RAM program header of a Cortex-M image covers all of linear memory and the globals.** It
-  ended 256 bytes too low, and with `--stack-layout low` by the size of the stack as well. A
-  `--func-name` or `--func-index` image had no such header; it has one now, and the symbol
-  `__linear_memory_base`.
-
-### Changed
-
-- A Cortex-M image that needs more RAM than the 512 MiB from `0x20000000` is refused, because the
-  start code would clear addresses that belong to peripherals. Before, the initial stack pointer of
-  such an image was outside that RAM. With `--stack-layout low`, or `--func-name`, it was inside, and
-  a module that used only low addresses could run.
-- **Check your board's RAM:** the start code now writes to all of the declared memory. A module that
-  declares more memory than the board has, and never used the upper part, now stops with a fault at the start.
-- With your own linker script for `synth riscv-runtime`'s `startup.c`, define `__linear_memory_end`.
-  The generated script does; without it linking fails.
-- For a relocatable object, also with `--link`, and for a Cortex-R5 image, your own start code must
-  still clear the memory.
-
 ## [0.92.2] - 2026-12-25
 
 This patch repairs wrong code. For ARM, 0.92.1 and older versions can compile a valid module without
