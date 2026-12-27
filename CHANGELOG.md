@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   declares more memory than the board has, and never used the upper part, now stops with a fault at the start.
 - With your own linker script for `synth riscv-runtime`'s `startup.c`, define `__linear_memory_end`.
   The generated script does; without it linking fails.
-- For a relocatable object and a Cortex-R5 image, your own start code must still clear the memory.
+- For a relocatable object, also with `--link`, and for a Cortex-R5 image, your own start code must
+  still clear the memory.
 
 ## [0.92.2] - 2026-12-25
 

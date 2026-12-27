@@ -96,7 +96,7 @@ fn wrong_bytes(img: &BootedImage, m: &Module) -> Option<String> {
 #[test]
 fn linear_memory_is_zero_after_the_shipped_startup() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let (mut images, mut failures) = (0, Vec::new());
+    let (mut images, mut one_page_start, mut failures) = (0, 0, Vec::new());
     for m in &modules() {
         let wat = format!("(module (memory {}) {})", m.pages, m.body);
         let src = dir.join(format!("clear_{}.wat", m.name));
@@ -141,6 +141,9 @@ fn linear_memory_is_zero_after_the_shipped_startup() {
                         }
                     };
                     images += 1;
+                    if m.name == "plain" && !low && !single && target == "cortex-m3" {
+                        one_page_start = img.boot_instructions;
+                    }
                     if let Some(e) = wrong_bytes(&img, m) {
                         failures.push(format!("{leg}: first start: {e}"));
                     }
@@ -170,8 +173,14 @@ fn linear_memory_is_zero_after_the_shipped_startup() {
         failures.join("\n")
     );
     assert_eq!(images, 64);
+    // 2,048 passes of 4 instructions, plus the setup.
+    assert!(
+        (8192..8292).contains(&one_page_start),
+        "a one-page image starts in {one_page_start} instructions"
+    );
     oracle_line(&format!(
         "ORACLE startup-clears-ram: {images} images, RAM filled with {RAM_FILL:#04x}, \
-         linear memory right after 1 start and 2 warm resets each"
+         linear memory right after 1 start and 2 warm resets each; \
+         a one-page image starts in {one_page_start} instructions"
     ));
 }

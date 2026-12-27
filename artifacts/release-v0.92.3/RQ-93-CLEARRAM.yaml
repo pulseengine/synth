@@ -20,3 +20,13 @@ artifacts:
         manual:2027-03-31 with RAM filled with a pattern before the first start,
         linear memory is zero plus the module's data in every kind of image, at
         the first start and after a warm reset.
+      verified-by: >
+        DELIVERED, execution-verified.
+        crates/synth-oracle/tests/startup_clears_ram_oracle.rs boots 64 Cortex-M
+        images (four targets, both stack layouts, all exports and one function,
+        one and three pages, with and without data and globals) and compares
+        every byte of linear memory at the first start and after two warm
+        resets; on 0.92.2 all 64 are wrong.
+        scripts/repro/rv32_data_798_boot_differential.py does the same for the
+        first start of an RV32 firmware; on 0.92.2 16,380 of 16,384 bytes are
+        wrong. Not covered: a warm reset on RV32, RV64, and a run on a board.

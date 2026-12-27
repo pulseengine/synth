@@ -385,9 +385,9 @@ Emitted code assumes, before any export runs:
   segments are written. Wasm guarantees 0 for memory the module never wrote,
   and code relies on it. The object has no section for memory 0 and prints no
   message about this, so your start code must clear the whole region, also
-  after a warm reset and before each new start of the module. (A self-contained
-  image has the same gap: its start code copies the data segments and globals
-  and clears nothing else. Clear RAM before you start it.)
+  after a warm reset and before each new start of the module. (The start
+  code of a self-contained Cortex-M image clears it since 0.92.3. Up to 0.92.2
+  it does not: clear RAM before you start such an image.)
 - **Active data segments applied**: each segment's bytes at `R11 + offset`
   (declared by `--embedder-data-init`; without the flag a data-carrying
   module refuses, `crates/synth-cli/src/main.rs:344-358`).
