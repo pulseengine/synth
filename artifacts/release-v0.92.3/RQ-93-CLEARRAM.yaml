@@ -29,6 +29,6 @@ artifacts:
         resets; on 0.92.2 none passes. It also checks that the start code
         writes nothing outside linear memory, the globals and 64 bytes of
         stack, and that one pass of the loop more or less is caught.
-        scripts/repro/rv32_data_798_boot_differential.py does the same for the
-        first start of an RV32 firmware; on 0.92.2 16,380 of 16,384 bytes are
-        wrong. Not covered: a warm reset on RV32, RV64, and a run on a board.
+        scripts/repro/rv32_data_798_boot_differential.py does the same for an
+        RV32 firmware, at the first start and after a restart; on 0.92.2 16,380
+        of 16,384 bytes are wrong. Not covered: RV64, and a run on a board.

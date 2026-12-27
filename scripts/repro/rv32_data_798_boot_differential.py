@@ -104,23 +104,28 @@ def main():
     for seg in ef.iter_segments():
         if seg["p_type"] == "PT_LOAD" and seg["p_filesz"]:
             mu.mem_write(seg["p_paddr"], seg.data())  # LMA: flash-resident images
-    try:
-        mu.emu_start(ef.header.e_entry, 0xFFFFFFFC, count=100_000)
-    except UcError as e:
-        print(f"RV32 #798 BOOT ORACLE: FAIL — boot faulted: {e} "
-              f"pc=0x{mu.reg_read(UC_RISCV_REG_PC):x}")
-        sys.exit(1)
+    # Linear memory is zero except the two segments, at the first start and
+    # after a restart that finds it overwritten (RQ-93-CLEARRAM).
+    base, size, wrong = syms["__linear_memory_base"], 16384, 0
+    want = bytearray(size)
+    want[16:20] = bytes.fromhex("aabb1122")
+    for start in ("first start", "restart"):
+        try:
+            mu.emu_start(ef.header.e_entry, 0xFFFFFFFC, count=100_000)
+        except UcError as e:
+            print(f"RV32 #798 BOOT ORACLE: FAIL — boot faulted: {e} "
+                  f"pc=0x{mu.reg_read(UC_RISCV_REG_PC):x}")
+            sys.exit(1)
+        bad = sum(a != b for a, b in zip(mu.mem_read(base, size), want))
+        print(f"linear memory, {start}: {bad} of {size} bytes wrong")
+        wrong += bad
+        if start == "first start":
+            mu.mem_write(base, b"\x5a" * size)
 
     lin = bytes(mu.mem_read(syms["__linear_memory_base"] + 16, 4))
     res = int.from_bytes(mu.mem_read(syms["result"], 4), "little")
     print(f"linmem[16..20] after reset copy = {lin.hex()} (later-wins: aabb1122)")
     print(f"get() via full boot = 0x{res:08x}  wasmtime = 0x{gt:08x}")
-    # Linear memory is zero except the two segments (RQ-93-CLEARRAM).
-    base, size = syms["__linear_memory_base"], 16384
-    want = bytearray(size)
-    want[16:20] = bytes.fromhex("aabb1122")
-    wrong = sum(a != b for a, b in zip(mu.mem_read(base, size), want))
-    print(f"linear memory: {wrong} of {size} bytes wrong")
     ok = lin == bytes.fromhex("aabb1122") and res == gt and wrong == 0
     print("RV32 #798 BOOT ORACLE: PASS — the generated startup's record-copy "
           "loop serves the later-wins image" if ok
