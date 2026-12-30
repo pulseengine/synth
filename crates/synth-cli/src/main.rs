@@ -761,6 +761,14 @@ enum Commands {
         #[arg(long, value_name = "BYTES")]
         stack_size: Option<u32>,
 
+        /// The chip's RAM in BYTES, counted from 0x20000000. A self-contained
+        /// Cortex-M image that needs more is refused. Its start code clears all
+        /// of the declared memory, so on such a chip it would stop with a fault
+        /// at the start. This checks what the image reserves, not that the
+        /// reserved stack is deep enough for the functions.
+        #[arg(long, value_name = "BYTES")]
+        ram_size: Option<u32>,
+
         /// #952: on the `--all-exports` path, declining a function the module
         /// EXPORTS now exits non-zero by default — a build that gates on `$?`
         /// (every build) must not ship an object silently missing a public
@@ -1001,6 +1009,7 @@ fn main() -> Result<()> {
             volatile_segment,
             stack_layout,
             stack_size,
+            ram_size,
             proven_safe,
             allow_skipped_exports,
             emit_memory_facts,
@@ -1063,6 +1072,7 @@ fn main() -> Result<()> {
                     ("--volatile-segment", !volatile_segment.is_empty()),
                     ("--stack-layout", stack_layout != StackLayoutArg::High),
                     ("--stack-size", stack_size.is_some()),
+                    ("--ram-size", ram_size.is_some()),
                     ("--proven-safe", proven_safe.is_some()),
                     ("--allow-skipped-exports", allow_skipped_exports),
                     ("--emit-memory-facts", emit_memory_facts),
@@ -1150,6 +1160,9 @@ fn main() -> Result<()> {
             // layout anywhere synth does not own the image layout.
             let stack_layout =
                 resolve_stack_layout(stack_layout, stack_size, relocatable, is_cortex_m, &backend)?;
+            if ram_size.is_some() && (relocatable || !is_cortex_m || backend == "aarch64") {
+                refuse_ram_size()?;
+            }
 
             // --loom implies --loom-compat (skip redundant synth passes)
             // RQ-93-OPTOFF: the direct selector unless `--optimize` asks for
@@ -1249,6 +1262,7 @@ fn main() -> Result<()> {
                 wcet_hints,
                 volatile_segments,
                 stack_layout,
+                ram_size,
                 proven_safe,
                 allow_skipped_exports,
                 mpu_layout,
@@ -2626,6 +2640,8 @@ fn compile_command(
     // #687: resolved --stack-layout (self-contained Cortex-M images only;
     // already validated against --relocatable / non-Cortex-M in main).
     stack_layout: StackLayout,
+    // RQ-93-RAMSIZE: `--ram-size`, the chip's RAM for a self-contained image.
+    ram_size: Option<u32>,
     // VCR-MEM-004 (#901): path to scry's safe-accesses.json. Consumed only on
     // the --all-exports module path; `None` (the default) is byte-identical.
     proven_safe: Option<PathBuf>,
@@ -2789,6 +2805,7 @@ fn compile_command(
             wcet_hints,
             volatile_segments,
             stack_layout,
+            ram_size,
             proven_safe,
             allow_skipped_exports,
             single_root,
@@ -3441,7 +3458,7 @@ fn compile_command(
                  --relocatable (#758)."
             );
         }
-        build_cortex_m_elf(
+        let elf = build_cortex_m_elf(
             &code,
             &compiled.data_ranges,
             &func_name,
@@ -3449,7 +3466,15 @@ fn compile_command(
             &startup_globals_words,
             stack_layout,
             single_func_image_memory0_bytes,
-        )?
+        )?;
+        check_chip_ram(
+            &elf,
+            single_func_image_memory0_bytes.is_some_and(|bytes| bytes > 0),
+            !startup_globals_words.is_empty(),
+            stack_layout,
+            ram_size,
+        )?;
+        elf
     } else {
         // #1645 (the #871/#1017 class): the single-function A32 image holds
         // ONLY this function, so a direct call has no callee in the image to
@@ -5623,6 +5648,8 @@ fn compile_all_exports(
     // #687: resolved --stack-layout. `Low` moves the self-contained image's
     // SP init / linmem / R9 table (and is refused on any ET_REL output).
     stack_layout: StackLayout,
+    // RQ-93-RAMSIZE: `--ram-size`, the chip's RAM for a self-contained image.
+    ram_size: Option<u32>,
     // VCR-MEM-004 (#901): scry's safe-accesses.json, or None (byte-identical).
     proven_safe: Option<PathBuf>,
     // #952: `--allow-skipped-exports` — keep exiting 0 when a REQUESTED
@@ -8396,6 +8423,9 @@ fn compile_all_exports(
     // #687: imported functions force ET_REL output (host-linked), where the
     // linker script owns the stack/linmem layout — only detectable here, after
     // decode. Refuse the low layout loudly, mirroring the early main() check.
+    if ram_size.is_some() && produced_relocatable {
+        refuse_ram_size()?;
+    }
     if stack_layout != StackLayout::High && produced_relocatable {
         anyhow::bail!(
             "--stack-layout=low applies only to self-contained Cortex-M images: this \
@@ -8757,6 +8787,7 @@ fn compile_all_exports(
         if let Some(reason) = &default_memory_nonconst_data {
             anyhow::bail!("arm: {reason} — refusing to ship the region uninitialized");
         }
+        let globals_words = globals_table_words(&imported_global_widths, &all_globals);
         let (elf, resolved) = build_multi_func_cortex_m_elf(
             &compiled_funcs,
             // RQ-89-IMPSIZE (#1584): an imported-only module has no DEFINED
@@ -8767,7 +8798,7 @@ fn compile_all_exports(
             // Multi-memory never reaches here (refused off --relocatable).
             &memory0_decl.clone().into_iter().collect::<Vec<_>>(),
             target_spec,
-            &globals_table_words(&imported_global_widths, &all_globals),
+            &globals_words,
             stack_layout,
             // #758: active memory-0 data segments — the self-contained startup
             // now ships them in flash and copies ROM→RAM at reset. Empty ⇒ the
@@ -8783,6 +8814,13 @@ fn compile_all_exports(
             config.call_indirect_guards.type_ids_byte_offset,
             // #1017: the accepted `(start ...)` function — the startup BLs it.
             accepted_start_function,
+        )?;
+        check_chip_ram(
+            &elf,
+            memory0_reserved_bytes > 0,
+            !globals_words.is_empty(),
+            stack_layout,
+            ram_size,
         )?;
         resolved_in_place = resolved;
         elf
@@ -13798,6 +13836,76 @@ fn cortex_m_ram_size(ram_base: u32, needed: u64) -> Result<u32> {
         );
     }
     Ok(size as u32)
+}
+
+/// `--ram-size` describes the chip of a self-contained Cortex-M image. Anything
+/// else has a memory layout that synth does not choose.
+fn refuse_ram_size() -> Result<()> {
+    anyhow::bail!(
+        "--ram-size applies only to self-contained Cortex-M images: for this output the \
+         memory layout is not synth's, so it cannot be checked (RQ-93-RAMSIZE)"
+    )
+}
+
+/// RQ-93-RAMSIZE: the bytes of RAM from `0x2000_0000` that a self-contained
+/// Cortex-M image uses, read back from the finished image: up to the initial
+/// stack pointer, and up to the end of the RAM program header when the start
+/// code writes there (`uses_region`).
+fn image_ram_need(elf: &[u8], uses_region: bool) -> Option<u64> {
+    let half = |at: usize| Some(u16::from_le_bytes(elf.get(at..at + 2)?.try_into().ok()?));
+    let word = |at: usize| Some(u32::from_le_bytes(elf.get(at..at + 4)?.try_into().ok()?));
+    let (table, entry_size, count) = (word(28)? as usize, half(42)? as usize, half(44)?);
+    let mut stack_end = None;
+    let mut region_end = None;
+    for i in 0..usize::from(count) {
+        let header = table + i * entry_size;
+        let (offset, address, memory) = (word(header + 4)?, word(header + 8)?, word(header + 20)?);
+        if address == 0 {
+            stack_end = Some(u64::from(word(offset as usize)?));
+        } else if address == 0x2000_0000 {
+            region_end = Some(u64::from(address) + u64::from(memory));
+        }
+    }
+    let mut end = stack_end?;
+    if uses_region {
+        end = end.max(region_end?);
+    }
+    end.checked_sub(0x2000_0000)
+}
+
+/// RQ-93-RAMSIZE: refuse an image that needs more RAM than `--ram-size`, and
+/// without that option say how much a memory-carrying image needs.
+fn check_chip_ram(
+    elf: &[u8],
+    has_memory: bool,
+    has_globals: bool,
+    stack_layout: StackLayout,
+    ram_size: Option<u32>,
+) -> Result<()> {
+    let needed = image_ram_need(elf, has_memory || has_globals)
+        .context("the image has no readable RAM layout (RQ-93-RAMSIZE)")?;
+    let kib = needed.div_ceil(1024);
+    let Some(ram_size) = ram_size else {
+        if has_memory {
+            eprintln!(
+                "note: the image needs {kib} KiB of RAM from 0x20000000; the chip must have at \
+                 least that much (--ram-size checks it)"
+            );
+        }
+        return Ok(());
+    };
+    if needed > u64::from(ram_size) {
+        let less = match stack_layout {
+            StackLayout::High => "--stack-layout low needs less. ",
+            StackLayout::Low { .. } => "",
+        };
+        anyhow::bail!(
+            "the image needs {needed} bytes ({kib} KiB) of RAM from 0x20000000 (linear memory, \
+             globals and stack), but --ram-size says the chip has {ram_size}. {less}For a chip \
+             that is too small, use --relocatable and your own start code (RQ-93-RAMSIZE)."
+        );
+    }
+    Ok(())
 }
 
 /// Encode Thumb-2 MOVW instruction (move 16-bit immediate to low half of register)
