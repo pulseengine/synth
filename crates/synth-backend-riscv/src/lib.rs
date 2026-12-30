@@ -31,6 +31,7 @@ pub mod register;
 pub mod riscv_op;
 pub mod selector;
 pub mod startup;
+pub mod trap_layout;
 
 pub use backend::RiscVBackend;
 pub use elf_builder::{ElfMode, RiscVCallReloc, RiscVElfBuilder, RiscVElfFunction, RiscVRelocKind};
